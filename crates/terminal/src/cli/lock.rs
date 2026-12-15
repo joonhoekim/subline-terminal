@@ -115,6 +115,8 @@ pub fn lock(asked: Asked) -> Result<i32> {
         }
     }
     daemon.set_read_timeout(None)?;
+    #[cfg(unix)]
+    ending::pass_on();
     let mut child = match Command::new(asked.command[0]).args(&asked.command[1..]).spawn() {
         Ok(child) => child,
         Err(err) => {
@@ -122,9 +124,14 @@ pub fn lock(asked: Asked) -> Result<i32> {
             return Ok(NOT_RUN);
         }
     };
+    #[cfg(unix)]
+    ending::to(&child);
     ignore_interrupts();
     thread::spawn(move || hold(daemon, &asking));
-    Ok(code(child.wait()?))
+    let status = child.wait()?;
+    #[cfg(unix)]
+    ending::over();
+    Ok(code(status))
 }
 
 /// Keeps the connection that holds the lock while the command runs, which this process's end
@@ -160,6 +167,51 @@ fn ignore_interrupts() {
     unsafe {
         libc::signal(libc::SIGINT, libc::SIG_IGN);
         libc::signal(libc::SIGQUIT, libc::SIG_IGN);
+    }
+}
+
+/// A SIGTERM sent to this process alone, as by what runs it with a time limit, goes on to the
+/// command: this ends once the command has, so that the lock is not let go while it still runs.
+#[cfg(unix)]
+mod ending {
+    use std::{
+        process::Child,
+        sync::atomic::{AtomicBool, AtomicI32, Ordering},
+    };
+
+    /// The command's process while it runs, else 0.
+    static COMMAND: AtomicI32 = AtomicI32::new(0);
+    static ASKED: AtomicBool = AtomicBool::new(false);
+
+    extern "C" fn on_term(_: libc::c_int) {
+        ASKED.store(true, Ordering::SeqCst);
+        send();
+    }
+
+    fn send() {
+        let pid = COMMAND.load(Ordering::SeqCst);
+        if pid > 0 {
+            // Safety: kill is async-signal-safe and takes no memory.
+            unsafe { libc::kill(pid, libc::SIGTERM) };
+        }
+    }
+
+    /// From before the command starts: one that comes while it starts is kept for it.
+    pub fn pass_on() {
+        // Safety: the handler only uses atomics and kill; the command starts with the default.
+        unsafe { libc::signal(libc::SIGTERM, on_term as *const () as libc::sighandler_t) };
+    }
+
+    pub fn to(command: &Child) {
+        COMMAND.store(command.id() as i32, Ordering::SeqCst);
+        if ASKED.load(Ordering::SeqCst) {
+            send();
+        }
+    }
+
+    /// The command was waited for: its number may be another process's.
+    pub fn over() {
+        COMMAND.store(0, Ordering::SeqCst);
     }
 }
 

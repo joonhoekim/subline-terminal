@@ -11,6 +11,8 @@ Several sessions share what only one may use at a time (benchmarks, a device, a 
 - When it begins to wait, it prints once on stderr who holds the lock.
 - COMMAND is run directly, not through a shell.
 - Ctrl+C reaches COMMAND too (the same process group). `lock` waits for COMMAND to end before it lets go, so that nobody else takes the lock while COMMAND cleans up.
+- A SIGTERM that `lock` gets while COMMAND runs is passed on to COMMAND, and for the same reason `lock` waits for COMMAND to end. A tool that runs commands with a time limit may signal the `lock` process alone.
+- SIGKILL cannot be passed on. When it ends `lock`, the lock is let go and COMMAND runs on.
 - A name is any text. There is no list of names set beforehand.
 
 ## Who holds and who waits

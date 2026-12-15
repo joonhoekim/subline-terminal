@@ -11,6 +11,8 @@
 - 기다리기 시작할 때 누가 쥐고 있는지 stderr에 한 번 출력한다.
 - COMMAND는 셸을 거치지 않고 바로 실행한다.
 - Ctrl+C는 COMMAND에도 간다(같은 process group). `lock`은 COMMAND가 끝날 때까지 기다렸다가 놓는다. COMMAND가 정리하는 동안 다른 쪽이 잠금을 잡지 않게 하기 위해서다.
+- COMMAND가 도는 동안 `lock`이 받은 SIGTERM은 COMMAND에 넘기고, 같은 까닭으로 COMMAND가 끝날 때까지 기다린다. 시간 제한을 두고 명령을 돌리는 도구는 `lock` 프로세스에만 signal을 보낼 수 있다.
+- SIGKILL은 넘길 수 없다. `lock`이 SIGKILL로 끝나면 잠금은 놓이고 COMMAND는 계속 돈다.
 - 이름은 아무 텍스트나 된다. 미리 정해 둔 이름 목록은 없다.
 
 ## 쥔 쪽과 기다리는 쪽

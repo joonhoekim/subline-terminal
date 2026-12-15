@@ -118,6 +118,32 @@ fn a_lock_shows_on_the_session_it_runs_in_and_goes_when_its_command_is_killed() 
     assert_eq!(listed(&daemon, "s")["locks"], serde_json::json!([]));
 }
 
+/// The command traps SIGTERM and takes its time to end: the lock is held until it has.
+#[cfg(unix)]
+#[test]
+fn a_lock_asked_to_end_passes_it_to_its_command_and_lets_go_once_that_ended() {
+    let daemon = start("lock_term");
+    let (begun, go, told) = (daemon.dir.join("begun"), daemon.dir.join("go"), daemon.dir.join("told"));
+    let line = format!("trap \"touch '{}'\" TERM; {}; exit 7", told.display(), held_until(&begun, &go));
+    let mut held = Started::spawn(&mut daemon.cli(&["lock", "bench", "--", "sh", "-c", &line]), &go);
+    wait("it to run", || begun.exists().then_some(()));
+    // Safety: the process is this test's child, not waited for yet.
+    assert_eq!(unsafe { libc::kill(held.id() as i32, libc::SIGTERM) }, 0);
+    wait("the command to be told", || told.exists().then_some(()));
+    assert_eq!(locks(&daemon)[0]["holder"]["pid"], held.id(), "held while the command cleans up");
+    std::fs::write(&go, "").unwrap();
+    assert_eq!(held.wait().code(), Some(7));
+    assert_eq!(locks(&daemon), serde_json::json!([]));
+
+    std::fs::remove_file(&go).unwrap();
+    std::fs::remove_file(&begun).unwrap();
+    let mut held = Started::spawn(&mut daemon.cli(&["lock", "bench", "--", "sh", "-c", &held_until(&begun, &go)]), &go);
+    wait("it to run", || begun.exists().then_some(()));
+    // Safety: as above.
+    assert_eq!(unsafe { libc::kill(held.id() as i32, libc::SIGTERM) }, 0);
+    assert_eq!(held.wait().code(), Some(128 + libc::SIGTERM), "it ends as its command did");
+}
+
 #[test]
 fn a_lock_held_and_a_place_waited_in_go_on_through_a_hot_restart() {
     let daemon = start("lock_hot_restart");
