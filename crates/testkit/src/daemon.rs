@@ -77,6 +77,19 @@ impl Daemon {
         daemon
     }
 
+    /// This daemon, when it speaks the protocol the tests are built with. A test binary does not
+    /// have cargo build the daemon of another package again: one left from before a change of the
+    /// protocol is named here, rather than by every test that fails on it.
+    pub fn of_this_protocol(self) -> Self {
+        let client = self.client_of_any_version();
+        if let Some(Notice::Hello { version, .. }) = client.notices.last()
+            && let Some(why) = another_protocol(&self.program, *version)
+        {
+            panic!("{why}");
+        }
+        self
+    }
+
     pub fn socket(&self) -> &Path {
         &self.socket
     }
@@ -107,6 +120,17 @@ impl Daemon {
     pub fn client_of_any_version(&self) -> Client {
         Client::connect(&self.socket)
     }
+}
+
+/// What is wrong with the daemon `program` that speaks `version`, when it is not the tests' own.
+fn another_protocol(program: &Path, version: u32) -> Option<String> {
+    (version != proto::VERSION).then(|| {
+        format!(
+            "{} speaks protocol {version}, the tests {}: it is from an earlier build. `cargo build -p subline-terminald` builds it again",
+            program.display(),
+            proto::VERSION
+        )
+    })
 }
 
 impl Drop for Daemon {
@@ -214,5 +238,18 @@ impl Client {
             Notice::Sessions(s) => Some(s.clone()),
             _ => None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_daemon_of_another_protocol_is_named_with_how_to_build_it() {
+        let program = Path::new("target/debug/subline-terminald");
+        assert_eq!(another_protocol(program, proto::VERSION), None);
+        let why = another_protocol(program, proto::VERSION - 1).unwrap();
+        assert!(why.starts_with("target/debug/subline-terminald speaks protocol ") && why.contains("cargo build -p subline-terminald"), "{why}");
     }
 }

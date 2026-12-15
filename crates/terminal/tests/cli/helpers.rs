@@ -27,7 +27,7 @@ pub fn daemon_program() -> PathBuf {
 /// typed. Both of the files a bash started by the daemon may read first set it (macOS's reads
 /// what a login bash reads).
 pub fn start(name: &str) -> Daemon {
-    let daemon = Daemon::start(&format!("cli-{name}"), &daemon_program());
+    let daemon = Daemon::start(&format!("cli-{name}"), &daemon_program()).of_this_protocol();
     for rc in [".bashrc", ".bash_profile"] {
         std::fs::write(daemon.dir.join(rc), "PS1='$ '\n").unwrap();
     }
