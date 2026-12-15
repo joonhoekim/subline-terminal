@@ -16,6 +16,8 @@
 | bash 입력 행의 국기(🇰🇷) | 출력에서는 한 글리프로 그리는데([그리기](design/drawing.ko.md)), 프롬프트에서 치는 중인 행에서는 글자 둘(KR)로 보인다. 그 행의 칸이 어떻게 놓이는지 봐야 한다 |
 | 선택 모드의 Shift+방향키 | `select-mode`에서 Shift+방향키는 방향키와 같이 커서만 옮긴다. 선택이 없으면 글자 단위 선택을 시작하고, 있으면 넓힌다([키보드로 글 고르기](design/input.ko.md#키보드로-글-고르기)) |
 | 스크롤백을 TUI 에디터로 열기 | `open-scrollback`과 `open-output`은 파일을 `open.file`의 프로그램(대개 GUI 앱)으로 연다([터미널 둘레](design/window.ko.md)). 사용자의 에디터(nvim 등)를 pane을 덮는 세션으로 띄워 그 파일을 보던 행에서 연다. 에디터를 미리 띄워 두지는 않는다: 띄워 둔 에디터에 파일을 넘기는 방법이 에디터마다 달라(nvim의 `--listen` 등) 특정 프로그램에 의존하게 된다. 시작이 느리면 먼저 측정한다 |
+| NixOS에서 `tools/install.sh` | 개발 환경 밖에서 돌리면 `wayland-sys`의 빌드가 pkg-config 오류로 실패한다. NixOS에서는 flake로 설치한다([설치](install.ko.md#nixos)). 빌드 전에 NixOS를 알아보고 그 절을 가리키며 끝낸다 |
+| 오래된 데몬으로 도는 CLI 테스트 | `cargo test -p subline-terminal`은 `subline-terminald`를 다시 빌드하지 않는다. 프로토콜을 바꾼 뒤에는 CLI 테스트가 옛 데몬과 붙어 거의 모두 실패하고, 실패 메시지는 까닭을 말하지 않는다. testkit이 데몬 바이너리가 클라이언트와 다른 버전이면 그렇다고 말하며 끝나게 한다 |
 | 키에서 화면까지의 지연 측정 | 측정하는 도구가 없다. `tools/bench.sh`는 큰 출력의 처리량만 측정한다([테스트](testing.ko.md#처리량)) |
 
 ## 나중
