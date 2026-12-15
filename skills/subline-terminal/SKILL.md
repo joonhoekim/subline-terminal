@@ -25,7 +25,7 @@ Where a command takes a NAME, `.` is your own session and `#N` the session numbe
 
 - Do not type into (`send`, `exec`) or end (`kill`) a session you did not start, unless the user asks.
 - Read another session (`capture`, `history`) only when the work needs it.
-- Name the sessions you start, and `kill` them when you are finished. Members stay while the user wants them.
+- Name the sessions you start, and `kill` them when you are finished, but for those the user wants kept.
 - Prefer an exit code, or a file the program writes, to reading a screen.
 - Leave the daemon and the settings file alone unless the user asks.
 

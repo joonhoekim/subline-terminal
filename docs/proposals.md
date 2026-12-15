@@ -18,7 +18,7 @@ These are where this terminal differs from other tools. A new feature that weake
 - `send --enter` sends the text and Enter apart, keeps the text the user was typing, and holds what comes while they type. The user and agents share one PTY.
 - `run --beside` does not take the focus, and zooming does not change columns and rows. The view changes freely; the session's real state is not touched.
 - The skill adds no behaviour. The skill is in the binary, and a test checks that its commands match the real ones.
-- What went well in use: `send --enter` set a `/goal` in an agent's own session, and long Korean text arrived intact. Sending `/clear` and then one line pointing at a brief file gave five members new work, and `send --mark` with `wait --since` confirmed they took it. A `wait NAME... --timeout` left in the background took the members one by one as each finished. `send` to an ended session gives 1 with the reason, and `run -d` prints the name, which makes cleaning up easy.
+- What went well in use: `send --enter` set a `/goal` in an agent's own session, and long Korean text arrived intact. One line pointing at a brief file gave five members their work, and `send --mark` with `wait --since` confirmed they took it. A `wait NAME... --timeout` left in the background took the members one by one as each finished. `send` to an ended session gives 1 with the reason, and `run -d` prints the name, which makes cleaning up easy.
 
 ## 1. Confirming that the program took what `send` typed
 
