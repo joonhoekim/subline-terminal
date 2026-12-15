@@ -113,7 +113,20 @@ pub(crate) struct Program {
     pub(crate) said_ms: u64,
     /// What the user typed into it and has not sent.
     pub(crate) draft: Draft,
+    pub(crate) redraw: Redraw,
     pub(crate) life: Life,
+}
+
+/// A shell told to draw its prompt again, until it did. Meanwhile the old prompt is gone from
+/// the screen, and the new one may be made by the settings from before.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Redraw {
+    #[default]
+    No,
+    /// The key was typed. readline may still draw the old prompt after it.
+    Asked { again: bool },
+    /// The shell told its folder, as it does before each new prompt: the next one drawn is it.
+    Drawing { again: bool },
 }
 
 /// Where the note of a program's status comes from: the `status` command's goes over what the
@@ -220,7 +233,36 @@ impl Program {
             said: None,
             said_ms: 0,
             draft: Draft::default(),
+            redraw: Redraw::No,
             life: Life::Ended(code),
+        }
+    }
+
+    /// Tells the shell at its prompt to draw it again: now, or once it has drawn the one it draws.
+    pub(crate) fn redraw_prompt(&mut self) {
+        match &mut self.redraw {
+            Redraw::No => {
+                self.write(proto::shell_integration::REDRAW);
+                self.redraw = Redraw::Asked { again: false };
+            }
+            Redraw::Asked { again } | Redraw::Drawing { again } => *again = true,
+        }
+    }
+
+    /// The shell told its folder.
+    pub(crate) fn folder_told(&mut self) {
+        if let Redraw::Asked { again } = self.redraw {
+            self.redraw = Redraw::Drawing { again };
+        }
+    }
+
+    /// A prompt was drawn.
+    pub(crate) fn prompted(&mut self) {
+        if let Redraw::Drawing { again } = self.redraw {
+            self.redraw = Redraw::No;
+            if again {
+                self.redraw_prompt();
+            }
         }
     }
 
@@ -610,7 +652,7 @@ mod tests {
 
     use subline_terminal_proto::{Activity, Size, Status, Teller};
 
-    use super::Program;
+    use super::{Program, Redraw};
     use crate::ids::Source;
 
     #[test]
@@ -625,6 +667,22 @@ mod tests {
         assert!(p.in_front_now(9, 1), "what the one that left said went");
         p.report(Some((Activity::Idle, "new".into())));
         assert_eq!(p.status.map(|(st, _)| (st.state, st.note)), Some((Activity::Idle, "new".into())));
+    }
+
+    #[test]
+    fn a_prompt_is_drawn_again_once_the_shell_told_its_folder_and_drew_one() {
+        let size = Size { cols: 8, rows: 2, cell_width: 1, cell_height: 1 };
+        let mut p = Program::ended_with(Source(1), size, &mpsc::channel().0, None);
+        p.redraw_prompt();
+        p.prompted();
+        assert!(p.redraw == Redraw::Asked { again: false }, "readline drew the old one after the key");
+        p.redraw_prompt();
+        p.folder_told();
+        p.prompted();
+        assert!(p.redraw == Redraw::Asked { again: false }, "told twice: the key typed once more");
+        p.folder_told();
+        p.prompted();
+        assert!(p.redraw == Redraw::No);
     }
 
     #[test]

@@ -53,6 +53,11 @@ impl Daemon {
             scan::Found::Ended(status, ms) => self.command_ended(id, status, ms),
             scan::Found::Told(told) => self.told(id, told),
             scan::Found::Cwd(path) => self.folder_said(id, path),
+            scan::Found::Prompted => {
+                if let Some(s) = self.session_mut(id) {
+                    s.program.prompted();
+                }
+            }
         }
     }
 
@@ -238,6 +243,7 @@ impl Daemon {
 
     fn folder_said(&mut self, id: SessionId, path: std::path::PathBuf) {
         let Some(s) = self.session_mut(id) else { return };
+        s.program.folder_told();
         if s.cwd.as_ref() != Some(&path) {
             s.cwd = Some(path);
             self.list_changed();

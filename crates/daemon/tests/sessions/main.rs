@@ -20,6 +20,8 @@ mod locks;
 mod messages;
 mod pictures;
 #[cfg(unix)]
+mod prompts;
+#[cfg(unix)]
 mod respawn;
 mod screen;
 mod shell;

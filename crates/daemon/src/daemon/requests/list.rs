@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use subline_terminal_proto::{self as proto, Notice, SavedLayout};
 
 use super::super::Daemon;
-use crate::{ids::ClientId, pty, text};
+use crate::{ids::ClientId, program::Redraw, pty, text};
 
 impl Daemon {
     pub(super) fn hello(&self, client: ClientId) {
@@ -38,14 +38,17 @@ impl Daemon {
 
     /// Every shell at its prompt is told to draw it again; the client hears which were, which
     /// will with their next prompt, and which mark no prompt.
-    pub(super) fn redraw_prompts(&self, client: ClientId) {
+    pub(super) fn redraw_prompts(&mut self, client: ClientId) {
         let mut done = proto::Redrawn::default();
-        for s in &self.sessions {
+        for s in &mut self.sessions {
             let Some((pid, fd)) = s.program.process() else { continue };
             let front = pty::in_front(fd, pid);
-            match text::newest_prompt(&s.program.term.lock()) {
-                Some(true) if front => {
-                    s.program.write(proto::shell_integration::REDRAW);
+            let drawing = s.program.redraw != Redraw::No;
+            let newest = text::newest_prompt(&s.program.term.lock());
+            match newest {
+                // One being drawn again may have no mark until it is drawn.
+                _ if front && (drawing || newest == Some(true)) => {
+                    s.program.redraw_prompt();
                     done.now.push(s.name.clone());
                 }
                 Some(_) => done.next.push(s.name.clone()),

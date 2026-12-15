@@ -46,6 +46,8 @@ pub enum Found {
     Told(Told),
     /// A command the shell ran ended (133 D) this many milliseconds after it started, and how.
     Ended(Option<i32>, u64),
+    /// A prompt, or its last line alone, was drawn to its end (133 B).
+    Prompted,
 }
 
 /// What a program says it is doing (OSC 7501): no state takes what it said away.
@@ -250,6 +252,9 @@ impl Prompts {
             let mark = Mark { typed: true, at: Some(self.col), ..Mark::default() };
             out.extend_from_slice(mark.open().as_bytes());
             self.typing = true;
+        }
+        if rest.starts_with('B') {
+            found(Found::Prompted);
         }
         (self.in_prompt, self.broke) = (open, false);
         self.prompt = false;
@@ -762,7 +767,7 @@ mod tests {
             "\x1b]7;file:///home/me/a%20b\x07\x1b]133;A\x07\x1b]8;id=prompt;subline-terminal:prompt?n=1\x1b\\$ \x1b]8;;\x1b\\\x1b]133;B\x07ls\r\n"
         );
         #[cfg(unix)]
-        assert_eq!(found, [Found::Cwd("/home/me/a b".into())]);
+        assert_eq!(found, [Found::Cwd("/home/me/a b".into()), Found::Prompted]);
         #[cfg(windows)]
         assert_eq!(found, [], "no drive");
         let (out, _) = scan(&[b"\x1b]133;A\x1b\\> \r\nnext"]);
