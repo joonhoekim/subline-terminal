@@ -1,0 +1,37 @@
+# How the tests run (docs/testing.md): each test is a process of its own, the tests of all
+# binaries share the cores, and a profile is a level. tools/test.py picks the profile and the
+# tests a change needs.
+nextest-version = "0.9.100"
+
+# Every level.
+[profile.default]
+fail-fast = false
+failure-output = "final"
+status-level = "slow"
+final-status-level = "flaky"
+# A test that waits for a state fails by itself after 10 seconds of one wait.
+slow-timeout = { period = "15s", terminate-after = 4 }
+
+# A compositor and a window that both draw on the GPU, beside the tests of the other binaries.
+[test-groups]
+gpu = { max-threads = 8 }
+
+[[profile.default.overrides]]
+filter = "binary(window)"
+test-group = "gpu"
+
+# The modules' tests and the core's: no daemon and no window.
+[profile.quick]
+default-filter = "kind(lib) | kind(bin)"
+
+# A daemon for each test, and the command line.
+[profile.sessions]
+default-filter = "binary(sessions) | binary(cli)"
+
+# A window in a headless compositor for each test.
+[profile.window]
+default-filter = "binary(window)"
+
+[profile.ci]
+failure-output = "immediate-final"
+status-level = "fail"

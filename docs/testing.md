@@ -6,18 +6,40 @@ This document says what to check each change with, and how to use the tools. The
 
 ## Layers
 
-| Layer | With what | Where | What it checks |
+| Layer | Level and place | Where | What it checks |
 | --- | --- | --- | --- |
-| Unit | `cargo test`, the modules' `#[cfg(test)]`. To run the core's only, `cargo test -p subline-terminal-core` | Linux, macOS, Windows | Computation that needs no window and no daemon: a key's bytes, the layout's tree, reading the settings, finding links, reading tmux commands |
-| Daemon | `cargo test -p subline-terminald --test sessions` (`crates/daemon/tests/sessions/`, one file for each topic) | Linux, macOS, Windows | Starts a real daemon on the test's socket, makes sessions, looks at them, detaches and attaches again. Hot restart is checked here too (`hot_restart::`, Linux and macOS) |
-| CLI | `cargo test -p subline-terminal --test cli` (`crates/terminal/tests/cli/`, a file for each command or group of commands) | Linux, macOS, Windows | Makes, reads and ends sessions from the command line, with no window. tmux compatibility is checked here too |
-| core | `cargo test -p subline-terminal-core` (`crates/core/src/view/tests/`, one file for each topic) | Linux, macOS, Windows | Puts input into a `View` with no window, and looks at what the window is given to do (`Effect`) and at the requests sent to the daemon. A pair of sockets is in the daemon's place |
-| Window | `cargo test -p subline-terminal --test window` (`crates/terminal/tests/window/`, one file for each topic) | Linux, where [subline](https://github.com/joonhoekim/subline) is; on macOS those that need only the probe | Opens a real window in a headless subline and operates it with real input. On macOS it opens the AppKit window and puts the input in through the probe ([Window tests](#window-tests)) |
+| Unit | `quick`. The modules' `#[cfg(test)]` | Linux, macOS, Windows | Computation that needs no window and no daemon: a key's bytes, the layout's tree, reading the settings, finding links, reading tmux commands |
+| Daemon | `sessions`. `crates/daemon/tests/sessions/`, one file for each topic | Linux, macOS, Windows | Starts a real daemon on the test's socket, makes sessions, looks at them, detaches and attaches again. Hot restart is checked here too (`hot_restart::`, Linux and macOS) |
+| CLI | `sessions`. `crates/terminal/tests/cli/`, a file for each command or group of commands | Linux, macOS, Windows | Makes, reads and ends sessions from the command line, with no window. tmux compatibility is checked here too |
+| core | `quick`. `crates/core/src/view/tests/`, one file for each topic | Linux, macOS, Windows | Puts input into a `View` with no window, and looks at what the window is given to do (`Effect`) and at the requests sent to the daemon. A pair of sockets is in the daemon's place |
+| Window | `window`. `crates/terminal/tests/window/`, one file for each topic | Linux, where [subline](https://github.com/joonhoekim/subline) is; on macOS those that need only the probe | Opens a real window in a headless subline and operates it with real input. On macOS it opens the AppKit window and puts the input in through the probe ([Window tests](#window-tests)) |
 | probe window | A window given `$SUBLINE_TERMINAL_PROBE` | macOS, Windows | Opens the window behind the others, reads its state and takes a picture ([probe](#probe)) |
 
-`cargo test` runs the unit, daemon, CLI, core and window tests, all of them. The window tests are skipped when subline is not there, except on macOS those that need only the probe.
+A new test goes in the lowest layer its behaviour shows in. Computation is checked by a unit test, and what the window does by a core test. A window test is only for what shows in a real window alone: the compositor's input, focus, drawing, the size a program is told.
 
-To run one topic only, give the module name in front of the tests' names. For example: `cargo test -p subline-terminald --test sessions hot_restart::`, `cargo test -p subline-terminal --test window panes::`.
+## Running the tests
+
+The tests run with [cargo-nextest](https://nexte.st). Each test is a process, and the tests of all the test binaries share the cores. `tools/test.py` picks what to run and calls nextest.
+
+| Command | What runs |
+| --- | --- |
+| `tools/test.py` | The tests that what is uncommitted can break |
+| `tools/test.py --since main` | The tests that the changes since the branch left `main`, and what is uncommitted, can break |
+| `tools/test.py quick` | Unit and core. They start no daemon and no window |
+| `tools/test.py sessions` | Daemon and CLI |
+| `tools/test.py window` | Window |
+| `tools/test.py full` | All of them |
+
+- While working, run `tools/test.py`. Before a commit, run `tools/test.py full`.
+- The tests a change can break are picked by the files' paths. The rules are `RULES` in `tools/test.py`, and a file that no rule matches runs all the tests. When only one topic's file of an integration test changed, only that topic runs. `python3 tools/test-check.py` checks the rules, and that the tests the documents name are there.
+- What follows `--` goes to nextest. For example, `tools/test.py sessions -- hot_restart::` runs those with `hot_restart::` in their names. `--print` only prints the command that calls nextest.
+- A level is a profile in `.config/nextest.toml`. The profile of the same name can be run directly: `cargo nextest run --workspace --profile quick`.
+- The packages are always `--workspace`, and the tests are picked with a filter. The daemon that the CLI and window tests start is then built again too.
+- nextest is in the flake's development environment, which `tools/test.py` enters by itself on NixOS. Elsewhere, [install it](https://nexte.st/docs/installation/pre-built-binaries/).
+- `cargo test` runs all the tests too. It runs the test binaries one after another, so it takes longer.
+- The window tests are skipped when subline is not there, except on macOS those that need only the probe. nextest does not show what a passing test prints, so `tools/test.py` says beforehand that the window tests are skipped.
+
+## The tests' environment
 
 The environment the tests expect:
 
@@ -29,13 +51,14 @@ The environment the tests expect:
 - The tests of a command's start and of the time it took run only when that bash is 5 or later ([Shell integration](design/shell-integration.md#which-shells-have-it)). With an older one (macOS's `/bin/bash` 3.2) they print `tests of a command's start and time SKIPPED: …` once and pass.
 - On Windows the daemon test that looks at pictures runs only when the console passes graphics commands to the terminal. The system's conhost does not ([Windows](design/windows.md#pty)). Then it prints `the test of pictures SKIPPED: …` to stderr and passes.
 
-On NixOS they are run with `nix develop -c cargo test`. The development environment gives a bash with readline, and libGL. The stdenv's bash has no readline, so the shell integration cannot tell the prompt. The flake's package build does not run the tests.
+Without nextest they are run on NixOS with `nix develop -c cargo test`. The development environment gives a bash with readline, and libGL. The stdenv's bash has no readline, so the shell integration cannot tell the prompt. The flake's package build does not run the tests.
 
 ## What to run for a change
 
 | What was changed | What to run |
 | --- | --- |
-| Anything | `cargo test`, `cargo fmt --check`, [clippy](#clippy) |
+| Anything | [`tools/test.py full`](#running-the-tests), `cargo fmt --check`, [clippy](#clippy) |
+| Where the tests or the source files are, `tools/test.py` | `python3 tools/test-check.py` |
 | The `pub` of `crates/core` | `python3 tools/core-surface.py`: it fails when there is a `pub` item that `crates/terminal` does not use |
 | Code the platforms share | All three targets with [`tools/clippy.sh`](#clippy) |
 | The Linux window, behaviour seen in a window | [Window tests](#window-tests) |
@@ -56,6 +79,8 @@ On NixOS they are run with `nix develop -c cargo test`. The development environm
 ## What the tests keep to
 
 - They ask again at short intervals until the state has the value expected. After 10 seconds they fail. They do not sleep a fixed time.
+- One test checks one behaviour. Several scenarios are several tests, and the setup they share is a function in the topic's file. One scenario whose later steps need the earlier ones is not cut.
+- A test runs beside others. Folders, sockets and names are each process's own, and no test depends on being quick.
 - Pixels are not compared. A screenshot is only checked for not being empty.
 - To end a test's process, find it by that process's environment (`XDG_RUNTIME_DIR`, `SUBLINE_TERMINAL_SOCKET`). Finding it by name and ending it (`pkill -f`) can end the calling shell or the daemon in use as well.
 - A test skipped because its environment is missing prints to stderr why it is skipped (`skipped: no $OLD_BUILD` and the like). A skipped test counts as passed.
@@ -67,7 +92,7 @@ The skill for agents (`SKILL.md`, `members.md` and `tools.md` in `skills/subline
 
 - `every_command_line_in_the_skill_is_one_the_usage_has` (`main.rs`) takes the command lines out of the skill: in its code blocks what follows `subline-terminal`, and in its text the code that begins with a command. It fails when one names a command the usage does not have, an option that command does not have, or a second word the command does not take (`status working`).
 - `the_skill_keeps_the_rules_of_its_format` (`cli/skill.rs`) fails when the frontmatter breaks the format's rules: the `name` is not the folder's name, the `description` is missing or longer than 1024 characters, or there is a field the format does not have. It fails too when the skill has the name of an agent or an app (Claude, Codex, Gemini, Orca).
-- The CLI test `the_skill_is_printed_and_installed_into_a_folder_of_skills` runs `skill`, `skill members`, `skill tools` and `skill install`, and `the_skill_is_installed_for_the_agents_found_and_updated_where_it_is` looks at finding the agents to install for and at `skill update`, in a home folder of its own.
+- The CLI tests `skill::` run `skill`, `skill members`, `skill tools` and `skill install`, and look at finding the agents to install for and at `skill update`, each in a home folder of its own.
 - The tests do not run the skill's command lines. After changing what a line in the skill does, run that line against a daemon on a socket of its own (`SUBLINE_TERMINAL_SOCKET`).
 
 ## The example harness
@@ -98,7 +123,8 @@ The tests are in `crates/terminal/tests/window/`, one file for each topic, and t
 - Each test starts an isolated headless subline (`--gpu`), and starts a daemon and opens a window in it. The home, the settings, the runtime folder and the daemon's socket are all the test's own.
 - Keys, the pointer and touch are put in through subline's IPC. The window's state is read through the `$SUBLINE_TERMINAL_PROBE` socket.
 - The right button (`Rig::right_click`) is put in through the probe ([probe](#probe)), with subline too.
-- They run one at a time. When several GPU compositors run together, times lose their meaning.
+- Under nextest up to eight run at once (the group `gpu` in `.config/nextest.toml`). Under `cargo test` they run one at a time.
+- The rig's programs are links to the files built. A test that installs another version over them takes copies with `Rig::with_programs_installed`.
 - The test's subline is started with `keyboard.input_method = "external"`. The built-in Hangul input, which is the default, composes the Latin keys.
 - Replaying touch sends the events all at once. So the speed of a scroll is measured by the times of the Wayland events.
 - The harness puts `sessions.sidebar = false` into the test's settings when they have no `sidebar`, and `window.topbar = false` when they have no `window`. Most tests count the cells of a window that shows the session alone.
@@ -220,8 +246,8 @@ PAGES_BASE_PATH=/subline-terminal pnpm run check
 On every push to `main` and every pull request to `main`, `.github/workflows/ci.yml` runs on Linux, macOS and Windows.
 
 - Rust is `rust-version` in `Cargo.toml`, for clippy and for the tests alike. It does not fail on a lint that came with a newer Rust.
-- clippy: `cargo clippy --locked --all-targets -- -D warnings`. On Linux `cargo fmt --check` is run too.
-- Tests: `cargo test --locked --workspace --no-fail-fast`. The test binaries after one that failed run too, so everything that failed shows in one run.
+- clippy: `cargo clippy --locked --all-targets -- -D warnings`. On Linux `cargo fmt --check` and `python3 tools/test-check.py` are run too.
+- Tests: `cargo nextest run --locked --workspace --profile ci`. The tests after one that failed run too, so everything that failed shows in one run.
 - For the tests on Linux the two fonts above are installed. The shells are the runner's `/bin/sh` and bash as they are.
 - Nix: `nix flake check` builds the flake's package. The package builds from a list of files of its own (the fileset in `nix/package.nix`), so a file the build reads that is missing from the list fails here.
 - The window tests are skipped, because CI has no subline.

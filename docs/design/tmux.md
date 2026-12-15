@@ -232,10 +232,10 @@ A new session is not given `TMUX`, `TMUX_PANE` and the PATH the shim added. This
 
 ## Tests
 
-- One CLI test (`claude_code_starts_its_teammates_in_sessions_beside_its_own_through_tmux`) calls the commands Claude Code calls when it starts a teammate, in that order.
-  - It looks at the arguments `subline-terminal claude` gives `claude`, at `TMUX`, `TMUX_PANE`, PATH and the link.
-  - It calls `-V`, `display-message`, `list-panes`, `split-window -d … -- cat`, `set-option`, `show-options -Av default-shell`, `respawn-pane -k`, `select-pane -T`, the second teammate's `split-window`, `select-layout`, `resize-pane`, `send-keys` and `kill-pane` in turn, and each time looks at the session's id, name and `parent` and at the environment the teammate got.
-  - It looks at whether an unknown command ends with 1 and is left in `terminal.log`.
+- The CLI tests `tmux::` call the commands Claude Code calls when it starts a teammate, in that order.
+  - They look at the arguments `subline-terminal claude` gives `claude`, at `TMUX`, `TMUX_PANE`, PATH and the link.
+  - They call `-V`, `display-message`, `list-panes`, `split-window -d … -- cat`, `set-option`, `show-options -Av default-shell`, `respawn-pane -k`, `select-pane -T`, the second teammate's `split-window`, `select-layout`, `resize-pane`, `send-keys` and `kill-pane` in turn, and each time looks at the session's id, name and `parent` and at the environment the teammate got.
+  - They look at whether an unknown command ends with 1 and is left in `terminal.log`.
 - There is a CLI test that looks at whether the sessions of `run -d` and `run --beside` called in Claude Code's environment (`TMUX`, `TMUX_PANE`, the shim's PATH, `CLAUDECODE`) do not get those, and do get a real tmux's `TMUX`.
 - There is a CLI test that looks at whether `split-window -t <teammate> -v -l 8` tells the window that shows that teammate to put it below, 8 rows, and whether the new session's parent is the leader.
 - There is a CLI test that looks at whether the text of `load-buffer -w -` goes to the window that shows the session as `Notice::Clipboard`, and whether text without `-w` does not.

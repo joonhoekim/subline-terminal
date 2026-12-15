@@ -61,7 +61,7 @@ macOS에서는 Xcode Command Line Tools가 필요하다(`xcode-select --install`
 
 `tools/install.sh`는 NixOS를 뺀 모든 플랫폼에서 빌드해 설치하고, Linux와 macOS에서는 돌고 있는 데몬이 세션을 유지한 채 새 버전이 된다. 나머지는 [설치](docs/install.ko.md)에 있다.
 
-테스트는 `cargo test`다. 데몬 테스트는 진짜 데몬을 테스트 전용 소켓에 띄우고, 창 테스트는 진짜 창을 headless [subline](https://github.com/joonhoekim/subline)에 띄운다. subline이 없으면 창 테스트는 건너뛴다.
+테스트는 `cargo test`나, 코어를 모두 쓰고 바꾼 것만 고르는 `tools/test.py`다([테스트](docs/testing.ko.md#테스트-돌리기)). 데몬 테스트는 진짜 데몬을 테스트 전용 소켓에 띄우고, 창 테스트는 진짜 창을 headless [subline](https://github.com/joonhoekim/subline)에 띄운다. subline이 없으면 창 테스트는 건너뛴다.
 
 ## 라이선스
 

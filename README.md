@@ -61,7 +61,7 @@ On macOS the Xcode Command Line Tools are needed (`xcode-select --install`); on 
 
 `tools/install.sh` builds and installs it on every platform but NixOS, and on Linux and macOS a daemon that is running becomes the new version with its sessions kept. The rest is in [Install](docs/install.md).
 
-Tests are `cargo test`. The daemon's tests start a real daemon on a socket of their own; the window's tests start a real window in a headless [subline](https://github.com/joonhoekim/subline), and are skipped where there is none.
+Tests are `cargo test`, or `tools/test.py`, which uses all the cores and picks those a change needs ([Testing](docs/testing.md#running-the-tests)). The daemon's tests start a real daemon on a socket of their own; the window's tests start a real window in a headless [subline](https://github.com/joonhoekim/subline), and are skipped where there is none.
 
 ## License
 

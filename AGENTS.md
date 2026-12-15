@@ -78,21 +78,28 @@ When changing the state a hot restart hands over (`hot_restart/` of `crates/daem
 
 ## Build and test
 
-- The build is `cargo build`, the tests are `cargo test`. On NixOS it is `nix develop -c cargo test`. Rust's version is `rust-version` in `Cargo.toml`.
+- The build is `cargo build`, the tests are `tools/test.py`. It runs only the tests that what was changed can break, and `quick`, `sessions`, `window` and `full` pick a level ([Running the tests](docs/testing.md#running-the-tests)). Rust's version is `rust-version` in `Cargo.toml`.
 - For pushes to `main` and for pull requests, CI (`.github/workflows/ci.yml`) runs the format check, clippy and the tests on Linux, macOS and Windows ([Testing](docs/testing.md#ci)).
 - Warnings stay at 0. Code that is not used is removed, not kept with `allow(dead_code)`. There are two exceptions: the window tests' harness (`#![allow(dead_code)]` in `crates/terminal/tests/window/rig.rs`: each test uses a different part of it), and `#[cfg_attr(not(test), allow(dead_code))]` on a single item that only tests call. It is not put on a whole crate or module.
 - The `pub` of `crates/core` is only what the binary uses. `python3 tools/core-surface.py` fails when it finds a `pub` item that `crates/terminal` does not use. What is used only inside the core is `pub(crate)` or narrower.
 - The core does not depend on a crate of a window system or of the OS. Work that needs one is given to the window as an `Effect`.
 - Tests wait for a state, not for a time. They ask again at short intervals until the value expected is there (failing after 10 seconds) and do not sleep a fixed time. A test skipped because its environment is missing prints that it is skipped.
+- Writing a test ([What the tests keep to](docs/testing.md#what-the-tests-keep-to)):
+  - One test checks one behaviour, in the lowest layer it shows in: a window test only for what a real window alone shows.
+  - It runs beside others, as a process (nextest) and as a thread (`cargo test`). Its folder and socket come from `testkit` (`Scratch`, `Daemon`), which gives another at each call. A static, an environment variable and the current folder are shared under `cargo test`.
+  - Every wait has an end, one on a thread or a socket of the test's own too (a read timeout, `recv_timeout`). Without it a failure is a run that hangs.
+  - A state read once may be the one before the last input. Wait for the state the input leads to, and only then compare.
+  - With all cores in use the longest test sets the time. Look into one that takes over 3 seconds: most often it draws a whole page for each cell, copies a debug build, or waits out a time that could be set shorter.
+  - A test that fails now and then is not run again until it passes. Find whether the test or the program is wrong: the cause is often a real race in the program.
 - Do not touch the daemon and the sessions that are in use. Tests and tools use a daemon on a socket of their own (`SUBLINE_TERMINAL_SOCKET`).
 - What to run for what was changed (the details are in [Testing](docs/testing.md)):
 
   | What was changed | What to run |
   | --- | --- |
-  | Anything | `cargo test`, `cargo fmt --check`, [clippy](docs/testing.md#clippy) |
+  | Anything | `tools/test.py` while working, `tools/test.py full` before a commit, `cargo fmt --check`, [clippy](docs/testing.md#clippy) |
   | The `pub` of `crates/core` | `python3 tools/core-surface.py` |
   | Code the platforms share (`crates/core`, `proto`, `daemon`, `cli/` of `crates/terminal`) | All three targets with [`tools/clippy.sh`](docs/testing.md#clippy) |
-  | The Linux window (`platform/linux/`), behaviour seen in a window | [The window tests](docs/testing.md#window-tests) (`cargo test -p subline-terminal --test window`; they need a headless subline and print that they are skipped without one) |
+  | The Linux window (`platform/linux/`), behaviour seen in a window | [The window tests](docs/testing.md#window-tests) (`tools/test.py window`; they need a headless subline and print that they are skipped without one) |
   | The macOS and Windows windows | Take a picture with `png PATH` in [a probe window](docs/testing.md#probe) and look at it; on macOS also the window tests, of which those that need only the probe run there |
   | The protocol, the state a hot restart hands over | [The test of a hot restart from an earlier version](docs/testing.md#hot-restart-from-an-earlier-version) |
   | Drawing (text, prompt themes, layout) | A screenshot with [`tools/shot.sh`](docs/testing.md#screenshots) |
@@ -101,8 +108,8 @@ When changing the state a hot restart hands over (`hot_restart/` of `crates/daem
   | The install scripts, the packages | `tools/install-test.sh` and [Checking an installation](docs/testing.md#checking-an-installation); for the Windows setup, `tools/windows-setup-test.ps1` |
   | The version, the release scripts (`tools/release*.sh`), the Linux package, the release workflow | [`tools/release-test.sh`, `tools/package-linux-test.sh`, a dry run](docs/testing.md#releases) |
   | What shows in the README's figures (`docs/figures/`) | Take them again with [`tools/figures.sh`](docs/testing.md#the-readmes-figures) (macOS) |
-  | The commands the example harness uses, `examples/harness/` | `cargo test -p subline-terminal --test cli the_example_harness` ([The example harness](docs/testing.md#the-example-harness)) |
-  | The commands the Orca examples use, `examples/orca/` | `cargo test -p subline-terminal --test cli the_example_orca` ([The examples for Orca](docs/testing.md#the-examples-for-orca)) |
+  | The commands the example harness uses, `examples/harness/` | `tools/test.py sessions -- the_example_harness` ([The example harness](docs/testing.md#the-example-harness)) |
+  | The commands the Orca examples use, `examples/orca/` | `tools/test.py sessions -- the_example_orca` ([The examples for Orca](docs/testing.md#the-examples-for-orca)) |
   | The documents (adding, moving, links), `site/` | The build and check of the [Website](docs/testing.md#website) |
 
 - Do not depend on subline. There is no code that needs subline to be running (only the window tests use a headless subline, and they are skipped without one).

@@ -52,6 +52,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - if: runner.os == 'Linux'
         run: cargo fmt --check
+      - if: runner.os == 'Linux'
+        run: python3 tools/test-check.py
       - run: cargo clippy --locked --all-targets -- -D warnings
 
   test:
@@ -81,8 +83,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Every test binary runs, so one run shows all that fail.
-      - run: cargo test --locked --workspace --no-fail-fast
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-nextest
+      # Every test runs, so one run shows all that fail.
+      - run: cargo nextest run --locked --workspace --profile ci
 
   nix:
     name: nix (flake check)

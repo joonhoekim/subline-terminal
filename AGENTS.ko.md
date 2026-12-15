@@ -78,21 +78,28 @@
 
 ## 빌드와 테스트
 
-- 빌드는 `cargo build`, 테스트는 `cargo test`다. NixOS에서는 `nix develop -c cargo test`다. Rust의 버전은 `Cargo.toml`의 `rust-version`이다.
+- 빌드는 `cargo build`, 테스트는 `tools/test.py`다. 바꾼 것이 깨뜨릴 수 있는 테스트만 돌리고, `quick`, `sessions`, `window`, `full`로 단계를 고른다([테스트 돌리기](docs/testing.ko.md#테스트-돌리기)). Rust의 버전은 `Cargo.toml`의 `rust-version`이다.
 - `main`으로 가는 푸시와 풀 리퀘스트는 CI(`.github/workflows/ci.yml`)가 Linux, macOS, Windows에서 서식, clippy, 테스트를 돌린다([테스트](docs/testing.ko.md#ci)).
 - 경고는 0으로 둔다. 쓰지 않는 코드는 `allow(dead_code)`로 남기지 않고 지운다. 예외는 둘이다: 창 테스트의 하네스(`crates/terminal/tests/window/rig.rs`의 `#![allow(dead_code)]`: 테스트마다 쓰는 것이 달라서다)와, 테스트만 부르는 항목 하나에 단 `#[cfg_attr(not(test), allow(dead_code))]`다. 크레이트나 모듈 전체에는 달지 않는다.
 - `crates/core`의 `pub`은 바이너리가 쓰는 것만이다. `python3 tools/core-surface.py`가 `crates/terminal`이 쓰지 않는 `pub` 항목을 찾아 실패한다. core 안에서만 쓰는 것은 `pub(crate)`나 그보다 좁게 둔다.
 - core는 창 시스템과 OS의 크레이트에 의존하지 않는다. 그런 것이 필요한 일은 `Effect`로 창에 시킨다.
 - 테스트는 시간이 아니라 상태를 기다린다. 기대한 값이 될 때까지 짧게 되풀이해 묻고(10초를 넘으면 실패) 고정 시간을 자지 않는다. 환경이 없어 건너뛰는 테스트는 건너뛴다고 찍는다.
+- 테스트를 쓸 때([테스트가 지키는 것](docs/testing.ko.md#테스트가-지키는-것)):
+  - 테스트 하나는 동작 하나를, 그 동작이 보이는 가장 낮은 층에서 본다. 창 테스트는 진짜 창에서만 보이는 것에만 쓴다.
+  - 테스트는 다른 테스트와 함께 돈다. nextest에서는 프로세스로, `cargo test`에서는 스레드로 돈다. 폴더와 소켓은 부를 때마다 다른 것을 주는 `testkit`의 것(`Scratch`, `Daemon`)을 쓴다. static, 환경 변수, 현재 폴더는 `cargo test`에서 함께 쓰인다.
+  - 모든 기다림에는 끝이 있다. 테스트가 띄운 스레드나 소켓을 기다릴 때도 그렇다(read timeout, `recv_timeout`). 끝이 없으면 실패가 멈춘 실행으로 나타난다.
+  - 한 번 읽은 상태는 마지막 입력 전의 것일 수 있다. 입력이 만드는 상태를 기다린 뒤에 비교한다.
+  - 코어를 모두 쓰면 가장 긴 테스트가 전체 시간을 정한다. 3초를 넘는 테스트는 이유를 찾는다. 대개 셀마다 페이지 전체를 그리거나, debug 빌드를 복사하거나, 더 짧게 정할 수 있는 시간을 다 기다린다.
+  - 가끔 실패하는 테스트를 통과할 때까지 다시 돌리지 않는다. 테스트와 프로그램 가운데 무엇이 틀렸는지 찾는다. 원인이 프로그램의 진짜 race일 때가 많다.
 - 쓰고 있는 데몬과 세션을 건드리지 않는다. 테스트와 도구는 전용 소켓(`SUBLINE_TERMINAL_SOCKET`)의 데몬을 쓴다.
 - 바꾼 것에 따라 돌리는 것(자세한 것은 [테스트](docs/testing.ko.md)):
 
   | 바꾼 것 | 돌릴 것 |
   | --- | --- |
-  | 무엇이든 | `cargo test`, `cargo fmt --check`, [clippy](docs/testing.ko.md#clippy) |
+  | 무엇이든 | 고치는 동안 `tools/test.py`, 커밋하기 전에 `tools/test.py full`, `cargo fmt --check`, [clippy](docs/testing.ko.md#clippy) |
   | `crates/core`의 `pub` | `python3 tools/core-surface.py` |
   | 플랫폼이 함께 쓰는 코드(`crates/core`, `proto`, `daemon`, `crates/terminal`의 `cli/`) | [`tools/clippy.sh`](docs/testing.ko.md#clippy)로 세 타깃 모두 |
-  | Linux의 창(`platform/linux/`), 창에서 보이는 동작 | [창 테스트](docs/testing.ko.md#창-테스트)(`cargo test -p subline-terminal --test window`, headless subline이 있어야 돌고 없으면 건너뛴다고 찍는다) |
+  | Linux의 창(`platform/linux/`), 창에서 보이는 동작 | [창 테스트](docs/testing.ko.md#창-테스트)(`tools/test.py window`, headless subline이 있어야 돌고 없으면 건너뛴다고 찍는다) |
   | macOS·Windows의 창 | [probe 창](docs/testing.ko.md#probe)에서 `png PATH`로 그림을 받아 본다. macOS에서는 창 테스트도 돌린다. probe만 쓰는 테스트가 거기서 돈다 |
   | 프로토콜, 핫 리스타트로 넘기는 상태 | [이전 버전에서 핫 리스타트하는 테스트](docs/testing.ko.md#이전-버전에서-핫-리스타트) |
   | 그리기(글자, 프롬프트 테마, 배치) | [`tools/shot.sh`](docs/testing.ko.md#스크린샷)로 스크린샷 |
@@ -101,8 +108,8 @@
   | 설치 스크립트, 패키지 | `tools/install-test.sh`와 [설치한 뒤 확인](docs/testing.ko.md#설치한-뒤-확인), Windows의 setup은 `tools/windows-setup-test.ps1` |
   | 버전, 릴리스 스크립트(`tools/release*.sh`), Linux 패키지, 릴리스 workflow | [`tools/release-test.sh`, `tools/package-linux-test.sh`, dry run](docs/testing.ko.md#릴리스) |
   | README의 그림(`docs/figures/`)에 보이는 것 | [`tools/figures.sh`](docs/testing.ko.md#readme의-그림)로 다시 찍는다(macOS) |
-  | 예제 하네스가 쓰는 명령, `examples/harness/` | `cargo test -p subline-terminal --test cli the_example_harness`([예제 하네스](docs/testing.ko.md#예제-하네스)) |
-  | Orca 예제가 쓰는 명령, `examples/orca/` | `cargo test -p subline-terminal --test cli the_example_orca`([Orca 예제](docs/testing.ko.md#orca-예제)) |
+  | 예제 하네스가 쓰는 명령, `examples/harness/` | `tools/test.py sessions -- the_example_harness`([예제 하네스](docs/testing.ko.md#예제-하네스)) |
+  | Orca 예제가 쓰는 명령, `examples/orca/` | `tools/test.py sessions -- the_example_orca`([Orca 예제](docs/testing.ko.md#orca-예제)) |
   | 문서(더하기, 옮기기, 링크), `site/` | [웹사이트](docs/testing.ko.md#웹사이트)의 build와 check |
 
 - subline에 의존하지 않는다. subline이 떠 있어야 도는 코드는 두지 않는다(창 테스트만 headless subline을 쓰고, 없으면 건너뛴다).

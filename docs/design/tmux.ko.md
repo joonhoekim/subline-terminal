@@ -232,7 +232,7 @@ Claude Code의 agent teams는 tmux 안에서 돌면 teammate를 tmux pane에 띄
 
 ## 테스트
 
-- CLI 테스트 하나(`claude_code_starts_its_teammates_in_sessions_beside_its_own_through_tmux`)가 Claude Code가 teammate를 띄울 때 부르는 명령을 그 순서대로 부른다.
+- CLI 테스트 `tmux::`이 Claude Code가 teammate를 띄울 때 부르는 명령을 그 순서대로 부른다.
   - `subline-terminal claude`가 `claude`에 주는 인자, `TMUX`, `TMUX_PANE`, PATH와 링크를 본다.
   - `-V`, `display-message`, `list-panes`, `split-window -d … -- cat`, `set-option`, `show-options -Av default-shell`, `respawn-pane -k`, `select-pane -T`, 둘째 teammate의 `split-window`, `select-layout`, `resize-pane`, `send-keys`, `kill-pane`을 차례로 부르고, 그때마다 세션의 id·이름·`parent`와 teammate가 받은 환경을 본다.
   - 모르는 명령이 1로 끝나고 `terminal.log`에 남는지 본다.

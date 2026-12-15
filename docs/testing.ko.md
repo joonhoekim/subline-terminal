@@ -6,18 +6,40 @@
 
 ## 층
 
-| 층 | 무엇으로 | 어디서 | 확인하는 것 |
+| 층 | 단계와 위치 | 어디서 | 확인하는 것 |
 | --- | --- | --- | --- |
-| 단위 | `cargo test`, 모듈의 `#[cfg(test)]`. core의 것만 돌리려면 `cargo test -p subline-terminal-core` | Linux, macOS, Windows | 창과 데몬 없이 되는 계산: 키의 바이트, 배치의 트리, 설정 읽기, 링크 찾기, tmux 명령 읽기 |
-| 데몬 | `cargo test -p subline-terminald --test sessions`(`crates/daemon/tests/sessions/`, 주제마다 파일 하나) | Linux, macOS, Windows | 진짜 데몬을 테스트의 소켓에 띄워 세션을 만들고, 보고, 떨어지고, 다시 붙는다. 핫 리스타트도 여기서 본다(`hot_restart::`, Linux와 macOS) |
-| CLI | `cargo test -p subline-terminal --test cli`(`crates/terminal/tests/cli/`, 명령이나 명령 묶음마다 파일 하나) | Linux, macOS, Windows | 창 없이 명령 줄로 세션을 만들고 읽고 끝낸다. tmux 호환도 여기서 본다 |
-| core | `cargo test -p subline-terminal-core`(`crates/core/src/view/tests/`, 주제마다 파일 하나) | Linux, macOS, Windows | 창 없는 `View`에 입력을 넣고, 창에 시키는 일(`Effect`)과 데몬에 보내는 요청을 본다. 데몬 자리에는 소켓 쌍이 있다 |
-| 창 | `cargo test -p subline-terminal --test window`(`crates/terminal/tests/window/`, 주제마다 파일 하나) | Linux, [subline](https://github.com/joonhoekim/subline)이 있는 곳. macOS에서는 probe만 쓰는 것 | 진짜 창을 headless subline에 띄우고 진짜 입력으로 조작한다. macOS에서는 AppKit 창을 띄우고 입력을 probe로 넣는다([창 테스트](#창-테스트)) |
+| 단위 | `quick`. 모듈의 `#[cfg(test)]` | Linux, macOS, Windows | 창과 데몬 없이 되는 계산: 키의 바이트, 배치의 트리, 설정 읽기, 링크 찾기, tmux 명령 읽기 |
+| 데몬 | `sessions`. `crates/daemon/tests/sessions/`, 주제마다 파일 하나 | Linux, macOS, Windows | 진짜 데몬을 테스트의 소켓에 띄워 세션을 만들고, 보고, 떨어지고, 다시 붙는다. 핫 리스타트도 여기서 본다(`hot_restart::`, Linux와 macOS) |
+| CLI | `sessions`. `crates/terminal/tests/cli/`, 명령이나 명령 묶음마다 파일 하나 | Linux, macOS, Windows | 창 없이 명령 줄로 세션을 만들고 읽고 끝낸다. tmux 호환도 여기서 본다 |
+| core | `quick`. `crates/core/src/view/tests/`, 주제마다 파일 하나 | Linux, macOS, Windows | 창 없는 `View`에 입력을 넣고, 창에 시키는 일(`Effect`)과 데몬에 보내는 요청을 본다. 데몬 자리에는 소켓 쌍이 있다 |
+| 창 | `window`. `crates/terminal/tests/window/`, 주제마다 파일 하나 | Linux, [subline](https://github.com/joonhoekim/subline)이 있는 곳. macOS에서는 probe만 쓰는 것 | 진짜 창을 headless subline에 띄우고 진짜 입력으로 조작한다. macOS에서는 AppKit 창을 띄우고 입력을 probe로 넣는다([창 테스트](#창-테스트)) |
 | probe 창 | `$SUBLINE_TERMINAL_PROBE`를 준 창 | macOS, Windows | 창을 뒤에 띄워 상태를 읽고 그림을 받는다([probe](#probe)) |
 
-`cargo test`는 단위, 데몬, CLI, core, 창 테스트를 모두 돈다. 창 테스트는 subline이 없으면 건너뛴다. 단 macOS에서 probe만 쓰는 것은 돈다.
+새 테스트는 그 동작이 보이는 가장 낮은 층에 둔다. 계산은 단위 테스트로, 창이 하는 일은 core 테스트로 본다. 창 테스트에는 진짜 창에서만 보이는 것(컴포지터의 입력, 포커스, 그리기, 프로그램에 알리는 크기)만 둔다.
 
-한 주제만 돌리려면 테스트 이름 앞의 모듈 이름을 준다. 예: `cargo test -p subline-terminald --test sessions hot_restart::`, `cargo test -p subline-terminal --test window panes::`.
+## 테스트 돌리기
+
+테스트는 [cargo-nextest](https://nexte.st)로 돈다. 테스트마다 프로세스 하나이고, 모든 테스트 바이너리의 테스트가 코어를 나눠 쓴다. `tools/test.py`가 무엇을 돌릴지 골라 nextest를 부른다.
+
+| 명령 | 도는 것 |
+| --- | --- |
+| `tools/test.py` | 커밋하지 않은 변경이 깨뜨릴 수 있는 테스트 |
+| `tools/test.py --since main` | 브랜치가 `main`에서 갈라진 뒤의 변경과 커밋하지 않은 변경이 깨뜨릴 수 있는 테스트 |
+| `tools/test.py quick` | 단위와 core. 데몬도 창도 띄우지 않는다 |
+| `tools/test.py sessions` | 데몬과 CLI |
+| `tools/test.py window` | 창 |
+| `tools/test.py full` | 모두 |
+
+- 고치는 동안에는 `tools/test.py`를, 커밋하기 전에는 `tools/test.py full`을 돌린다.
+- 변경이 깨뜨릴 수 있는 테스트는 파일의 경로로 고른다. 규칙은 `tools/test.py`의 `RULES`에 있고, 어느 규칙에도 맞지 않는 파일은 모든 테스트를 돌린다. 통합 테스트의 주제 파일 하나만 바꾸면 그 주제만 돈다. `python3 tools/test-check.py`가 규칙과, 문서가 부르는 테스트가 있는지를 검사한다.
+- `--` 뒤의 것은 nextest에 넘긴다. 예: `tools/test.py sessions -- hot_restart::`는 이름에 `hot_restart::`가 든 것만 돌린다. `--print`는 nextest를 부르는 명령만 찍는다.
+- 단계는 `.config/nextest.toml`의 profile이다. 이름이 같은 profile을 바로 불러도 된다: `cargo nextest run --workspace --profile quick`.
+- 패키지는 늘 `--workspace`로 두고 테스트를 필터로 고른다. 그러면 CLI 테스트와 창 테스트가 띄우는 데몬도 함께 다시 빌드된다.
+- nextest는 flake의 개발 환경에 있고, NixOS에서는 `tools/test.py`가 그 환경으로 들어간다. 다른 곳에서는 [설치](https://nexte.st/docs/installation/pre-built-binaries/)한다.
+- `cargo test`로도 모든 테스트가 돈다. 테스트 바이너리를 하나씩 차례로 돌려서 더 오래 걸린다.
+- 창 테스트는 subline이 없으면 건너뛴다. 단 macOS에서 probe만 쓰는 것은 돈다. nextest는 통과한 테스트가 찍은 것을 보이지 않으므로 `tools/test.py`가 창 테스트를 건너뛴다고 미리 찍는다.
+
+## 테스트 환경
 
 테스트가 기대하는 환경:
 
@@ -29,13 +51,14 @@
 - 명령의 시작과 걸린 시간을 보는 테스트는 그 bash가 5 이상이어야 돈다([셸 연동](design/shell-integration.ko.md#어떤-셸에-있는지)). 그보다 옛것이면(macOS의 `/bin/bash` 3.2) 한 번 `tests of a command's start and time SKIPPED: …`를 찍고 통과한다.
 - Windows에서 그림을 보는 데몬 테스트는 콘솔이 그래픽 명령을 터미널에 넘겨야 돈다. 시스템의 conhost는 넘기지 않는다([Windows](design/windows.ko.md#pty)). 그러면 `the test of pictures SKIPPED: …`를 stderr에 찍고 통과한다.
 
-NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readline이 있는 bash와 libGL을 준다. stdenv의 bash는 readline이 없어 셸 연동이 프롬프트를 알리지 못한다. flake의 패키지 빌드는 테스트를 돌리지 않는다.
+nextest 없이 NixOS에서 돌릴 때는 `nix develop -c cargo test`다. 개발 환경이 readline이 있는 bash와 libGL을 준다. stdenv의 bash는 readline이 없어 셸 연동이 프롬프트를 알리지 못한다. flake의 패키지 빌드는 테스트를 돌리지 않는다.
 
 ## 무엇을 바꾸면 무엇을 돌리나
 
 | 바꾼 것 | 돌릴 것 |
 | --- | --- |
-| 무엇이든 | `cargo test`, `cargo fmt --check`, [clippy](#clippy) |
+| 무엇이든 | [`tools/test.py full`](#테스트-돌리기), `cargo fmt --check`, [clippy](#clippy) |
+| 테스트나 소스 파일의 위치, `tools/test.py` | `python3 tools/test-check.py` |
 | `crates/core`의 `pub` | `python3 tools/core-surface.py`: `crates/terminal`이 쓰지 않는 `pub` 항목이 있으면 실패한다 |
 | 플랫폼이 함께 쓰는 코드 | [`tools/clippy.sh`](#clippy)로 세 타깃 모두 |
 | Linux의 창, 창에서 보이는 동작 | [창 테스트](#창-테스트) |
@@ -56,6 +79,8 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 ## 테스트가 지키는 것
 
 - 상태가 기대한 값이 될 때까지 짧게 되풀이해 묻는다. 10초를 넘으면 실패한다. 고정 시간을 자지 않는다.
+- 테스트 하나는 동작 하나를 본다. 시나리오가 여럿이면 테스트도 여럿이고, 함께 쓰는 준비는 그 주제 파일의 함수로 둔다. 앞 단계가 있어야 다음 단계를 볼 수 있는 시나리오 하나는 나누지 않는다.
+- 테스트는 다른 테스트와 함께 돈다. 폴더, 소켓, 이름은 프로세스마다 제 것이고, 빠르게 끝나는 데 기대지 않는다.
 - 픽셀은 비교하지 않는다. 스크린샷은 비어 있지 않은지만 본다.
 - 테스트의 프로세스를 끝낼 때는 그 프로세스의 환경(`XDG_RUNTIME_DIR`, `SUBLINE_TERMINAL_SOCKET`)으로 찾는다. 이름으로 찾아 끝내면(`pkill -f`) 부른 셸이나 쓰고 있는 데몬까지 끝낼 수 있다.
 - 환경이 없어 건너뛰는 테스트는 왜 건너뛰는지를 stderr에 찍는다(`skipped: no $OLD_BUILD` 따위). 건너뛴 테스트는 통과로 센다.
@@ -67,7 +92,7 @@ NixOS에서는 `nix develop -c cargo test`로 돌린다. 개발 환경이 readli
 
 - `every_command_line_in_the_skill_is_one_the_usage_has`(`main.rs`)는 skill에서 명령 줄을 꺼낸다: 코드 블록에서는 `subline-terminal` 뒤에 오는 것, 본문에서는 명령으로 시작하는 코드. usage에 없는 명령, 그 명령에 없는 옵션, 그 명령이 받지 않는 둘째 단어(`status working`)가 있으면 실패한다.
 - `the_skill_keeps_the_rules_of_its_format`(`cli/skill.rs`)은 frontmatter가 형식의 규칙을 어기면 실패한다: `name`이 폴더의 이름이 아니거나, `description`이 없거나 1024자보다 길거나, 형식에 없는 필드가 있을 때. skill에 에이전트나 앱의 이름(Claude, Codex, Gemini, Orca)이 있어도 실패한다.
-- CLI 테스트 `the_skill_is_printed_and_installed_into_a_folder_of_skills`는 `skill`, `skill members`, `skill tools`, `skill install`을 실행하고, `the_skill_is_installed_for_the_agents_found_and_updated_where_it_is`는 임시 홈 폴더에서 에이전트를 찾아 설치하는 것과 `skill update`를 본다.
+- CLI 테스트 `skill::`은 `skill`, `skill members`, `skill tools`, `skill install`을 실행하고, 테스트마다 임시 홈 폴더에서 에이전트를 찾아 설치하는 것과 `skill update`를 본다.
 - 테스트는 skill의 명령 줄을 실행하지 않는다. skill의 한 줄이 하는 일을 바꾼 뒤에는 그 줄을 자기 소켓(`SUBLINE_TERMINAL_SOCKET`)의 데몬에 실행해 본다.
 
 ## 예제 하네스
@@ -98,7 +123,8 @@ Orca 예제(`examples/orca/`, [그 README](../examples/orca/README.md))는 `subl
 - 테스트마다 격리한 headless subline(`--gpu`)을 띄우고, 거기에 데몬과 창을 띄운다. 홈, 설정, 런타임 폴더, 데몬 소켓이 모두 테스트의 것이다.
 - 키, 포인터, 터치는 subline의 IPC로 넣는다. 창의 상태는 `$SUBLINE_TERMINAL_PROBE` 소켓으로 읽는다.
 - 오른쪽 버튼(`Rig::right_click`)은 subline이 있어도 probe로 넣는다([probe](#probe)).
-- 한 번에 하나씩 돈다. GPU 컴포지터 여럿이 함께 돌면 시간이 뜻을 잃는다.
+- nextest에서는 여덟까지 함께 돈다(`.config/nextest.toml`의 그룹 `gpu`). `cargo test`에서는 하나씩 돈다.
+- rig의 프로그램은 빌드한 파일의 링크다. 그 위에 다른 버전을 설치하는 테스트는 `Rig::with_programs_installed`로 복사본을 쓴다.
 - 테스트의 subline은 `keyboard.input_method = "external"`로 띄운다. 기본인 내장 한글 입력은 영문 키를 조합한다.
 - 터치 재생은 이벤트를 한꺼번에 보낸다. 그래서 스크롤의 속도는 Wayland 이벤트의 시각으로 측정한다.
 - 하네스는 테스트의 설정에 `sidebar`가 없으면 `sessions.sidebar = false`를, `window`가 없으면 `window.topbar = false`를 넣는다. 대부분의 테스트가 세션만 보이는 창의 칸 수를 센다.
@@ -220,8 +246,8 @@ PAGES_BASE_PATH=/subline-terminal pnpm run check
 `main`으로 가는 푸시와 `main`을 향한 풀 리퀘스트마다 `.github/workflows/ci.yml`이 Linux, macOS, Windows에서 돈다.
 
 - Rust는 clippy와 테스트 모두 `Cargo.toml`의 `rust-version`이다. 더 새 Rust에서 생긴 lint로 실패하지 않는다.
-- clippy: `cargo clippy --locked --all-targets -- -D warnings`. Linux에서는 `cargo fmt --check`도 본다.
-- 테스트: `cargo test --locked --workspace --no-fail-fast`. 실패한 테스트 바이너리 뒤의 것도 모두 돌아서, 한 번에 실패한 것이 다 보인다.
+- clippy: `cargo clippy --locked --all-targets -- -D warnings`. Linux에서는 `cargo fmt --check`와 `python3 tools/test-check.py`도 본다.
+- 테스트: `cargo nextest run --locked --workspace --profile ci`. 실패한 테스트 뒤의 것도 모두 돌아서, 한 번에 실패한 것이 다 보인다.
 - Linux의 테스트에는 위의 글꼴 둘을 설치한다. 셸은 러너의 `/bin/sh`와 bash 그대로다.
 - Nix: `nix flake check`가 flake의 패키지를 빌드한다. 패키지는 제 파일 목록(`nix/package.nix`의 fileset)으로 빌드해서, 빌드가 읽는 파일이 그 목록에 빠지면 여기서 실패한다.
 - 창 테스트는 CI에 subline이 없어 건너뛴다.
