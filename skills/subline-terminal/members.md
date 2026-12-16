@@ -11,6 +11,8 @@ Claude Code's own agent teams are another way: Claude Code runs the team itself.
 Start a member for a purpose, name it after that, and end it when the purpose is met. A purpose may last long.
 
 - The name says what the member does and on what: `review-parser`, not `review` or `worker-2`. The user tells the members apart by it.
+- Divide by context, not by layer, crate or role: give a member a piece that needs little from the rest and hands back a short result. A change whose parts are tightly bound goes to one member from end to end. Divided by layer, each member works from part of what the others know, and every pass between them loses some of it.
+- Each file's single owner follows from that division. It is not the way to divide.
 - Work that needs what a member knows goes to that member: the fixes to what it wrote, the next step of the same purpose. For other work start a new one.
 - Start as many as there are separate parts ready now. Those that only read may be many; keep those that edit or build few ([Keep the work apart](#keep-the-work-apart)).
 - What the user need not see is work for your own subagents, when you have them.
@@ -18,7 +20,7 @@ Start a member for a purpose, name it after that, and end it when the purpose is
 
 ## Start members
 
-Do yourself what takes a few tool calls: a member starts by reading its instructions, and what you read already, anew. Give a member what can be done apart, needs much reading, or the user wants to watch.
+Do yourself what takes a few tool calls: a member starts by reading its instructions, and what you read already, anew. Give a member what can be done apart, needs much reading, checks another's work without having made it (a review), or the user wants to watch.
 
 NAME1 and NAME2 below stand for the members' names.
 
@@ -117,7 +119,7 @@ Pick the shape that fits, and change it as the work needs:
 | Shape | How |
 | --- | --- |
 | Fan out, fan in | Each member gets a part. Wait for them all and take each as it finishes (`wait NAME1 NAME2`, then again without the finished ones). [The example harness](https://github.com/joonhoekim/subline-terminal/tree/main/examples/harness) does this |
-| Pipeline | A member's result file goes into the next member's brief by its path. Start the next when the file is there, not when the first member's turn ends |
+| Pipeline | A member's result file goes into the next member's brief by its path. The file is a finished result (a spec, a list of findings), not notes on the way. Start the next when the file is there, not when the first member's turn ends |
 | Running and waiting | A dev server or tests run in a session of their own (`run -d`, `run --beside`); members read it with `capture` and wait with `wait --for ended` |
 | Handing over | When the user is to go on by hand, leave the session open and tell the user its name; do not kill it |
 
@@ -136,7 +138,7 @@ Work in one checkout. More members that edit is not more done: they wait for the
   - Merge one branch at a time, rebased and checked. Then end the member and remove the worktree, never with `--force`.
 - Work in several repositories: give each repository its own member, started from inside it (`cd ../api && subline-terminal run --beside --name api -- claude …`). An agent reads the instructions and takes the permissions of the folder it starts in, and a `cd` later changes neither. Keep a member in its repository: give work in another to that one's member. You read the others with `git -C PATH` and full paths.
 - A server runs one tree's code, with what is uncommitted there. Say in the brief whose it is. Start the one you judge by yourself.
-- Pass on what one member found that another's work depends on, and gather their questions to the user into one.
+- Pass on what one member found that another's work depends on, and gather their questions to the user into one. When such passing is frequent, the work was divided wrongly: give both parts to one member.
 - For a review, give another member only the diff and what was asked, and tell it to change nothing. Decide which findings hold, and say which are not to be fixed. Divide the fixes so that each file has one owner, or make a small one yourself.
 - When a choice is open, you can have several members examine it without reading each other's reports. Read them all, look for what is wrong in each, and decide.
 
