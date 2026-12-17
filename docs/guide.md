@@ -569,6 +569,23 @@ examples/harness/orchestrator.sh --keep
 - In the layout auto the members are in a grid at the orchestrator's right, and in master stack one above another. [Turn the layout the other way] in the command palette (`transpose-panes`) puts them side by side below it, and `stack = "below"` in `[panes]` makes that the layout of a window in master stack when it is first split.
 - `HARNESS_MEMBER='PROGRAM ARGS'` starts another program as the member, such as an agent's command line. What the orchestrator expects of that program is in the example's README.
 
+### Finding the next task with Freehand
+
+In a trusted clone of subline-terminal on macOS or Linux, `tools/autonomy.py` looks for small fixes and missing tests in the terminal core. It uses Freehand with the account and model already set up. It needs Python 3.11 or later, Git, tar, rustfmt and the Cargo dependencies for `subline-terminal-core` cached for offline use.
+
+Freehand runs commands with your permissions and sends context to its provider. A copy of the source tree is not a sandbox. Only run it on code you trust.
+
+```sh
+tools/autonomy.py                 # run in this session; Ctrl+C interrupts
+tools/autonomy.py report          # the latest run, including one in progress
+tools/autonomy.py diff            # the latest run's reviewed changes
+```
+
+- The sidebar shows the current stage. `--ko` gives the report in Korean. `--minutes 15 --tasks 3` are the defaults. A parked task counts towards the limit. A single Freehand turn or build has at most four minutes.
+- Each search sees the results so far. It can stop early, leave a task for a decision, or find another task without waiting. Each attempt starts with a copy of the starting commit and the patches accepted in this run, not your uncommitted changes.
+- A patch needs clean whitespace and formatting, a passing core unit suite and a review in another Freehand conversation. A worker gets at most one more turn for repairs. Review is not proof of completion.
+- The folder printed at the start holds the report, check logs and, if there are changes for review, `review.patch`. The runner does not apply the patch to your checkout. Inspect it before applying it. `report` and `diff` need no model calls.
+
 ### With Orca
 
 An agent of [Orca](https://github.com/stablyai/orca) runs outside the sessions, and starts sessions with the commands that work outside a session (`run -d`, `new -d`, `wait`, `capture`, `exec`, `kill`, `peers`). The sessions are in the sidebar, and stay when the agent ends or Orca is closed ([Working with Orca](design/orca.md)).

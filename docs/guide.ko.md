@@ -569,6 +569,23 @@ examples/harness/orchestrator.sh --keep
 - 배치가 auto면 멤버들은 오케스트레이터의 오른쪽에 격자로, master stack이면 위아래로 놓인다. `transpose-panes`(command palette의 [pane 배치의 가로세로 바꾸기])는 멤버들을 오케스트레이터 아래에 옆으로 나란히 놓고, `[panes]`의 `stack = "below"`는 master stack인 창을 처음 나눌 때의 배치를 그렇게 한다.
 - `HARNESS_MEMBER='PROGRAM ARGS'`는 다른 프로그램을 멤버로 띄운다. 에이전트의 명령 줄이 그 예다. 오케스트레이터가 그 프로그램에 기대하는 것은 예제의 README에 있다.
 
+### Freehand가 다음 작업 찾기
+
+macOS나 Linux에서 신뢰할 수 있는 subline-terminal clone으로 `tools/autonomy.py`를 실행하면 터미널 core에서 작은 수정과 빠진 테스트를 찾는다. Freehand에 설정한 계정과 모델을 쓴다. Python 3.11 이상, Git, tar, rustfmt와 오프라인에서 `subline-terminal-core`를 테스트할 수 있게 캐시된 Cargo 의존성이 필요하다.
+
+Freehand는 사용자 권한으로 명령을 실행하고 context를 제공자에게 보낸다. 소스 복사본은 샌드박스가 아니다. 신뢰하는 코드에서만 실행한다.
+
+```sh
+tools/autonomy.py --ko            # 이 세션에서 실행한다. Ctrl+C로 중단한다
+tools/autonomy.py report          # 진행 중인 작업을 포함한 최근 실행 보고서
+tools/autonomy.py diff            # 최근 실행에서 검토를 통과한 변경
+```
+
+- 사이드바에 현재 단계가 보인다. `--ko`는 보고서를 한국어로 쓴다. 기본 한도는 `--minutes 15 --tasks 3`이다. 보류한 작업도 한 건으로 센다. Freehand 한 턴과 빌드는 각각 최장 4분이다.
+- 다음 작업을 찾을 때 지금까지의 결과를 본다. 일찍 종료하거나 판단이 필요한 작업을 보류하고 기다리지 않고 다른 작업을 찾을 수 있다. 매번 시작할 때의 커밋에 이번 실행에서 검토를 통과한 패치만 더한 복사본을 쓴다. 커밋하지 않은 변경은 쓰지 않는다.
+- 공백과 포맷 검사, core 단위 테스트, 별도 Freehand 대화의 리뷰를 통과해야 패치에 포함한다. 수정은 같은 작업자에게 한 번 더 맡길 수 있다. 리뷰 통과가 목표 달성을 보장하지는 않는다.
+- 시작할 때 출력한 폴더에 보고서와 검사 로그가 있다. 검토할 변경이 있으면 `review.patch`도 있다. 실행 도구가 작업 트리에 패치를 적용하지는 않는다. 적용하기 전에 직접 확인한다. `report`와 `diff`는 모델을 호출하지 않는다.
+
 ### Orca와 함께
 
 [Orca](https://github.com/stablyai/orca)의 에이전트는 세션 밖에서 돌고, 세션 밖에서 되는 명령(`run -d`, `new -d`, `wait`, `capture`, `exec`, `kill`, `peers`)으로 세션을 띄운다. 세션은 사이드바에 보이고, 에이전트가 끝나거나 Orca를 꺼도 남는다([Orca와 함께 쓰기](design/orca.ko.md)).

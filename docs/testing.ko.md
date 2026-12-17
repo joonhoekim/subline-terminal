@@ -105,6 +105,10 @@ nextest 없이 NixOS에서 돌릴 때는 `nix develop -c cargo test`다. 개발 
 - 테스트는 창을 보지 않는다. 예제가 창에서 보이는 것(pane, 경계를 따라 움직이는 표시)을 바꾼 뒤에는 [probe](#probe) 창에서 실행해 그림을 받거나, README의 그 그림을 다시 찍는다([README의 그림](#readme의-그림)).
 - shellcheck가 설치된 곳에서는 `shellcheck examples/harness/*.sh`로 스크립트를 확인한다.
 
+## 자율 작업 실행 도구
+
+`python3 tools/autonomy-test.py`는 임시 Git 레포에서 미리 정한 답변으로 [실행 도구](guide.ko.md#freehand가-다음-작업-찾기)를 테스트한다. 계정, 데몬, 네트워크는 필요 없다. 실제 동작은 신뢰하는 clone에서 `tools/autonomy.py --tasks 2`를 실행하고 `report`와 `diff`를 검사 로그와 비교한다.
+
 ## Orca 예제
 
 Orca 예제(`examples/orca/`, [그 README](../examples/orca/README.md))는 `subline-terminal`, `orca`, `jq`를 쓰는 bash 스크립트 둘이고, CLI 테스트가 실행한다. Orca는 없어도 된다.

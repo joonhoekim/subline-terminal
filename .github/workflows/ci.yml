@@ -53,7 +53,9 @@ jobs:
       - if: runner.os == 'Linux'
         run: cargo fmt --check
       - if: runner.os == 'Linux'
-        run: python3 tools/test-check.py
+        run: |
+          python3 tools/test-check.py
+          python3 tools/autonomy-test.py
       - run: cargo clippy --locked --all-targets -- -D warnings
 
   test:

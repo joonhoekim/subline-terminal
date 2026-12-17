@@ -105,6 +105,10 @@ The example harness (`examples/harness/`, [its README](../examples/harness/READM
 - The test does not look at a window. After changing what the example shows in a window (the panes, the marks along the borders), run it in a [probe](#probe) window and take a picture, or take the README's figure of it again ([The README's figures](#the-readmes-figures)).
 - Where shellcheck is installed, `shellcheck examples/harness/*.sh` checks the scripts.
 
+## The autonomous runner
+
+`python3 tools/autonomy-test.py` exercises [the runner](guide.md#finding-the-next-task-with-freehand) with scripted replies in temporary Git repositories. It needs no account, daemon or network. For a live check run `tools/autonomy.py --tasks 2` in a trusted clone and compare `report` and `diff` with the check logs.
+
 ## The examples for Orca
 
 The examples for Orca (`examples/orca/`, [their README](../examples/orca/README.md)) are two bash scripts that use `subline-terminal`, `orca` and `jq`, and CLI tests run them. Orca need not be there.
