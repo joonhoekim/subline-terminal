@@ -21,7 +21,7 @@ pub(super) fn draw(c: char, style: Style, rect: Rect, mut fill: impl FnMut(Rect)
     let grid = match style {
         Style::Classic => return false,
         Style::Workstation => 8.0,
-        Style::Editorial => 15.0,
+        Style::Editorial | Style::Garden | Style::Silence | Style::Instrument => 15.0,
     };
     let (left, top, right, bottom) = (rect.x.ceil(), rect.y.ceil(), rect.right().floor(), rect.bottom().floor());
     let available = (right - left).min(bottom - top);

@@ -1,0 +1,23 @@
+about = "Instrument: dark ink and signal orange on cool grey"
+background = "#e6ecef"
+foreground = "#202f37"
+cursor = "#b14010"
+selection = "#cfdee6"
+palette = [
+    "#101920",
+    "#982a40",
+    "#226140",
+    "#735314",
+    "#164f85",
+    "#724575",
+    "#165e68",
+    "#515d63",
+    "#576267",
+    "#b02046",
+    "#20694b",
+    "#7b5b0c",
+    "#ad3708",
+    "#7c4488",
+    "#096673",
+    "#596168",
+]

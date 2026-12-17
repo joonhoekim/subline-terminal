@@ -592,8 +592,8 @@ fn panel_label(rig: &Rig, name: &str) -> (f64, f64) {
 }
 
 #[test]
-fn either_styled_sidebar_opens_the_session_under_its_title_at_fractional_scale() {
-    for style in [config::Style::Editorial, config::Style::Workstation] {
+fn each_styled_sidebar_opens_the_session_under_its_title_at_fractional_scale() {
+    for &style in &config::Style::ALL[1..] {
         let mut rig = styled(style);
         rig.view.set_scale(1.25);
         let at = panel_label(&rig, "Build한글");
@@ -654,7 +654,7 @@ fn dragging_a_styled_edge_writes_logical_pixels_not_terminal_columns() {
 
 #[test]
 fn one_item_of_pixel_scroll_moves_one_session_on_either_styled_list() {
-    for style in [config::Style::Editorial, config::Style::Workstation] {
+    for &style in &config::Style::ALL[1..] {
         let mut rig = styled(style);
         rig.window(Notice::Sessions((0..20).map(|i| info(&format!("s{i}"))).collect()));
         let at = panel_label(&rig, "s0");

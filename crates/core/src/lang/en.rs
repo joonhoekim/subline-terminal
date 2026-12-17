@@ -213,6 +213,7 @@ pub(crate) static EN: Words = Words {
         "ui.scale" => "Interface font scale",
         "ui.edition" => "Design edition",
         "ui.style" => "Interface style",
+        "ui.motion" => "Animate pane focus",
         "ui.sidebar_width" => "Sidebar width",
         "wrap" => "Wrap long lines",
         "line_height" => "Line height",

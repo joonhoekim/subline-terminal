@@ -14,11 +14,17 @@ There are three criteria.
 
 Previewing an edition leaves the settings and the PTY size alone until the choice is saved. The preview keeps a fixed width so the list stays still. Classic uses the current window’s cell size.
 
-`ui.style` sets the layout and lettering of the window controls independently of the colour theme. Editorial uses fine rules and numbered entries. Workstation uses square buttons, pixel icons and status lights. Both size the topbar and pane headers in logical pixels so zooming the terminal leaves the controls in place.
+`ui.style` sets the layout and lettering of the window controls independently of the colour theme. Editorial uses fine rules and numbered entries. Workstation uses square buttons, pixel icons and status lights. All styles except Classic size the topbar and pane headers in logical pixels so zooming the terminal leaves the controls in place.
 
 Editorial places the folder and status after the shaped advances of the topbar and pane titles. The rule under the session name spans only the name.
 
 Workstation reserves a meter below the panes when `window.topbar` is on and the room for panes is at least 400 × 320 logical pixels. It counts busy, waiting, done and error marks as the sessions list does and shows the focused pane’s columns and rows. Settings covers the meter without resizing the PTY.
+
+Silence keeps the pane headers as drag targets but omits the lines between panes and the topbar. Client decorations keep a compact topbar so the window can still be moved and closed.
+
+With `window.topbar` on and at least 380 × 360 logical pixels for panes, Instrument reserves a selector above them. The visible group of channels includes the focused pane. The selectors use the same rectangles for drawing, clicks and taps. A page covers them without resizing the PTY.
+
+Garden grows the leaf on the focused header. Instrument extends the line under the selected channel. Only the paint changes. Both stop requesting frames when the transition ends.
 
 ## The topbar
 
@@ -119,7 +125,7 @@ At the right is this session's command history, as a panel that covers (the PTY'
 - For each command it shows the text, the exit code and the time it took. A command still running has `…`, one that ended with 0 has `✓`, one that ended with another code `✗N`, and one that ended with an unknown code `·`.
 - Pressing a command, or pressing Enter, scrolls to that command and closes the panel. Each line has a button that copies the output.
 - The newest command is at the very bottom. ↑ goes to the older command.
-- Editorial and Workstation measure the cells below in interface units rather than terminal cells. A short history covers only the displayed rows so the output above stays visible.
+- All styles except Classic measure the cells below in interface units rather than terminal cells. A short history covers only the displayed rows so the output above stays visible.
 - The panel covers up to 60% of the pane's width, and 48 cells at most. When that is narrower than 24 cells the panel is 24 cells (the whole pane when the pane is narrower than that).
 - An empty Enter is not in the history.
 - There is no find inside the panel.

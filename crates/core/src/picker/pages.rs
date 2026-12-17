@@ -179,26 +179,36 @@ impl Picker {
         let (cols, rows) = (cols.max(24) as usize, rows.max(8) as usize);
         let mut c = Canvas::new(cols, rows);
         let bottom = rows - 2;
-        let line = |n: usize| "─".repeat(n);
+        let line = |n: usize| if self.style == Style::Silence { " ".repeat(n) } else { "─".repeat(n) };
         use crate::config::Style;
         let (corners, accent) = match self.style {
             Style::Classic => (['╭', '╮', '╰', '╯'], ACCENT),
+            Style::Silence => ([' '; 4], ACCENT),
+            Style::Garden => (['╭', '╮', '╰', '╯'], crate::tui::GREEN),
+            Style::Instrument => (['┏', '┓', '┗', '┛'], ACCENT),
             Style::Editorial => ([' ', ' ', ' ', ' '], RED),
             Style::Workstation => (['┌', '┐', '└', '┘'], ACCENT),
         };
         let [tl, tr, bl, br] = corners;
         c.put(0, 0..cols, &format!("{tl}{}{tr}", line(cols - 2)), DIM, Color::Background, 0);
         // The pages as tabs on the frame's top.
-        let mut col = 2;
-        for (tab, name) in [(Tab::Sessions, t().tab_sessions), (Tab::Settings, t().tab_settings), (Tab::Help, t().tab_help)] {
-            let start = col;
+        let tabs = [(Tab::Sessions, t().tab_sessions), (Tab::Settings, t().tab_settings), (Tab::Help, t().tab_help)].map(|(tab, name)| {
             let label = match self.style {
                 Style::Workstation => format!("[{}]", name.trim().to_uppercase()),
                 Style::Editorial => format!(" {} ", name.trim()),
+                Style::Silence => name.trim().to_owned(),
+                Style::Garden => format!(" · {} · ", name.trim()),
+                Style::Instrument => format!(" {} ", name.trim().to_uppercase()),
                 Style::Classic => name.to_owned(),
             };
-            let name = label.as_str();
-            col = if tab == self.tab && self.style == Style::Editorial {
+            (tab, name.trim(), label)
+        });
+        let compact = tabs.iter().map(|(_, _, label)| tui::width(label) + 1).sum::<usize>() + 2 > cols;
+        let mut col = if compact { 1 } else { 2 };
+        for (tab, plain, label) in tabs {
+            let start = col;
+            let name = if compact { plain } else { &label };
+            col = if tab == self.tab && matches!(self.style, Style::Editorial | Style::Silence) {
                 c.put(0, col..cols, name, accent, Color::Background, flags::BOLD)
             } else if tab == self.tab {
                 c.put(0, col..cols, name, Color::Background, accent, flags::BOLD)
@@ -208,7 +218,7 @@ impl Picker {
             c.hit(0, start..col, Hit::Tab(tab));
             col += 1;
         }
-        if self.style != Style::Editorial {
+        if !matches!(self.style, Style::Editorial | Style::Silence) {
             for r in 1..bottom {
                 c.put(r, 0..cols, "│", DIM, Color::Background, 0);
                 c.put(r, cols - 1..cols, "│", DIM, Color::Background, 0);

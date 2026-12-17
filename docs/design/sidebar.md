@@ -10,7 +10,7 @@ The sidebar deals with sessions only. The settings and help are pages that cover
 
 - The list of sessions is at the left and the attached session at the right. Pressing a session in the list goes to that session on the right ([A view for each tree](panes.md#a-view-for-each-tree)), and the list stays up.
 - With `ui.style` set to `classic`, the title includes a session count and `sessions.sidebar_width` sets the width in cells. The descriptions of cells, rows and button placement below refer to this style.
-- `editorial` numbers sessions like a contents page. `workstation` uses indicator lights and segmented progress bars. Both put new session and find side by side and the bottom buttons on one line. Their title and preview sizes are independent of terminal zoom. `ui.sidebar_width` sets their width in logical pixels.
+- `editorial` numbers sessions like a contents page. `workstation` uses indicator lights and segmented progress bars. `silence` uses spacing instead of rules. `garden` connects the tree with stems and marks sessions with leaves. `instrument` gives each session a number and a separate progress reading. All styles except Classic put new session and find side by side and the bottom buttons on one line. Their title and preview sizes are independent of terminal zoom. `ui.sidebar_width` sets their width in logical pixels.
 - The same rectangles serve drawing, clicks and touch. The item height sets the scroll and drag distances. While the right edge is dragged the session keeps its size. On release the window saves the width and fits the session to the remaining space.
 
 ## Where the keys are

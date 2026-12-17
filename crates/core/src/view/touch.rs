@@ -8,6 +8,8 @@ use super::*;
 pub(super) struct Finger {
     pub(super) id: i32,
     pub(super) pane: Option<PaneId>,
+    /// A selector tap can focus a pane but must never scroll the program underneath.
+    channel: Option<PaneId>,
     pub(super) start: (f64, f64),
     pub(super) last: (f64, f64),
     pub(super) moved: bool,
@@ -24,7 +26,7 @@ pub(super) struct Finger {
 
 impl Finger {
     pub(super) fn new(id: i32, pane: Option<PaneId>, at: (f64, f64), moved: bool, hold: Option<u64>) -> Self {
-        Self { id, pane, start: at, last: at, moved, selecting: false, hold, into_history: false, sideways: None, into_along: false }
+        Self { id, pane, channel: None, start: at, last: at, moved, selecting: false, hold, into_history: false, sideways: None, into_along: false }
     }
 }
 
@@ -113,7 +115,7 @@ impl View {
     pub fn touch_down(&mut self, id: i32, position: (f64, f64)) {
         let on_side = self.side_point(position).is_some() || self.touch.finger.as_ref().is_some_and(|f| self.side_point(f.start).is_some());
         if let Some(f) = &self.touch.finger {
-            if self.touch.pinch.is_none() && self.page.is_none() && !on_side {
+            if self.touch.pinch.is_none() && self.page.is_none() && !on_side && f.channel.is_none() && self.meter_at(position).is_none() {
                 let middle = ((f.last.0 + position.0) / 2.0, (f.last.1 + position.1) / 2.0);
                 let pane = f.pane.or_else(|| self.pane_under(middle)).unwrap_or(self.panes.focus);
                 self.begin_pinch(pane, [f.id, id], [f.last, position]);
@@ -129,6 +131,12 @@ impl View {
         let target = self.target_at(position);
         self.set_hover(self.pointer.hover, target);
         if self.finger_press(id, position) {
+            return;
+        }
+        if let Some(Target::Channel(channel)) = target {
+            let mut finger = Finger::new(id, None, position, false, None);
+            finger.channel = Some(channel);
+            self.touch.finger = Some(finger);
             return;
         }
         let pane = self.pane_under(position);
@@ -195,6 +203,12 @@ impl View {
         }
         let Some(finger) = self.touch.finger.take_if(|f| f.id == id) else { return };
         if self.let_go() {
+            return;
+        }
+        if let Some(channel) = finger.channel {
+            if !finger.moved && self.target_at(finger.start) == Some(Target::Channel(channel)) {
+                self.finger_tap(finger.start, channel);
+            }
             return;
         }
         // A header is held to drag its pane, not to scroll.
@@ -275,6 +289,9 @@ impl View {
             f.hold = None;
         }
         let Some(f) = self.touch.finger.as_ref() else { return };
+        if f.channel.is_some() {
+            return;
+        }
         // The sessions and a page over the window turn with the finger, a row for a row.
         if self.page.is_some() || self.side_point(f.start).is_some() {
             let row = self.shared.fonts.cell_height as f64 / self.shared.scale;
@@ -389,6 +406,9 @@ impl View {
     /// sessions or a page they turn them. While two fingers magnify they move nothing, now and
     /// until they begin again: a gesture does one thing.
     pub fn pan_begin(&mut self, at: (f64, f64)) {
+        if self.page.is_none() && self.side_point(at).is_none() && self.meter_at(at).is_some() {
+            return;
+        }
         if self.touch.pinch.is_none() {
             self.touch.finger = Some(Finger::new(DRAG, self.pane_under(at), at, true, None));
         }
@@ -418,7 +438,7 @@ impl View {
     /// A trackpad's pinch began around a surface point: as two fingers would, either side of it,
     /// on the pane under it.
     pub fn magnify_begin(&mut self, at: (f64, f64)) {
-        if self.page.is_some() || self.side_point(at).is_some() {
+        if self.page.is_some() || self.side_point(at).is_some() || self.meter_at(at).is_some() {
             return;
         }
         let half = MAGNIFY_SPAN / 2.0;
@@ -471,7 +491,7 @@ impl View {
 
     /// Whether something moves by itself, wanting frames (`animate`) until it stops.
     pub fn moving(&self) -> bool {
-        self.panes.all.values().any(Pane::moving) || self.flows.moving()
+        self.focus_transition.is_some() || self.panes.all.values().any(Pane::moving) || self.flows.moving()
     }
 }
 

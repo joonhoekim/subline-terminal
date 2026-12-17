@@ -132,6 +132,9 @@ impl View {
             config.sidebar_width = old.sidebar_width;
             config.ui_sidebar_width = old.ui_sidebar_width;
         }
+        if config.style != old.style || !config.ui_motion {
+            self.focus_transition = None;
+        }
         let env = config.session_env() != old.session_env();
         let simple = config.simple != old.simple;
         if config.keys != old.keys || config.language != old.language {

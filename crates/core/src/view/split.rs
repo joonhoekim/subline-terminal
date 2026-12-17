@@ -83,7 +83,7 @@ impl View {
 
     /// Whether a surface point is where no pane is, as panes folded leave some of the room empty.
     pub(super) fn off_panes(&self, at: (f64, f64)) -> bool {
-        self.meter().is_some_and(|r| self.inside(at, r)) || (self.pane_at(at).is_none() && self.panes.all.keys().any(|id| self.panes.tree.is_shut(*id)))
+        self.meter_at(at).is_some() || (self.pane_at(at).is_none() && self.panes.all.keys().any(|id| self.panes.tree.is_shut(*id)))
     }
 
     /// The tree, to change its shape: what is held by its place in it is let go, as that place
@@ -313,6 +313,12 @@ impl View {
             }
         }
         self.panes.focus = id;
+        let moves = match self.shared.config.style {
+            config::Style::Garden => self.panes.all.len() > 1,
+            config::Style::Instrument => self.meter().is_some(),
+            _ => false,
+        };
+        self.focus_transition = (self.shared.config.ui_motion && moves && self.page.is_none()).then(FocusTransition::default);
         self.panes.tree.wake(id);
         self.panes.zoomed = false;
         self.panes.recent.retain(|p| *p != id);

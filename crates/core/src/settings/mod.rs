@@ -85,7 +85,7 @@ impl Group {
 
     /// The group the setting at `key` is listed in, by the table it is in.
     fn of(key: &str) -> Self {
-        if matches!(key, "ui.edition" | "ui.style" | "ui.sidebar_width") {
+        if matches!(key, "ui.edition" | "ui.style" | "ui.motion" | "ui.sidebar_width") {
             return Self::Window;
         }
         match key.split('.').next() {

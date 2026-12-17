@@ -137,7 +137,7 @@ fn changing_style_shows_the_choice_without_leaving_settings() {
     rig.view.set_scale(1.25);
     rig.view.open_settings();
     rig.view.input_method(String::new(), Some("ui.style".into()));
-    for style in [config::Style::Editorial, config::Style::Workstation, config::Style::Classic] {
+    for &style in config::Style::ALL.iter().cycle().skip(1).take(config::Style::ALL.len()) {
         press_key(&mut rig, Keysym::Right);
         assert_eq!(rig.view.shared.config.style, style);
         assert_eq!(rig.view.page.as_ref().unwrap().style, style);
@@ -238,4 +238,18 @@ fn edition_cards_fit_beside_a_preview_without_the_settings_description_column() 
     assert_eq!(rig.view.settings_preview().unwrap().tuple(), area.tuple());
     rig.view.set_size((width(&rig.view, 48.0), 640));
     assert!(rig.view.settings_preview().is_none());
+}
+
+#[test]
+fn compact_tabs_keep_help_reachable_in_every_style() {
+    let mut rig = beside_sidebar(&[]);
+    rig.view.open_settings();
+    let page = rig.view.page.as_mut().unwrap();
+    for &style in config::Style::ALL {
+        page.style = style;
+        let canvas = page.draw(32, 14);
+        for tab in [picker::Tab::Sessions, picker::Tab::Settings, picker::Tab::Help] {
+            assert!((0..32).any(|col| canvas.at(0, col) == Some(picker::Hit::Tab(tab))), "{style:?} {tab:?}");
+        }
+    }
 }

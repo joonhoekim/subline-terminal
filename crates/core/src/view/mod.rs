@@ -139,6 +139,13 @@ struct Shared {
     told: Option<Told>,
 }
 
+/// Only paint changes during a transition. The first animation frame supplies the clock.
+#[derive(Default)]
+struct FocusTransition {
+    start: Option<Instant>,
+    fraction: f32,
+}
+
 impl Shared {
     /// Something shown changed: a frame is wanted.
     fn changed(&mut self) {
@@ -159,6 +166,9 @@ impl Shared {
                 config::Style::Classic => (BAR * self.scale as f32).max(self.fonts.cell_height * 1.4).round(),
                 config::Style::Editorial => (42.0 * self.scale as f32).round(),
                 config::Style::Workstation => (34.0 * self.scale as f32).round(),
+                config::Style::Silence if self.config.decorations != config::Decorations::Client => 0.0,
+                config::Style::Silence | config::Style::Instrument => (30.0 * self.scale as f32).round(),
+                config::Style::Garden => (44.0 * self.scale as f32).round(),
             }
         } else {
             0.0
@@ -259,6 +269,7 @@ pub struct View {
     env: Option<Vec<Vec<u8>>>,
     /// What passes between the panes' sessions, on its way along the borders.
     flows: Flows,
+    focus_transition: Option<FocusTransition>,
     /// The views left, one for each tree, the latest first: their layouts, the panes detached.
     views: Vec<panes::Kept>,
     /// The session whose tree's other sessions the window shows as they come and go.
@@ -332,6 +343,7 @@ impl View {
             cwd: None,
             env: None,
             flows: Flows::default(),
+            focus_transition: None,
             views: Vec::new(),
             following: None,
             seen: (String::new(), None),
@@ -442,6 +454,16 @@ impl View {
             if let Some(pane) = self.panes.all.get_mut(&id) {
                 pane.animate(&mut self.shared, &place, now);
             }
+        }
+        if let Some(t) = &mut self.focus_transition {
+            let elapsed = now.saturating_duration_since(*t.start.get_or_insert(now));
+            let duration = if self.shared.config.style == config::Style::Garden { 0.32 } else { 0.18 };
+            let fraction = (elapsed.as_secs_f32() / duration).min(1.0);
+            t.fraction = fraction * fraction * (3.0 - 2.0 * fraction);
+            if fraction == 1.0 {
+                self.focus_transition = None;
+            }
+            self.shared.dirty = true;
         }
         if self.flows_step(now) {
             self.shared.dirty = true;

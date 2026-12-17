@@ -26,6 +26,9 @@ impl View {
             config::Style::Classic => self.shared.fonts.cell_height,
             config::Style::Editorial => self.ui().px(32.0),
             config::Style::Workstation => self.ui().px(26.0),
+            config::Style::Silence => self.ui().px(24.0),
+            config::Style::Garden => self.ui().px(36.0),
+            config::Style::Instrument => self.ui().px(28.0),
         }
     }
 
@@ -83,19 +86,39 @@ impl View {
 
     /// The meter stays under a covering page so opening Settings never resizes the PTY.
     pub(super) fn meter(&self) -> Option<Rect> {
-        if self.shared.config.style != config::Style::Workstation || !self.shared.config.topbar {
+        if !matches!(self.shared.config.style, config::Style::Workstation | config::Style::Instrument) {
             return None;
         }
-        let room = self.workspace();
+        self.meter_in(self.workspace())
+    }
+
+    pub(super) fn meter_at(&self, at: (f64, f64)) -> Option<Rect> {
+        let (x, y) = ((at.0 * self.shared.scale) as f32, (at.1 * self.shared.scale) as f32);
+        self.meter().filter(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
+    }
+
+    fn meter_in(&self, room: Rect) -> Option<Rect> {
+        if !self.shared.config.topbar {
+            return None;
+        }
         let ui = self.ui();
-        let h = ui.px(26.0);
-        (room.w >= ui.px(400.0) && room.h >= ui.px(320.0)).then(|| Rect::new(room.x, room.bottom() - h, room.w, h))
+        match ui.style {
+            config::Style::Workstation if room.w >= ui.px(400.0) && room.h >= ui.px(320.0) => {
+                let h = ui.px(26.0);
+                Some(Rect::new(room.x, room.bottom() - h, room.w, h))
+            }
+            config::Style::Instrument if room.w >= ui.px(380.0) && room.h >= ui.px(360.0) => Some(Rect { h: ui.px(60.0), ..room }),
+            _ => None,
+        }
     }
 
     /// The rectangle shared by the panes, excluding persistent window controls.
     pub(super) fn area(&self) -> Rect {
         let mut room = self.workspace();
-        if let Some(meter) = self.meter() {
+        if let Some(meter) = self.meter_in(room) {
+            if meter.y == room.y {
+                room.y = meter.bottom();
+            }
             room.h -= meter.h;
         }
         room

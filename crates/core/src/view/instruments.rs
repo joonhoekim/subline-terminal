@@ -1,10 +1,13 @@
-//! The Workstation meter counts the same marks as the sessions list, not guesses from the clock.
+//! The Workstation totals and the Instrument pane selector read the same status as the sessions list.
 
 use super::*;
 
 impl View {
     pub(super) fn instruments(&self, a: &Arrangement) -> Vec<Label> {
         let Some(r) = self.meter().filter(|_| self.page.is_none()) else { return Vec::new() };
+        if self.shared.config.style == config::Style::Instrument {
+            return self.channels(r).flat_map(|channel| self.channel_labels(channel, a)).collect();
+        }
         let ui = self.ui();
         let p = &self.shared.palette;
         let unit = ui.px(1.0);
@@ -60,5 +63,106 @@ impl View {
             labels.push(Label::patch(Rect { x, w: unit, ..r }, ui.rule, 1.0));
         }
         labels
+    }
+}
+
+struct Channel {
+    index: usize,
+    id: PaneId,
+    rect: Rect,
+}
+
+impl View {
+    /// The pane order is stable across focus changes. Keep the bank containing the focus
+    /// in sight without making the selector taller or moving the other panes.
+    fn channels(&self, r: Rect) -> impl Iterator<Item = Channel> {
+        let ids = self.panes.tree.panes();
+        let per_bank = ((r.w / self.ui().px(182.0)).floor() as usize).clamp(1, ids.len());
+        let focus = ids.iter().position(|&id| id == self.panes.focus).unwrap_or_default();
+        let start = focus / per_bank * per_bank;
+        let count = per_bank.min(ids.len() - start);
+        let edge = move |i: usize| r.x + (r.w * i as f32 / count as f32).round();
+        ids.into_iter().enumerate().skip(start).take(count).map(move |(index, id)| {
+            let x = edge(index - start);
+            Channel { index, id, rect: Rect { x, w: edge(index - start + 1) - x, ..r } }
+        })
+    }
+
+    pub(super) fn channel_at(&self, at: (f64, f64)) -> Option<PaneId> {
+        if self.shared.config.style != config::Style::Instrument || self.page.is_some() {
+            return None;
+        }
+        let r = self.meter_at(at)?;
+        let x = (at.0 * self.shared.scale) as f32;
+        self.channels(r).find(|c| x < c.rect.right()).map(|c| c.id)
+    }
+
+    fn channel_labels(&self, Channel { index, id, rect: r }: Channel, a: &Arrangement) -> Vec<Label> {
+        use crate::style::Shape;
+        let ui = self.ui();
+        let p = &self.shared.palette;
+        let active = id == self.panes.focus;
+        let hover = self.pointer.hover == Some(Target::Channel(id));
+        let (bg, ink, dim) =
+            if active { (p.foreground, p.background, p.mix(0.24)) } else { (if hover { p.mix(0.17) } else { ui.surface }, p.foreground, ui.muted) };
+        let unit = ui.px(1.0);
+        let mut out = vec![Label::patch(r, bg, 1.0), Label::patch(Rect { w: unit, ..r }, ui.rule, 1.0)];
+        let pane = &self.panes.all[&id];
+        let info = self.info_of(id);
+        let progress = info.and_then(|i| i.progress);
+        let activity = info.and_then(crate::activity::shown).map(|s| s.0);
+        let state = match activity {
+            Some(proto::Activity::Busy) => Some(0),
+            Some(proto::Activity::Waiting) => Some(1),
+            Some(proto::Activity::Done) => Some(2),
+            Some(proto::Activity::Error) => Some(3),
+            _ => None,
+        };
+        let lamp = if active { ink } else { state.map_or(ui.muted, |i| [ui.accent, p.rgb(tui::YELLOW), p.rgb(tui::GREEN), p.rgb(tui::RED)][i]) };
+        let tag = |rect, text, fg, size, mono| Label { rect, text, fg, bg, lettering: ui.text(size, mono), alpha: 0.0, bold: true };
+        let dial = Rect::new(r.x + ui.px(10.0), r.y + ui.px(10.0), ui.px(40.0), ui.px(40.0));
+        if let Some(progress) = progress.filter(|p| p.kind != proto::ProgressKind::Indeterminate) {
+            out.push(Label::shape(dial, if active { p.mix(0.70) } else { p.mix(0.22) }, Shape::Dial(1.0)));
+            out.push(Label::shape(dial, lamp, Shape::Dial(progress.percent as f32 / 100.0)));
+        } else {
+            out.push(Label::shape(dial, if active { p.mix(0.82) } else { p.mix(0.14) }, Shape::Disc));
+        }
+        out.push(tag(dial.inset(ui.px(4.0)), format!("{:02}", index + 1), ink, 15.0, true));
+        let x = dial.right() + ui.px(10.0);
+        let w = r.right() - x - ui.px(9.0);
+        let title = Rect::new(x, r.y + ui.px(5.0), w, ui.px(24.0));
+        out.push(Label { text: pane.name.clone(), rect: title, lettering: ui.inline(16.0, false, 0.0, false), bg, fg: ink, bold: true, alpha: 0.0 });
+        let tile = a.tile(id);
+        let mut value = state.map(|i| lang::t().meter_labels[i].to_string()).unwrap_or_default();
+        if let Some(progress) = progress {
+            if !value.is_empty() {
+                value.push_str("  ");
+            }
+            value.push_str(&crate::activity::progress_text(progress));
+        }
+        if value.is_empty() {
+            let size = pane.sent.unwrap_or_else(|| self.grid_in(tile));
+            value = format!("{} × {}", size.cols, size.rows);
+        }
+        let y = r.y + ui.px(30.0);
+        out.push(Label::shape(Rect::new(x, y + ui.px(6.0), ui.px(7.0), ui.px(7.0)), lamp, Shape::Disc));
+        let offset = ui.px(13.0);
+        out.push(Label {
+            text: value,
+            rect: Rect::new(x + offset, y, w - offset, ui.px(19.0)),
+            lettering: ui.inline(12.0, true, 0.0, false),
+            bg,
+            fg: dim,
+            bold: false,
+            alpha: 0.0,
+        });
+        let height = ui.px(3.0);
+        let strip = Rect { y: r.bottom() - height, h: height, ..r };
+        out.push(Label::patch(strip, ui.rule, 1.0));
+        if active {
+            let w = (r.w * self.focus_transition.as_ref().map_or(1.0, |t| 0.12 + 0.88 * t.fraction)).round();
+            out.push(Label::patch(Rect { x: r.x + ((r.w - w) * 0.5).round(), w, ..strip }, ui.accent, 1.0));
+        }
+        out
     }
 }

@@ -210,6 +210,7 @@ pub(crate) static JA: Words = Words {
         "ui.scale" => "インターフェースの文字倍率",
         "ui.edition" => "デザインエディション",
         "ui.style" => "インターフェースのスタイル",
+        "ui.motion" => "ペインのフォーカスアニメーション",
         "ui.sidebar_width" => "サイドバーの幅",
         "wrap" => "長い行を折り返す",
         "line_height" => "行の高さ",

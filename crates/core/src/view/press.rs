@@ -29,7 +29,7 @@ pub(super) enum PressTo {
     ContextLine,
     /// The badge of a pane's output not seen.
     Badge(PaneId),
-    /// A pane without the keys: it takes them, and its program hears nothing.
+    /// A pane without the keys or a channel on the meter. Its program hears nothing.
     OtherPane(PaneId),
     /// The page over the window.
     Page,
@@ -61,6 +61,8 @@ impl View {
             PressTo::Side(point)
         } else if !page && self.sidebar.focused {
             PressTo::GiveBackKeys
+        } else if left && let Some(id) = self.channel_at(at) {
+            PressTo::OtherPane(id)
         } else if left && self.border_at(at, by).is_some() {
             PressTo::Border
         } else if self.header_at(at).is_some() {
@@ -193,7 +195,7 @@ impl View {
     /// the tap. Two taps soon after each other on a magnified pane put it back to its size.
     pub(super) fn finger_tap(&mut self, at: (f64, f64), on: PaneId) {
         let to = self.press_to(at, By::Finger, true);
-        if matches!(to, PressTo::OtherPane(_) | PressTo::Program) {
+        if matches!(to, PressTo::OtherPane(_) | PressTo::Program) && self.channel_at(at).is_none() {
             let now = std::time::Instant::now();
             let magnified = self.panes.all[&on].magnified != 1.0;
             if magnified && self.touch.last_tap.is_some_and(|t| now.duration_since(t).as_millis() < 350) {

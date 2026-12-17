@@ -55,7 +55,6 @@ impl View {
             }
         });
         bar.chain(preview)
-            .chain(self.instruments(a))
             .chain(ids.iter().flat_map(|&id| self.scrollbar_labels(a, id)))
             .chain(ids.iter().filter_map(|&id| self.badge(a, id)))
             .chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l))
@@ -89,8 +88,9 @@ impl View {
         if self.page.is_some() {
             return Vec::new();
         }
+        let meter = self.instruments(a);
         if a.tiles.tiles.len() < 2 {
-            return self.dock_label().into_iter().collect();
+            return meter.into_iter().chain(self.dock_label()).collect();
         }
         let p = &self.shared.palette;
         let patch = Label::patch;
@@ -116,7 +116,16 @@ impl View {
         });
         // The borders lie on the first pixels of the pane after them: over its dimming.
         let marks = self.flow_labels(a);
-        headers.flatten().chain(dimmed).chain(borders).chain(between).chain(marks).chain(framed.into_iter().flatten()).chain(self.dock_label()).collect()
+        meter
+            .into_iter()
+            .chain(headers.flatten())
+            .chain(dimmed)
+            .chain(borders)
+            .chain(between)
+            .chain(marks)
+            .chain(framed.into_iter().flatten())
+            .chain(self.dock_label())
+            .collect()
     }
 
     /// Pane `id`'s header in `rect`, its words from `x`: how its session stands, its name, its
@@ -131,7 +140,11 @@ impl View {
         let close = drag::close_button(rect);
         let active = id == self.panes.focus;
         let machine = ui.style == config::Style::Workstation;
-        let (bg, fg, dim) = if self.styled() {
+        let quiet = ui.style == config::Style::Silence;
+        let garden = ui.style == config::Style::Garden;
+        let (bg, fg, dim) = if quiet {
+            (p.background, if active { p.foreground } else { ui.muted }, ui.muted)
+        } else if self.styled() {
             let paper = if active { ui.surface } else { p.mix(0.02) };
             (paper, if active { ui.accent } else { p.foreground }, ui.muted)
         } else {
@@ -140,12 +153,22 @@ impl View {
         let mut out = vec![Label::patch(rect, bg, 1.0)];
         let unit = ui.px(1.0).min(rect.h);
         let mut x = if self.styled() { rect.x + ui.px(if machine { 8.0 } else { 14.0 }) } else { x };
-        if self.styled() {
+        if !quiet && !garden && self.styled() {
             out.push(Label::patch(Rect::new(rect.x, rect.bottom() - unit, rect.w, unit), ui.rule, 1.0));
             if machine {
                 out.push(Label::patch(Rect { w: unit.min(close.w), ..close }, ui.rule, 1.0));
             } else if active {
                 out.push(Label::patch(Rect { w: ui.px(3.0).min(rect.w), ..rect }, ui.accent, 1.0));
+            }
+        }
+        if garden || (quiet && active) {
+            let side = ui.px(if garden { 16.0 } else { 5.0 });
+            if x + side + cw < close.x {
+                let shape = if garden { crate::style::Shape::Leaf } else { crate::style::Shape::Disc };
+                let r = Rect::new(x, rect.y + ((rect.h - side) / 2.0).round(), side, side);
+                let growth = self.focus_transition.as_ref().filter(|_| active && garden).map_or(1.0, |t| t.fraction);
+                out.push(Label::shape(r.inset(side * 0.32 * (1.0 - growth)), if active { ui.accent } else { ui.muted }, shape));
+                x += side + cw;
             }
         }
         let mut right = close.x;
@@ -186,9 +209,15 @@ impl View {
         };
         let words = [mark, Some((pane.name.as_str(), fg, true)), Some((note.unwrap_or(&pane.title), dim, false))];
         for (text, fg, bold) in words.into_iter().flatten().filter(|(text, ..)| !text.is_empty()) {
-            if ui.style == config::Style::Editorial {
+            if ui.style == config::Style::Editorial || garden || quiet {
                 let rect = Rect { x, w: (right - cw - x).max(0.0), ..rect };
-                let lettering = ui.inline(if bold { 18.0 } else { 12.0 }, !bold, 9.0, false);
+                let size = match (bold, quiet, garden) {
+                    (false, ..) => 12.0,
+                    (_, true, _) => 14.0,
+                    (_, _, true) => 19.0,
+                    _ => 18.0,
+                };
+                let lettering = ui.inline(size, !bold, 9.0, false);
                 out.push(Label { lettering, text: text.into(), rect, bg, fg, bold, alpha: 0.0 });
                 continue;
             }

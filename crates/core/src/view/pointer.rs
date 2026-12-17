@@ -54,6 +54,7 @@ pub(super) enum Grab {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Target {
     Top(TopButton),
+    Channel(PaneId),
     Palette(usize),
     History(usize, bool),
     Side(picker::Hit),
@@ -125,6 +126,9 @@ impl View {
         }
         if let Some(point) = self.side_point(at) {
             return self.side_hit(point).map(Target::Side);
+        }
+        if let Some(id) = self.channel_at(at) {
+            return Some(Target::Channel(id));
         }
         let page = self.page.as_ref()?;
         let l = self.cell_grid();

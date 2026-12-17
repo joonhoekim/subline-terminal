@@ -155,16 +155,46 @@ impl View {
         } else {
             alone.unwrap_or_default()
         };
+        let deck = ui.style == config::Style::Instrument && self.meter().is_some() && self.page.is_none();
+        let (name, cwd) = if deck
+            && self.machine.is_none()
+            && let Some(folder) = &cwd
+        {
+            let cells = ((room - width(&marks)) / cw).max(4.0) as usize;
+            (tui::fit_end(folder, cells - 4), None)
+        } else {
+            (name, cwd)
+        };
         let rest = fit_parts([cwd, program, ended], &name, &marks, room, cw);
         let name_w = (width(&name) + 2.0 * cw).min(room);
         let rest_w = width(&rest).min((room - name_w).max(0.0));
         let badges = !marks.is_empty() && name_w + rest_w + width(&marks) + cw <= room;
         let mut words = vec![Label::patch(Rect::new(0.0, 0.0, w, h), bg, 1.0)];
-        if ui.style == config::Style::Editorial {
-            words.push(Label::patch(Rect::new(0.0, h - unit, w, unit), ui.rule, 1.0));
+        if deck {
             let end = if badges { room - width(&marks) - 2.0 * cw } else { room };
             let rect = Rect::new(left + cw, 0.0, (end - cw).max(0.0), h);
-            words.push(Label { lettering: ui.inline(18.0, false, 8.0, true), text: name, rect, bg, fg: p.foreground, bold: true, alpha: 0.0 });
+            words.push(Label { lettering: ui.inline(14.0, true, 6.0, false), text: name, rect, bg, fg: p.foreground, bold: true, alpha: 0.0 });
+            words.push(Label { lettering: ui.inline(13.0, true, 6.0, false), text: rest, rect, bg, fg: dim, bold: false, alpha: 0.0 });
+        } else if matches!(ui.style, config::Style::Editorial | config::Style::Garden) {
+            let garden = ui.style == config::Style::Garden;
+            words.push(Label::patch(Rect::new(0.0, h - unit, w, unit), ui.rule, 1.0));
+            let end = if badges { room - width(&marks) - 2.0 * cw } else { room };
+            let mut rect = Rect::new(left + cw, 0.0, (end - cw).max(0.0), h);
+            if garden && rect.w > ui.px(90.0) {
+                let side = ui.px(18.0);
+                words.push(Label::shape(Rect::new(rect.x, ((h - side) / 2.0).round(), side, side), ui.accent, crate::style::Shape::Leaf));
+                rect.x += side + cw;
+                rect.w -= side + cw;
+            }
+            words.push(Label {
+                lettering: ui.inline(if garden { 20.0 } else { 18.0 }, false, 8.0, !garden),
+                text: name,
+                rect,
+                bg,
+                fg: p.foreground,
+                bold: true,
+                alpha: 0.0,
+            });
             words.push(Label { lettering: ui.inline(13.0, true, 8.0, false), text: rest, rect, bg, fg: dim, bold: false, alpha: 0.0 });
         } else {
             words.push(Label { lettering: ui.title(), text: name, rect: Rect::new(left, 0.0, name_w, h), bg, fg: p.foreground, bold: true, alpha: 0.0 });
@@ -198,7 +228,7 @@ impl View {
             }
         }
         // How far the program says it has come, along the bar's lower edge.
-        if let Some(far) = progress {
+        if let Some(far) = progress.filter(|_| !deck) {
             let colour = p.rgb(proto::Color::Indexed(match far.kind {
                 proto::ProgressKind::Error => 1,
                 proto::ProgressKind::Paused => 3,

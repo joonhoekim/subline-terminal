@@ -301,6 +301,7 @@ impl Builder<'_> {
         use crate::picker::panel::Paint;
         for part in &panel.paint {
             match part {
+                Paint::Shape(r, fg, shape) => super::shapes::draw(*shape, *r, |points| self.tri(points, *fg)),
                 Paint::Fill(rect, fg) => self.rect(rect.tuple(), *fg),
                 Paint::Text { rect, text, size, fg, mono, bold, right } => {
                     if text.is_empty() {
@@ -330,6 +331,10 @@ impl Builder<'_> {
             let (x, y, w, h) = label.rect.tuple();
             if !matches!(label.lettering, crate::style::Lettering::Inline { .. }) {
                 inline = Inline::default();
+            }
+            if let crate::style::Lettering::Shape(shape) = label.lettering {
+                super::shapes::draw(shape, label.rect, |points| self.tri(points, label.fg));
+                continue;
             }
             self.quad(label.rect.tuple(), [0.0; 4], [label.bg[0], label.bg[1], label.bg[2], label.alpha], 0.0);
             if label.text.is_empty() || w <= 0.0 || h <= 0.0 {
@@ -364,7 +369,7 @@ impl Builder<'_> {
                     self.placed(fonts, &line.glyphs, (start, y.round()), label.fg, Some(label.rect));
                     continue;
                 }
-                crate::style::Lettering::Cell => (),
+                crate::style::Lettering::Cell | crate::style::Lettering::Shape(_) => (),
             }
             let mut chars = label.text.chars();
             if let (Some(c), None) = (chars.next(), chars.next())

@@ -1,6 +1,9 @@
 //! Finding, the command history and the command palette.
 
 use super::*;
+use crate::config::Style;
+
+const STYLED: [Style; 5] = [Style::Editorial, Style::Workstation, Style::Silence, Style::Garden, Style::Instrument];
 
 #[test]
 fn the_terminals_keys_work_while_finding_and_paste_into_what_is_found() {
@@ -224,17 +227,51 @@ fn history_uses_the_editions_lettering_and_row_density_independently_of_terminal
         (panel.rect.w, labels[1].rect.h, labels[3].rect.w, size)
     };
     let mut heights = Vec::new();
-    for style in [config::Style::Editorial, config::Style::Workstation] {
+    for style in STYLED {
         let mut rig = history_in(style);
         rig.view.set_scale(1.25);
         let before = sample(&rig);
         rig.view.set_font_size(32.0);
         assert_eq!(sample(&rig), before);
-        let expected = if style == config::Style::Editorial { 16.0 } else { 14.0 };
+        let expected = match style {
+            Style::Garden | Style::Editorial => 16.0,
+            Style::Silence => 12.0,
+            Style::Instrument => 13.0,
+            _ => 14.0,
+        };
         assert_eq!(before.3, expected * 1.25);
         heights.push(before.1);
     }
     assert!(heights[0] > heights[1], "Workstation fits more commands in the same space");
+    assert!(heights[3] > heights[2] && heights[2] > heights[4], "Garden leaves more space than Silence; Instrument is the densest");
+}
+
+#[test]
+fn narrow_garden_history_leaves_out_the_vine_to_make_room_for_the_command() {
+    let mut rig = history_in(Style::Garden);
+    for (width, expected) in [(900, true), (90, false)] {
+        rig.view.set_size((width, 400));
+        let rows = rig.view.history_rows(&rig.view.arrangement(), rig.view.panes.focus).unwrap();
+        let labels = &rows[0].labels;
+        let leaf = labels.iter().find(|l| matches!(l.lettering, Lettering::Shape(crate::style::Shape::Leaf)));
+        assert_eq!(leaf.is_some(), expected);
+        if let Some(leaf) = leaf {
+            assert!(leaf.rect.right() <= labels[0].rect.x, "the leaf stays before the status");
+            assert_eq!(leaf.fg, rig.view.shared.palette.rgb(tui::GREEN));
+        }
+    }
+}
+
+#[test]
+fn instrument_history_aligns_durations_even_for_an_unfinished_command() {
+    let mut rig = history_in(Style::Instrument);
+    rig.notice(Notice::History(vec![proto::Command { done: false, ms: None, status: None, ..command(1, "make") }, command(2, "ls")]));
+    let rows = rig.view.history_rows(&rig.view.arrangement(), rig.view.panes.focus).unwrap();
+    let a = &rows[0].labels[2];
+    let b = &rows[1].labels[2];
+    assert_ne!(a.text, b.text);
+    assert_eq!((a.rect.x, a.rect.w), (b.rect.x, b.rect.w));
+    assert!(matches!(b.lettering, Lettering::Text { mono: true, .. }) && b.bold);
 }
 
 #[test]
@@ -250,7 +287,7 @@ fn classic_history_keeps_its_cell_lettering_and_row_height() {
 
 #[test]
 fn the_copy_edge_in_styled_history_separates_copying_from_going_to_a_command() {
-    for style in [config::Style::Editorial, config::Style::Workstation] {
+    for style in STYLED {
         let mut rig = history_in(style);
         rig.view.set_scale(1.25);
         rig.notice(Notice::Screen(Screen { history: 100, ..screen(&["$ "], Modes::default()) }));
@@ -274,7 +311,7 @@ fn the_copy_edge_in_styled_history_separates_copying_from_going_to_a_command() {
 
 #[test]
 fn hover_and_press_light_the_history_row_or_its_copy_button_without_moving_the_selection() {
-    for style in [config::Style::Editorial, config::Style::Workstation] {
+    for style in STYLED {
         let mut rig = history_in(style);
         let row = |rig: &Rig| rig.view.history_rows(&rig.view.arrangement(), rig.view.panes.focus).unwrap().remove(1).labels;
         let plain = row(&rig);
@@ -300,7 +337,7 @@ fn hover_and_press_light_the_history_row_or_its_copy_button_without_moving_the_s
 
 #[test]
 fn a_small_history_never_paints_or_takes_a_row_outside_its_panel() {
-    for style in [config::Style::Editorial, config::Style::Workstation] {
+    for style in STYLED {
         let mut rig = history_in(style);
         rig.view.set_scale(1.25);
         for (width, height) in [(72, 160), (200, 1)] {
@@ -324,7 +361,7 @@ fn a_small_history_never_paints_or_takes_a_row_outside_its_panel() {
 
 #[test]
 fn a_short_styled_history_leaves_the_output_above_it_visible() {
-    for style in [config::Style::Editorial, config::Style::Workstation] {
+    for style in STYLED {
         let mut rig = history_in(style);
         let a = rig.view.arrangement();
         let id = rig.view.panes.focus;
@@ -340,7 +377,7 @@ fn a_short_styled_history_leaves_the_output_above_it_visible() {
 
 #[test]
 fn a_history_too_short_to_draw_still_takes_its_keys() {
-    for style in [config::Style::Editorial, config::Style::Workstation] {
+    for style in STYLED {
         let mut rig = history_in(style);
         rig.view.set_size((240, 1));
         press_key(&mut rig, Keysym::Up);
@@ -418,7 +455,7 @@ fn each_press_to_a_prompt_moves_one_prompt_however_soon_the_prompts_come() {
 
 #[test]
 fn a_styled_command_is_only_active_inside_its_painted_row() {
-    for style in [config::Style::Editorial, config::Style::Workstation] {
+    for style in STYLED {
         let mut rig = Rig::with(Start::New(None), config::Config { style, ..alone() });
         rig.view.set_size((1400, 720));
         rig.view.set_scale(1.25);

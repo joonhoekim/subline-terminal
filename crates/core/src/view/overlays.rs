@@ -1,6 +1,7 @@
 //! The command history over the right side and the command palette.
 
 use super::*;
+use crate::{config::Style, style::Shape};
 
 /// Where output opened as a file is written: the user's cache, else the system's temporary
 /// folder (`$SUBLINE_TERMINAL_OUTPUT` for tests).
@@ -17,6 +18,56 @@ fn output_dir() -> std::path::PathBuf {
         var("XDG_CACHE_HOME").or_else(|| std::env::home_dir().map(|home| home.join(".cache")))
     };
     cache.unwrap_or_else(std::env::temp_dir).join("subline-terminal").join("output")
+}
+
+/// Row height in interface units, shared by history and the palette.
+fn row_spacing(style: Style) -> f32 {
+    match style {
+        Style::Classic => 1.5,
+        Style::Editorial => 1.85,
+        Style::Workstation => 1.2,
+        Style::Silence => 1.6,
+        Style::Garden => 2.0,
+        Style::Instrument => 1.1,
+    }
+}
+
+fn words_size(style: Style) -> f32 {
+    match style {
+        Style::Garden | Style::Editorial => 16.0,
+        Style::Silence => 12.0,
+        Style::Instrument => 13.0,
+        _ => 14.0,
+    }
+}
+
+/// `slot` is reserved before the text. Narrow panels omit it before clipping any words.
+fn panel_marker(labels: &mut Vec<Label>, ui: &Ui<'_>, slot: Rect, number: usize, active: bool) {
+    let unit = ui.px(1.0).min(slot.w / 4.0).min(slot.h / 4.0);
+    let ink = if active { ui.accent } else { ui.rule };
+    match ui.style {
+        Style::Garden => {
+            let centre = slot.x + slot.w * 0.38;
+            let leaf = (slot.w * if active { 0.58 } else { 0.42 }).min(slot.h * 0.4);
+            labels.extend([
+                Label::patch(Rect::new(centre, slot.y, unit, slot.h), ui.rule, 1.0),
+                Label::shape(Rect::new(centre, slot.y + (slot.h - leaf) / 2.0, leaf, leaf), ink, Shape::Leaf),
+            ]);
+        }
+        Style::Instrument => labels.extend([
+            Label {
+                lettering: ui.text(13.0, true),
+                text: format!("{number:02}"),
+                rect: slot.inset(unit),
+                bg: if active { ui.muted } else { ui.rule },
+                fg: if active { ui.surface } else { ui.muted },
+                bold: true,
+                alpha: if active { 1.0 } else { 0.25 },
+            },
+            Label::patch(Rect { w: 2.0 * unit, ..slot }, ink, 1.0),
+        ]),
+        _ => {}
+    }
 }
 
 impl Shared {
@@ -151,12 +202,7 @@ impl View {
         let mut body = self.history_rect(a, id)?;
         let ui = self.ui();
         let (cw, ch) = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height));
-        let spacing = match ui.style {
-            config::Style::Classic => 1.5,
-            config::Style::Editorial => 1.85,
-            config::Style::Workstation => 1.2,
-        };
-        let height = (ch * spacing).round().min(body.h);
+        let height = (ch * row_spacing(ui.style)).round().min(body.h);
         let fit = if body.w >= cw && body.h >= ch { (body.h / height).floor() as usize } else { 0 };
         let first = h.selected.saturating_sub(fit.saturating_sub(1));
         let count = h.commands.len().saturating_sub(first).min(fit);
@@ -198,8 +244,10 @@ impl View {
 
     fn history_row(&self, ui: &Ui<'_>, rect: Rect, copy: Rect, c: &proto::Command, entry: HistoryEntry) -> HistoryRow {
         let (cw, _) = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height));
-        let classic = ui.style == config::Style::Classic;
-        let book = ui.style == config::Style::Editorial;
+        let classic = ui.style == Style::Classic;
+        let book = ui.style == Style::Editorial;
+        let silence = ui.style == Style::Silence;
+        let instrument = ui.style == Style::Instrument;
         let p = &self.shared.palette;
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let tint = |colour: Rgb, weight: f32| std::array::from_fn(|j| ui.surface[j] + weight * (colour[j] - ui.surface[j]));
@@ -223,7 +271,14 @@ impl View {
             (_, _, true) => 0.18,
             _ => 0.09,
         };
-        let copy_bg = if classic { p.mix(weight) } else { tint(ui.accent, weight) };
+        let quiet_copy = silence && !copy_held && !copy_over;
+        let copy_bg = if classic {
+            p.mix(weight)
+        } else if quiet_copy {
+            ui.surface
+        } else {
+            tint(ui.accent, weight)
+        };
         let muted = if classic { p.mix(0.55) } else { ui.muted };
         let (mark, colour) = match (c.done, c.status) {
             (false, _) => ("…".to_owned(), p.rgb(proto::Color::Indexed(3))),
@@ -240,13 +295,22 @@ impl View {
         let unit = ui.px(1.0).min(rect.h / 2.0).min(rect.w / 2.0);
         let gutter = if classic || room < 15.0 * cw {
             0.0
-        } else if book {
-            3.5 * cw
         } else {
-            1.4 * cw
+            cw * match ui.style {
+                Style::Silence => 0.75,
+                Style::Garden => 2.6,
+                Style::Instrument | Style::Editorial => 3.5,
+                _ => 1.4,
+            }
         };
         let mark_w = (if classic { 5.0 * cw } else { width(&mark) + cw }).min(room * 0.28);
-        let time_w = if time.is_empty() { 0.0 } else { (width(&time) + cw).min(room * 0.28) };
+        let time_w = if instrument && room >= 15.0 * cw {
+            (8.0 * cw).min(room * 0.28)
+        } else if time.is_empty() {
+            0.0
+        } else {
+            (width(&time) + cw).min(room * 0.28)
+        };
         let words = Rect::new(rect.x + gutter + mark_w, rect.y, (room - gutter - mark_w - time_w).max(0.0), rect.h);
         let cells = (words.w / cw).floor() as usize;
         let mut text = tui::fit(&c.text, cells.saturating_sub(1));
@@ -258,23 +322,45 @@ impl View {
         };
         let alpha = if classic { 0.97 } else { 1.0 };
         let mut labels = vec![
-            Label { lettering: ui.text(12.0, true), text: mark, rect: Rect::new(rect.x + gutter, rect.y, mark_w, rect.h), bg, fg: colour, bold: true, alpha },
             Label {
-                lettering: ui.text(if book { 16.0 } else { 14.0 }, false),
+                lettering: ui.text(12.0, true),
+                text: mark,
+                rect: Rect::new(rect.x + gutter, rect.y, mark_w, rect.h),
+                bg,
+                fg: if silence && c.done && c.status.unwrap_or(0) == 0 { muted } else { colour },
+                bold: true,
+                alpha,
+            },
+            Label {
+                lettering: ui.text(words_size(ui.style), false),
                 text,
                 rect: Rect { w: word_w, ..words },
                 bg,
-                fg: p.foreground,
+                fg: if silence && !entry.chosen { muted } else { p.foreground },
                 bold: entry.chosen,
                 alpha,
             },
-            Label { lettering: ui.text(12.0, true), text: time, rect: Rect::new(copy.x - time_w, rect.y, time_w, rect.h), bg, fg: muted, bold: false, alpha },
             Label {
-                lettering: ui.text(12.0, true),
+                lettering: ui.text(if instrument { 14.0 } else { 12.0 }, true),
+                text: time,
+                rect: Rect::new(copy.x - time_w, rect.y, time_w, rect.h),
+                bg: if instrument { tint(ui.rule, 0.18) } else { bg },
+                fg: if instrument { p.foreground } else { muted },
+                bold: instrument,
+                alpha,
+            },
+            Label {
+                lettering: ui.text(12.0, !silence),
                 text: lang::t().copy.to_owned(),
                 rect: copy,
                 bg: copy_bg,
-                fg: if classic { p.foreground } else { ui.accent },
+                fg: if classic {
+                    p.foreground
+                } else if quiet_copy {
+                    muted
+                } else {
+                    ui.accent
+                },
                 bold: copy_over || copy_held,
                 alpha,
             },
@@ -295,9 +381,16 @@ impl View {
                     });
                 } else {
                     labels.push(Label::patch(rect, bg, 1.0));
-                    let lamp = (unit * 4.0).min(rect.h / 2.0).min(rect.w / 2.0);
-                    labels.push(Label::patch(Rect::new(rect.x + (gutter - lamp) / 2.0, rect.y + (rect.h - lamp) / 2.0, lamp, lamp), colour, 1.0));
+                    if ui.style == Style::Workstation {
+                        let lamp = (unit * 4.0).min(rect.h / 2.0).min(rect.w / 2.0);
+                        labels.push(Label::patch(Rect::new(rect.x + (gutter - lamp) / 2.0, rect.y + (rect.h - lamp) / 2.0, lamp, lamp), colour, 1.0));
+                    } else {
+                        panel_marker(&mut labels, ui, rect, entry.index + 1, entry.chosen || entry.held.is_some());
+                    }
                 }
+            }
+            if matches!(ui.style, Style::Silence | Style::Garden) {
+                return HistoryRow { labels };
             }
             let rule = if entry.chosen || entry.held.is_some() { ui.accent } else { ui.rule };
             labels.push(Label::patch(Rect { w: unit, ..rect }, rule, 1.0));
@@ -324,8 +417,9 @@ impl View {
             text = text.split(" · ").next().unwrap_or_default();
         }
         let p = &self.shared.palette;
-        let (bg, fg, alpha) = if ui.style == config::Style::Classic { (p.mix(0.06), p.mix(0.55), 0.97) } else { (ui.surface, ui.muted, 1.0) };
-        Some(Label { lettering: ui.text(14.0, false), text: text.to_owned(), rect, bg, fg, bold: false, alpha })
+        let (bg, fg, alpha) = if ui.style == Style::Classic { (p.mix(0.06), p.mix(0.55), 0.97) } else { (ui.surface, ui.muted, 1.0) };
+        let size = if matches!(ui.style, Style::Silence | Style::Garden | Style::Instrument) { words_size(ui.style) } else { 14.0 };
+        Some(Label { lettering: ui.text(size, false), text: text.to_owned(), rect, bg, fg, bold: false, alpha })
     }
 
     /// The command under a surface point and whether the point is on its Copy button.
@@ -502,7 +596,7 @@ impl View {
         Some(rows)
     }
 
-    /// A contents entry or a squared button. Its first label is the entire pointer target.
+    /// The first label covers the entire pointer target, including its marker and shortcut.
     fn styled_palette_row(
         &self,
         ui: &crate::style::Ui<'_>,
@@ -530,39 +624,52 @@ impl View {
         let bg = std::array::from_fn(|j| ui.surface[j] + (tint[j] - ui.surface[j]) * weight);
         let patch = |rect, colour| Label::patch(rect, colour, 1.0);
         let word_width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
-        let pad = (if editorial { cw } else { cw / 2.0 }).min(rect.w / 8.0);
-        let gutter = if editorial { digits as f32 * cw + 2.0 * pad } else { 5.0 * unit + pad };
+        let pad = (if matches!(ui.style, Style::Editorial | Style::Silence | Style::Garden) { cw } else { cw / 2.0 }).min(rect.w / 8.0);
+        let gutter = match ui.style {
+            Style::Silence => 0.0,
+            Style::Garden => 2.6 * cw,
+            Style::Editorial | Style::Instrument => digits as f32 * cw + 2.0 * pad,
+            _ => 5.0 * unit + pad,
+        };
         let gutter = if rect.w >= gutter + 5.0 * cw { gutter } else { 0.0 };
         let left = rect.x + pad + gutter;
         let right = rect.right() - pad;
         let inner = right - left;
         let side_w = if item.side.is_empty() || (inner < 6.0 * cw && !item.alarm) { 0.0 } else { (word_width(&item.side) + cw).min(inner * 0.45) };
         let words_w = (word_width(&item.words) + cw / 2.0).min(inner - side_w);
-        let divider = if editorial { 0.0 } else { unit.min(side_w / 3.0) };
+        let divider = if matches!(ui.style, Style::Workstation | Style::Instrument) { unit.min(side_w / 3.0) } else { 0.0 };
         let side = Rect::new(right - side_w + divider, rect.y, side_w - divider, rect.h);
         let side_fg = if item.alarm { p.rgb(proto::Color::Indexed(1)) } else { ui.muted };
+        let reading = ui.style == Style::Instrument;
         let mut labels = vec![
             patch(rect, bg),
             Label {
-                lettering: ui.text(if editorial { 16.0 } else { 14.0 }, false),
+                lettering: ui.text(words_size(ui.style), false),
                 text: item.words.clone(),
                 rect: Rect::new(left, rect.y, words_w, rect.h),
                 bg,
-                fg: p.foreground,
+                fg: if ui.style == Style::Silence && !chosen { ui.muted } else { p.foreground },
                 bold: chosen,
                 alpha: 0.0,
             },
             Label {
-                lettering: ui.text(12.0, true),
+                lettering: ui.text(12.0, ui.style != Style::Silence),
                 text: if side_w > 0.0 { item.side.clone() } else { String::new() },
                 rect: side,
-                bg,
+                bg: if reading { ui.rule } else { bg },
                 fg: side_fg,
-                bold: false,
-                alpha: 0.0,
+                bold: reading,
+                alpha: if reading { 0.25 } else { 0.0 },
             },
         ];
-        if editorial {
+        if matches!(ui.style, Style::Silence | Style::Garden | Style::Instrument) {
+            if gutter > 0.0 {
+                panel_marker(&mut labels, ui, Rect::new(rect.x + pad, rect.y, gutter, rect.h), i + 1, chosen || pressed);
+            }
+            if reading {
+                labels.push(patch(Rect { h: unit, ..rect }, ui.rule));
+            }
+        } else if editorial {
             labels.push(patch(Rect::new(rect.x, rect.y, unit, rect.h), if chosen || pressed { ui.accent } else { ui.rule }));
             labels.push(patch(Rect::new(rect.x + pad, rect.bottom() - unit, rect.w - 2.0 * pad, unit), ui.rule));
             if gutter > 0.0 {
@@ -658,8 +765,13 @@ impl PaletteLayout {
     fn new(style: config::Style, line: Rect, top: f32, (cw, ch): (f32, f32), content: f32) -> Self {
         let editorial = style == config::Style::Editorial;
         let available = (line.y - top).max(0.0);
-        let row_height = (ch * if editorial { 1.85 } else { 1.2 }).round().min(available);
-        let width = (content + cw * if editorial { 9.0 } else { 6.0 }).max(cw * if editorial { 28.0 } else { 24.0 });
+        let row_height = (ch * row_spacing(style)).round().min(available);
+        let margin = match style {
+            Style::Silence => 4.0,
+            Style::Garden | Style::Instrument | Style::Editorial => 9.0,
+            _ => 6.0,
+        };
+        let width = (content + cw * margin).max(cw * if editorial { 28.0 } else { 24.0 });
         let fit = if available >= ch && line.w >= cw { ((available / row_height).floor() as usize).min(10) } else { 0 };
         Self { line: Rect { w: width.min(line.w), ..line }, row_height, fit }
     }
@@ -675,7 +787,7 @@ mod palette_tests {
 
     #[test]
     fn the_styled_palette_width_fits_its_results_up_to_the_prompt_width() {
-        for style in [config::Style::Editorial, config::Style::Workstation] {
+        for style in [Style::Editorial, Style::Workstation, Style::Silence, Style::Garden, Style::Instrument] {
             let line = Rect::new(80.0, 300.0, 500.0, 32.0);
             let width = |content| PaletteLayout::new(style, line, 30.0, (10.0, 20.0), content).row(0).w;
             assert!(width(60.0) < width(360.0));
@@ -686,7 +798,7 @@ mod palette_tests {
     #[test]
     fn a_short_window_keeps_the_styled_palette_rows_between_the_top_and_the_prompt() {
         let line = Rect::new(80.0, 50.0, 120.0, 32.0);
-        for style in [config::Style::Editorial, config::Style::Workstation] {
+        for style in [Style::Editorial, Style::Workstation, Style::Silence, Style::Garden, Style::Instrument] {
             let layout = |top| PaletteLayout::new(style, line, top, (10.0, 20.0), 300.0);
             assert_eq!(layout(34.0).fit, 0);
             let one = layout(30.0);
@@ -696,7 +808,7 @@ mod palette_tests {
     }
 
     #[test]
-    fn workstation_rows_remain_denser_at_a_larger_scale() {
+    fn the_palette_keeps_each_styles_row_density_at_a_larger_scale() {
         for scale in [1.0, 2.0] {
             let line = Rect::new(80.0 * scale, 230.0 * scale, 500.0 * scale, 32.0 * scale);
             let layout = |style| PaletteLayout::new(style, line, 30.0 * scale, (10.0 * scale, 20.0 * scale), 120.0 * scale);
@@ -704,6 +816,8 @@ mod palette_tests {
             let workstation = layout(config::Style::Workstation);
             assert!(editorial.fit < workstation.fit);
             assert_eq!(workstation.row(0).h / scale, 24.0);
+            let heights = [Style::Garden, Style::Silence, Style::Instrument].map(|style| layout(style).row(0).h);
+            assert!(heights[0] > heights[1] && heights[1] > heights[2]);
         }
     }
 }

@@ -222,12 +222,15 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 | Ctrl+Shift+/ (macOS Cmd+Shift+/도) | 도움말 페이지(`help`): 이 터미널이 무엇인지와 자주 쓰는 키를 지금 걸린 대로 보인다. ↑↓·휠로 스크롤, Esc로 닫는다 |
 
 - 사이드바 맨 위에 [+ 새 세션]과 [찾기], 맨 아래에 [? 도움말]과 [⚙ 설정] 단추가 있다. 접기는 상단바 왼쪽 끝의 단추다. 오른쪽 변을 끌어 너비를 바꾼다.
-- 설정에서 `ui.edition`을 검색하고 ←, →로 글꼴·색·창 디자인을 함께 바꾼다. Enter로 목록을 보거나 command palette에서 `editorial`, `editorial-night`, `workstation`, `workstation-day`를 이름으로 고른다. `custom`으로 돌아오면 에디션을 고르기 전의 설정을 쓴다.
+- 설정에서 `ui.edition`을 검색하고 ←, →로 글꼴·색·창 디자인을 함께 바꾼다. Enter로 목록을 보거나 command palette에서 `editorial`, `editorial-night`, `workstation`, `workstation-day`, `silence`, `garden`, `instrument`를 이름으로 고른다. `custom`으로 돌아오면 에디션을 고르기 전의 설정을 쓴다.
 - 에디션 목록에서 ↑, ↓로 후보를 고르면 저장한 조정값을 반영한 글꼴과 색상이 표시된다. 창이 넓으면 오른쪽에 현재 세션 목록도 미리 보여 준다. Enter로 적용하고 Esc로 취소한다.
 - 에디션을 고른 뒤 글꼴, 크기, 행간, 인터페이스 스타일과 배율, 사이드바 너비, 색상을 바꾸면 그 에디션에만 저장한다. 예를 들어 Workstation에서 바꾼 글자 크기는 `[editions.workstation]`의 `size`에, 제목 글꼴은 `[editions.workstation.ui]`의 `font`에 쓴다. Delete로 에디션의 기본값으로 되돌린다.
 - 설정에서 `ui.style`을 검색하고 ←, →로 인터페이스 스타일을 바꾼다. 상단바, pane 헤더, 사이드바, command palette, 컨텍스트 메뉴와 페이지 탭이 함께 바뀐다. 창이 넓으면 설정 오른쪽에 세션 목록이 읽기 전용 미리보기로 보인다. 글꼴과 색상 테마 설정은 그대로다.
 - Workstation 아래의 막대는 작업 중·입력 대기·완료·오류 세션 수와 현재 pane의 열 × 행 수를 보여 준다. 창이 작거나 `window.topbar`를 끄면 숨긴다.
-- 사이드바의 기본값 `classic`은 터미널 글자 크기를 따라간다(`sessions.sidebar_width`, 16~60칸). `editorial`은 목차처럼 번호와 제목을, `workstation`은 상태등과 진행 막대를 강조한다. 두 스타일은 너비를 논리 픽셀로 저장한다(`ui.sidebar_width`, 184~440). 본문 글꼴 크기를 바꿔도 목록의 폭과 글자 크기는 그대로다.
+- Silence는 창 조작에 필요한 경우만 앱 상단바를 표시한다. Ctrl+Shift+B로 사이드바를 접고 펼친다. Garden은 세션을 나뭇가지로 연결하고 포커스를 옮긴 pane에는 잎이 자란다.
+- Instrument는 pane 위의 채널을 클릭하거나 탭하면 그 pane으로 포커스가 이동한다. 프로그램이 진행률을 알리면 링에 표시한다. 채널 번호는 사이드바가 아닌 pane 순서다. 창이 작거나 `window.topbar`를 끄면 채널을 숨긴다.
+- `ui.motion`을 끄면 Garden과 Instrument에서 포커스를 옮겨도 애니메이션이 없다. 모든 에디션에 공통인 설정이다.
+- 사이드바의 기본값 `classic`은 터미널 글자 크기를 따라간다(`sessions.sidebar_width`, 16~60칸). `editorial`은 목차처럼 번호와 제목을, `workstation`은 상태등과 진행 막대를 강조한다. Classic을 제외한 스타일은 너비를 논리 픽셀로 저장한다(`ui.sidebar_width`, 184~440). 본문 글꼴 크기를 바꿔도 목록의 폭과 글자 크기는 그대로다.
 - 찾는 말이 있으면 [+ 새 세션]이 그 이름으로 만든다. 찾은 세션이 없으면 Enter도 그렇게 한다.
 - 세션 아래에는 그 세션의 마지막 줄들이 보인다(`sessions.preview_lines`, 기본 2): 가장 새 명령의 출력 끝, 프롬프트 표시가 없으면 화면의 끝이다. Claude Code는 hook을 걸어 두면 보낸 프롬프트와 마지막 답변의 끝이 보인다(걸지 않으면 입력 칸 둘레의 글이 보인다).
 - 숫자로 붙은 이름(`1`, `2`)은 세션에 제목이 있으면 제목으로 보인다.
@@ -753,7 +756,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 - 색 테마 목록에서 미리보기(Ctrl+P, 찾는 말이 비었으면 P)를 켜면 고르는 대로 창 전체가 그 테마의 색이 된다. 파일에는 쓰지 않는다. Enter는 그 테마를 쓰고, Esc나 목록을 나가면 원래 색으로 돌아간다. 창이 넓으면(100칸~) 목록 옆에 예시 패널(프롬프트, ls, git diff, 컴파일 오류, git log)이 붙는다.
 - 색 테마가 원본과 다른 곳: 선택 색이 "글자색 뒤집기"인 테마(ayu, material, github)는 그 테마의 다른 색에서 골랐다. one-light는 터미널 팔레트가 없어 Atom의 값을 one-dark의 자리에 맞췄다. material은 Darker다. solarized-dark의 bright black은 base01로 올렸다(원래 것은 배경과 같다).
 - 글꼴 목록(`font`에서 Enter): 맨 위는 "시스템 기본"이고 고르면 시스템 글꼴을 쓴다. 에디션을 선택한 상태에서 Delete를 누르면 에디션의 권장 글꼴로 돌아간다. 고정폭만 보이고 Ctrl+A(찾는 말이 없으면 A)로 모든 글꼴과 오간다. 목록에서 움직이는 대로 창의 글꼴이 바뀌고, Esc면 원래 글꼴로 돌아가고 Enter면 설정에 쓴다. 목록은 창이 처음 쓸 때 한 번 읽으므로, 그 뒤에 설치한 글꼴은 창을 다시 띄워야 보인다.
-- 에디션의 글꼴은 별도로 준비한다. Editorial과 Editorial Night는 Iosevka와 Baskerville, Workstation은 NeoDunggeunmo, Workstation Day는 GalmuriMono11을 쓴다. 시스템에 설치하거나 `config.toml` 옆의 `fonts` 폴더에 글꼴 파일을 넣고 앱을 다시 연다. 없는 글꼴은 다른 글꼴로 표시한다.
+- 에디션의 글꼴은 별도로 준비한다. Editorial과 Editorial Night는 Iosevka와 Baskerville, Workstation은 NeoDunggeunmo, Workstation Day는 GalmuriMono11을 쓴다. Silence, Garden, Instrument는 본문에 Iosevka를, 제목에 각각 Helvetica Neue, Georgia, Avenir Next를 쓴다. 시스템에 설치하거나 `config.toml` 옆의 `fonts` 폴더에 글꼴 파일을 넣고 앱을 다시 연다. 없는 글꼴은 다른 글꼴로 표시한다.
 - 제목에 다른 글꼴을 쓰려면 `ui.font`에서 Enter를 누른다. 비례폭을 포함한 모든 글꼴이 보인다. Enter로 적용하고, 본문 글꼴로 돌아가려면 맨 위의 “터미널 그리드”를 고른다. `ui.scale`은 제목 크기의 배율이다. `editorial`과 `workstation` 사이드바에서는 스타일의 기본 크기를 기준으로 모든 글자를 조정한다.
 - `language`: `auto`(기본)는 `LC_ALL`, `LC_MESSAGES`, `LANG` 순으로 처음 있는 값을 본다(ko, ja, 그 밖은 영어). 설정의 설명(`config schema`)과 CLI의 말은 영어다.
 - 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.padding`(논리 픽셀, 기본 8), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다), `window.topbar`(상단바를 보일지, 기본 `true`), `wrap`(긴 줄을 다음 행으로 접을지, 기본 `true`), `notify.command_after`, `paste.confirm`, `hints.style`, `hints.color`(위의 해당 절).

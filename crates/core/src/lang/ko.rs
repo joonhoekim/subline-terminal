@@ -210,6 +210,7 @@ pub(crate) static KO: Words = Words {
         "ui.scale" => "인터페이스 글꼴 배율",
         "ui.edition" => "디자인 에디션",
         "ui.style" => "인터페이스 스타일",
+        "ui.motion" => "pane 포커스 애니메이션",
         "ui.sidebar_width" => "사이드바 너비",
         "wrap" => "긴 줄 접기",
         "line_height" => "줄 높이",

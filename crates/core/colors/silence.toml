@@ -1,0 +1,23 @@
+about = "Silence: graphite text and muted slate on chalk"
+background = "#f7f7f3"
+foreground = "#50524f"
+cursor = "#4d5a60"
+selection = "#dee2de"
+palette = [
+    "#191c1d",
+    "#864b49",
+    "#48614d",
+    "#665235",
+    "#435d74",
+    "#70536d",
+    "#426366",
+    "#535653",
+    "#626460",
+    "#954e4b",
+    "#4b6a53",
+    "#77603c",
+    "#516677",
+    "#7a5974",
+    "#446a6c",
+    "#63645e",
+]

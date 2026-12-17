@@ -544,7 +544,7 @@ fn styled_headers_keep_their_height_as_the_terminal_zoom_changes() {
     let (mut rig, ids, _) = three_panes();
     rig.view.set_size((1600, 1000));
     rig.view.set_scale(1.5);
-    for style in [config::Style::Editorial, config::Style::Workstation] {
+    for &style in &config::Style::ALL[1..] {
         rig.view.shared.config.style = style;
         rig.view.set_font_size(12.0);
         let h = tile_of(&rig, ids[0]).header.unwrap().h;

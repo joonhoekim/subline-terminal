@@ -1,0 +1,23 @@
+about = "Garden: parchment text, ivy and honey on deep moss"
+background = "#0e1811"
+foreground = "#e6e6c9"
+cursor = "#f4c776"
+selection = "#293c2c"
+palette = [
+    "#98a592",
+    "#dd9083",
+    "#a3ba83",
+    "#d7ad64",
+    "#96b9d2",
+    "#c39bb6",
+    "#83b7a5",
+    "#cdd0b2",
+    "#9ba993",
+    "#f7ac97",
+    "#b2d893",
+    "#f3cc85",
+    "#accee9",
+    "#e0b0ca",
+    "#a1d9bf",
+    "#f7f1d7",
+]

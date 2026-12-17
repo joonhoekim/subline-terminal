@@ -6,8 +6,18 @@ use crate::{
     tui,
 };
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Shape {
+    Disc,
+    Leaf,
+    Capsule,
+    /// Portion of a clockwise ring, starting at twelve o'clock.
+    Dial(f32),
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Lettering {
+    Shape(Shape),
     Cell,
     Icon(Style),
     Text {
@@ -36,16 +46,14 @@ pub(crate) struct Ui<'a> {
 impl<'a> Ui<'a> {
     pub(crate) fn new(config: &'a Config, p: &Palette, scale: f32) -> Self {
         let style = config.style;
-        let book = style == Style::Editorial;
-        Self {
-            style,
-            scale,
-            config,
-            accent: p.rgb(if book { tui::RED } else { tui::ACCENT }),
-            surface: p.mix(if book { 0.035 } else { 0.105 }),
-            rule: p.mix(if book { 0.24 } else { 0.42 }),
-            muted: p.mix(0.69),
-        }
+        let (accent, surface, rule) = match style {
+            Style::Editorial => (tui::RED, 0.035, 0.24),
+            Style::Silence => (tui::ACCENT, 0.0, 0.0),
+            Style::Garden => (tui::GREEN, 0.05, 0.16),
+            Style::Instrument => (tui::ACCENT, 0.075, 0.31),
+            Style::Workstation | Style::Classic => (tui::ACCENT, 0.105, 0.42),
+        };
+        Self { style, scale, config, accent: p.rgb(accent), surface: p.mix(surface), rule: p.mix(rule), muted: p.mix(0.69) }
     }
 
     pub(crate) fn px(&self, logical: f32) -> f32 {
@@ -60,7 +68,9 @@ impl<'a> Ui<'a> {
         match self.style {
             Style::Classic => Lettering::Cell,
             Style::Editorial => self.text(18.0, false),
-            Style::Workstation => self.text(14.0, false),
+            Style::Workstation | Style::Silence => self.text(14.0, false),
+            Style::Garden => self.text(19.0, false),
+            Style::Instrument => self.text(15.0, false),
         }
     }
 

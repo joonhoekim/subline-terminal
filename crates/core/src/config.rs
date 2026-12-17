@@ -134,6 +134,9 @@ choice! {
         Classic = "classic",
         Editorial = "editorial",
         Workstation = "workstation",
+        Silence = "silence",
+        Garden = "garden",
+        Instrument = "instrument",
     }
 }
 
@@ -283,13 +286,13 @@ pub(crate) const KNOBS: &[Knob] = &[
         "ui.font",
         Kind::Font { ui: true, get: |c| c.ui_font.as_deref(), set: |c, family| c.ui_font = family },
         "",
-        "The font family for proportional interface labels and sidebar session names. Enter on the page lists all installed families. If unavailable, Editorial and Workstation use sans serif and Classic uses the terminal grid",
+        "The font family for proportional interface labels and sidebar session names. Enter on the page lists all installed families. If unavailable, the styled panels use sans serif and Classic uses the terminal grid",
     ),
     knob(
         "ui.scale",
         field!(Number 0.7, 1.5, 0.05: ui_scale),
         "×",
-        "A multiplier for interface titles and the text of Editorial and Workstation, limited by the available height",
+        "A multiplier for interface titles and text in styled panels, limited by the available height",
     ),
     knob(
         "ui.edition",
@@ -297,17 +300,13 @@ pub(crate) const KNOBS: &[Knob] = &[
         "",
         "A complete interface, fonts and colours. Each edition remembers its adjustments. Choose custom to return to your own settings",
     ),
-    knob(
-        "ui.style",
-        field!(Choice Style: style),
-        "",
-        "The window style: classic, editorial or workstation. Changes the controls, not the terminal font or colour theme",
-    ),
+    knob("ui.style", field!(Choice Style: style), "", "The style of the window controls and layout. Leaves the terminal font and colour theme alone"),
+    knob("ui.motion", field!(Bool: ui_motion), "", "Animate pane focus in Garden and Instrument. Shared by all editions"),
     knob(
         "ui.sidebar_width",
         field!(Number 184.0, 440.0, 4.0: ui_sidebar_width),
         "px",
-        "The sidebar width in logical pixels, used only by Editorial and Workstation",
+        "The sidebar width in logical pixels, used by all styles except Classic",
     ),
     knob(
         "colors.theme",
@@ -544,6 +543,7 @@ pub struct Config {
     pub(crate) ui_font: Option<String>,
     /// The scale of UI labels and styled sidebar text.
     pub(crate) ui_scale: f32,
+    pub(crate) ui_motion: bool,
     pub(crate) edition: Edition,
     pub(crate) style: Style,
     /// Sidebar width in logical pixels for Editorial and Workstation.
@@ -621,6 +621,7 @@ impl Default for Config {
             font: None,
             ui_font: None,
             ui_scale: 1.0,
+            ui_motion: true,
             edition: Edition::Custom,
             style: Style::default(),
             ui_sidebar_width: 256.0,
@@ -1039,7 +1040,8 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!((c.style, c.ui_sidebar_width, c.sidebar_width), (Style::Classic, 256.0, 28.0));
 
-        for (name, style) in [("classic", Style::Classic), ("editorial", Style::Editorial), ("workstation", Style::Workstation)] {
+        for &style in Style::ALL {
+            let name = style.name();
             let (c, warnings) = Config::parse(&format!("[ui]\nstyle = \"{name}\"\nsidebar_width = 320\n[sessions]\nsidebar_width = 32\n"));
             assert!(warnings.is_empty(), "{warnings:?}");
             assert_eq!((c.style, c.ui_sidebar_width, c.sidebar_width), (style, 320.0, 32.0));

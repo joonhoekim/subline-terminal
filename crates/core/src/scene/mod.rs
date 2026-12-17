@@ -19,6 +19,7 @@ mod atlas;
 mod builder;
 mod frame;
 mod icons;
+mod shapes;
 
 pub use atlas::{Atlas, Texture};
 use builder::Builder;
@@ -41,6 +42,10 @@ pub(crate) struct Label {
 }
 
 impl Label {
+    pub(crate) fn shape(rect: Rect, colour: Rgb, shape: crate::style::Shape) -> Self {
+        Self { lettering: crate::style::Lettering::Shape(shape), ..Self::patch(rect, colour, 0.0) }
+    }
+
     pub(crate) fn patch(rect: Rect, bg: Rgb, alpha: f32) -> Self {
         Self { lettering: crate::style::Lettering::Cell, text: String::new(), rect, bg, fg: bg, bold: false, alpha }
     }

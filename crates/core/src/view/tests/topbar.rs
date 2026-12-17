@@ -281,3 +281,161 @@ fn editorial_places_the_folder_after_the_shaped_title_before_the_buttons() {
     assert!(bar.buttons[1..].iter().all(|(_, button)| button.rect.x >= path.rect.right()));
     rig.frame();
 }
+
+#[test]
+fn silence_omits_the_topbar_unless_it_holds_the_window_controls() {
+    let mut rig = workstation();
+    rig.view.shared.config.style = config::Style::Silence;
+    assert!(rig.view.topbar().is_none());
+    assert_eq!(rig.view.area().y, 0.0);
+    rig.view.shared.config.decorations = config::Decorations::Client;
+    assert!(rig.view.topbar().unwrap().buttons.iter().any(|(button, _)| *button == TopButton::Close));
+}
+
+fn deck() -> (Rig, [PaneId; 3]) {
+    let (mut rig, ids, _) = three_panes();
+    rig.view.shared.config.style = config::Style::Instrument;
+    rig.view.shared.config.topbar = true;
+    rig.view.set_size((1320, 760));
+    rig.view.set_scale(1.25);
+    (rig, ids)
+}
+
+#[test]
+fn the_instrument_dials_pick_their_panes_by_click_and_tap() {
+    let (mut rig, ids) = deck();
+    let meter = rig.view.meter().unwrap();
+    assert_eq!(meter.bottom(), rig.view.area().y);
+    let dials: Vec<_> = rig.view.instruments(&rig.view.arrangement()).into_iter().filter(|l| matches!(l.text.as_str(), "01" | "02" | "03")).collect();
+    assert_eq!(dials.len(), 3);
+    for dial in dials {
+        let at = middle(&rig, dial.rect);
+        let id = rig.view.channel_at(at).unwrap();
+        assert!(ids.contains(&id));
+        let name = rig.view.panes.all[&id].name.clone();
+        assert!(
+            rig.view.instruments(&rig.view.arrangement()).iter().any(|l| l.text == name && l.rect.x > dial.rect.right() && l.rect.x < dial.rect.right() + 40.0)
+        );
+        if dial.text == "02" {
+            rig.view.touch_down(4, at);
+            rig.view.touch_up(4, 20);
+        } else {
+            left_press(&mut rig, at);
+            left_release(&mut rig, at);
+        }
+        assert_eq!(rig.view.panes.focus, id);
+    }
+    rig.frame();
+}
+
+#[test]
+fn settings_hide_the_selector_without_reflowing_the_panes() {
+    let (mut rig, ids) = deck();
+    let grid = rig.view.grid_of(ids[1]);
+    let at = middle(&rig, rig.view.meter().unwrap());
+    assert!(rig.view.channel_at(at).is_some());
+    rig.view.open_settings();
+    assert_eq!(rig.view.channel_at(at), None);
+    assert_eq!(rig.view.grid_of(ids[1]), grid);
+    rig.view.set_size((320, 600));
+    assert!(rig.view.meter().is_none());
+}
+
+#[test]
+fn an_instrument_channel_reports_the_progress_of_its_own_session() {
+    let (mut rig, _) = deck();
+    let progress = Some(proto::Progress { kind: proto::ProgressKind::Normal, percent: 58 });
+    rig.window(Notice::Sessions(vec![info("s"), proto::SessionInfo { progress, ..info("t") }, info("u")]));
+    let labels = rig.view.instruments(&rig.view.arrangement());
+    assert!(labels.iter().any(|l| l.text.ends_with("58%")));
+    assert!(labels.iter().any(|l| matches!(l.lettering,Lettering::Shape(crate::style::Shape::Dial(t)) if (t-0.58).abs()<0.001)));
+}
+
+#[test]
+fn the_focus_transition_settles_without_changing_a_grid() {
+    for style in [config::Style::Instrument, config::Style::Garden] {
+        let (mut rig, ids) = deck();
+        rig.view.shared.config.style = style;
+        rig.view.focus_pane(ids[0]);
+        let grid = rig.view.grid_of(ids[0]);
+        let now = Instant::now();
+        rig.view.animate(now);
+        rig.view.animate(now + Duration::from_millis(90));
+        let mid = rig.view.focus_transition.as_ref().unwrap().fraction;
+        assert!(mid > 0.0 && mid < 1.0);
+        rig.frame();
+        assert!(rig.view.moving());
+        rig.view.animate(now + Duration::from_millis(330));
+        assert!(!rig.view.moving());
+        assert_eq!(grid, rig.view.grid_of(ids[0]));
+        rig.view.shared.config.ui_motion = false;
+        rig.view.focus_pane(ids[1]);
+        assert!(!rig.view.moving());
+    }
+}
+
+#[test]
+fn an_unknown_fraction_has_no_percentage_or_dial() {
+    let (mut rig, _) = deck();
+    let progress = Some(proto::Progress { kind: proto::ProgressKind::Indeterminate, percent: 0 });
+    rig.window(Notice::Sessions(vec![info("s"), proto::SessionInfo { progress, ..info("t") }, info("u")]));
+    let labels = rig.view.instruments(&rig.view.arrangement());
+    assert!(labels.iter().any(|l| l.text.ends_with('…')));
+    assert!(!labels.iter().any(|l| l.text.contains('%') || matches!(l.lettering, Lettering::Shape(crate::style::Shape::Dial(_)))));
+}
+
+#[test]
+fn the_right_channel_owns_the_shared_edge_and_the_pane_owns_the_row_below() {
+    let (rig, _) = deck();
+    let r = rig.view.meter().unwrap();
+    let scale = rig.view.shared.scale;
+    let seam = r.x + (r.w / 3.0).round();
+    let pick = |x: f32| rig.view.channel_at((x as f64 / scale, (r.y + 2.0) as f64 / scale));
+    assert_ne!(pick(seam - 1.0), pick(seam));
+    assert_eq!(pick(seam), pick(seam + 1.0));
+    assert!(rig.view.meter_at((seam as f64 / scale, r.bottom() as f64 / scale)).is_none());
+}
+
+#[test]
+fn the_drawer_covers_both_the_dials_and_their_targets() {
+    let mut rig = workstation();
+    rig.view.shared.config.style = config::Style::Instrument;
+    rig.view.side_focus();
+    let a = rig.view.arrangement();
+    let meter = rig.view.meter().unwrap();
+    let at = middle(&rig, Rect { w: 90.0, ..meter });
+    assert!(rig.view.side_point(at).is_some());
+    assert!(!matches!(rig.view.target_at(at), Some(Target::Channel(_))));
+    assert!(rig.view.chrome(&a).iter().any(|l| l.rect == meter));
+    assert!(!rig.view.labels(&a).iter().any(|l| l.rect == meter));
+}
+
+#[test]
+fn swiping_the_selector_neither_changes_focus_nor_scrolls_the_program() {
+    let (mut rig, _) = deck();
+    let focus = rig.view.panes.focus;
+    let r = rig.view.meter().unwrap();
+    let at = middle(&rig, Rect { w: r.w / 3.0, ..r });
+    rig.view.pane_mut().screen.as_mut().unwrap().modes.alt_screen = true;
+    rig.drain();
+    rig.view.touch_down(5, at);
+    rig.view.touch_motion(5, 10, (at.0, at.1 + 120.0));
+    rig.view.touch_up(5, 20);
+    rig.view.pan_begin(at);
+    rig.view.pan_by((0.0, 120.0), 40);
+    rig.view.pan_end(50);
+    assert_eq!(rig.view.panes.focus, focus);
+    assert!(rig.requests().is_empty());
+}
+
+#[test]
+fn folded_channels_report_the_grid_the_program_keeps() {
+    let (mut rig, [_, second, _]) = deck();
+    let before = rig.view.panes.all[&second].sent.unwrap();
+    rig.view.perform(bindings::Action::FoldPanes);
+    let a = rig.view.arrangement();
+    assert!(a.tile(second).folded);
+    let labels = rig.view.instruments(&a);
+    let title = labels.iter().find(|l| l.text == "t").unwrap();
+    assert!(labels.iter().any(|l| l.rect.x > title.rect.x && l.rect.x < title.rect.right() && l.text == format!("{} × {}", before.cols, before.rows)));
+}
