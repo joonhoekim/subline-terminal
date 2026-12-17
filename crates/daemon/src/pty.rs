@@ -73,7 +73,7 @@ pub fn close_inherited() {
 
 impl Pty {
     /// The shell the client's settings ask for (`proto::env::SHELL_VAR`), else `$SHELL` (else the
-    /// login shell, else /bin/sh), on a new PTY, in `cwd` when it is a folder, for session
+    /// login shell, else /bin/sh), on a new PTY, in `cwd` when it is a folder (else `$HOME`), for session
     /// `name` (number `id`), with `env` (the asking client's; none: the daemon's own); bash
     /// given no arguments with the terminal's integration after the user's own start. With
     /// `program` (a program and its arguments), that instead of the shell.
@@ -163,8 +163,11 @@ impl Pty {
             }
             command.env_remove("__CFBundleIdentifier").env_remove("XPC_SERVICE_NAME").env_remove("XPC_FLAGS");
         }
-        if let Some(cwd) = cwd.filter(|d| d.is_dir()) {
-            command.current_dir(cwd);
+        // With no folder (a client on another machine gives none), the home folder rather than
+        // the one the daemon happened to be started in.
+        let home = var("HOME").map(std::path::PathBuf::from);
+        if let Some(dir) = cwd.filter(|d| d.is_dir()).or(home.as_deref().filter(|h| h.is_dir())) {
+            command.current_dir(dir);
         }
         // Safety: only async-signal-safe calls between fork and exec.
         unsafe {

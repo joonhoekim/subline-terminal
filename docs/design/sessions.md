@@ -97,6 +97,7 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
 - A command that makes no session (`ls`, `kill`, `send` and so on) tells its own variables only, without settings.
 - A session of a connection that told no environment starts with the daemon's environment.
 - So the environment of the place where the daemon was first started (an SSH shell, inside another program) does not get into the sessions.
+- A session starts in the folder the client gives. A session of a connection that gives none (a client on another machine: [Sessions on another machine](remote.md)) starts in `HOME` of its environment, so that the folder the daemon was started in does not get into the sessions.
 - The terminal's variables are put over that: `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=subline-terminal`, `SUBLINE_TERMINAL_SESSION` (the session's name when its program started: after a rename, a respawn gives the new name), `SUBLINE_TERMINAL_ID` (the session's number), and, when there is a `subline-terminal` beside the daemon, `SUBLINE_TERMINAL_BIN` (the path of that file).
 - What is not put into a session from the client's environment: the `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` given by what opened the window, and the variables Claude Code sets for its children ([tmux compatibility](tmux.md)), and the identity variables and tokens Orca sets for its agents ([Working with Orca](orca.md#orcas-environment-in-a-session)).
 - The shell is chosen in this order.

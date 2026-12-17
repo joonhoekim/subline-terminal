@@ -316,3 +316,17 @@ fn on_windows_powershell_tells_its_folder_and_marks_its_prompts() {
     });
     assert!(prompts.len() >= 2, "{prompts:?}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_session_given_no_folder_starts_in_the_home_folder_not_the_daemons() {
+    let daemon = start("no-folder");
+    let home = daemon.dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut a = daemon.client();
+    let env = [format!("HOME={}", home.display()), format!("SHELL={SHELL}"), "PS1=$ ".into()];
+    a.send(Request::Environment(env.iter().map(|v| v.clone().into_bytes()).collect()));
+    make(&mut a, Some("s"), Vec::new());
+    a.send(Request::Input(b"pwd -P\n".to_vec()));
+    a.until_line(&home.canonicalize().unwrap().display().to_string());
+}
