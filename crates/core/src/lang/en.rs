@@ -134,6 +134,7 @@ pub(crate) static EN: Words = Words {
     color_theme_search: "Find a color theme › ",
     font_search: "Find a font › ",
     font_default: "system default",
+    ui_font_default: "Terminal grid",
     font_not_mono: "not of one width",
     no_font: "No such font",
     fonts_all: "all fonts",
@@ -205,6 +206,8 @@ pub(crate) static EN: Words = Words {
     setting: |key| match key {
         "font" => "Font",
         "size" => "Text size",
+        "ui.font" => "Interface font",
+        "ui.scale" => "Interface font scale",
         "wrap" => "Wrap long lines",
         "line_height" => "Line height",
         "colors.theme" => "Color theme",

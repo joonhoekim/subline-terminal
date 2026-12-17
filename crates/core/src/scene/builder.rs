@@ -77,6 +77,10 @@ impl Builder<'_> {
 
     fn glyphs(&mut self, fonts: &mut Fonts, text: &str, face: Face, at: (f32, f32), color: Rgb) {
         let placed = fonts.shape(text, face).to_vec();
+        self.placed(fonts, &placed, at, color, None);
+    }
+
+    fn placed(&mut self, fonts: &mut Fonts, placed: &[font::Placed], at: (f32, f32), color: Rgb, clip: Option<Rect>) {
         for p in placed {
             let Some(slot) = self.atlas.get(self.texture, fonts, p.key) else {
                 continue;
@@ -84,7 +88,21 @@ impl Builder<'_> {
             let x = at.0 + (p.x + slot.left) as f32;
             let y = at.1 + (p.y - slot.top) as f32;
             let mode = if slot.color { 2.0 } else { 1.0 };
-            self.quad((x, y, slot.width as f32, slot.height as f32), slot.uv, [color[0], color[1], color[2], 1.0], mode);
+            let mut rect = Rect::new(x, y, slot.width as f32, slot.height as f32);
+            let mut uv = slot.uv;
+            if let Some(area) = clip {
+                if !rect.meets(&area) {
+                    continue;
+                }
+                let (right, bottom) = (rect.right().min(area.right()), rect.bottom().min(area.bottom()));
+                rect.x = rect.x.max(area.x);
+                rect.y = rect.y.max(area.y);
+                rect.w = right - rect.x;
+                rect.h = bottom - rect.y;
+                let pixel = 1.0 / ATLAS as f32;
+                uv = [uv[0] + (rect.x - x) * pixel, uv[1] + (rect.y - y) * pixel, uv[0] + (right - x) * pixel, uv[1] + (bottom - y) * pixel];
+            }
+            self.quad(rect.tuple(), uv, [color[0], color[1], color[2], 1.0], mode);
         }
     }
 
@@ -264,6 +282,13 @@ impl Builder<'_> {
         }
     }
 
+    pub(super) fn ui_line(&mut self, fonts: &mut Fonts, text: &str, bold: bool, rect: Rect, fg: Rgb, centre: bool) -> bool {
+        let Some(line) = fonts.label(text, bold, rect.w, rect.h) else { return false };
+        let offset = if centre { ((rect.w - line.width) / 2.0).max(0.0) } else { 0.0 };
+        self.placed(fonts, &line.glyphs, ((rect.x + offset).round(), rect.y.round()), fg, Some(rect));
+        true
+    }
+
     /// Drawn over the screen as it is, not magnified with it.
     pub(super) fn labels(&mut self, fonts: &mut Fonts, labels: &[Label]) {
         let magnified = std::mem::replace(&mut fonts.draw, fonts.size);
@@ -281,6 +306,9 @@ impl Builder<'_> {
                         crate::boxes::Shape::Tri(p) => self.tri(p, fg),
                     }
                 }
+                continue;
+            }
+            if label.text.is_empty() || self.ui_line(fonts, &label.text, label.bold, label.rect, label.fg, true) {
                 continue;
             }
             let text_w = unicode_width::UnicodeWidthStr::width(label.text.as_str()) as f32 * fonts.cell_width;

@@ -3,6 +3,20 @@
 use super::*;
 
 #[test]
+fn reloading_the_terminal_font_keeps_the_title_typeface() {
+    let mut rig = Rig::sided(Start::New(None));
+    let family = rig.view.shared.fonts.family.clone();
+    let settings = format!("[ui]\nfont = {family:?}\n");
+    std::fs::write(config::path(), &settings).unwrap();
+    rig.view.reload();
+    assert!(rig.view.shared.fonts.has_ui());
+    std::fs::write(config::path(), format!("font = {family:?}\n{settings}")).unwrap();
+    rig.view.reload();
+    assert_eq!(rig.view.shared.config.font, Some(family));
+    assert!(rig.view.shared.fonts.has_ui());
+}
+
+#[test]
 fn the_settings_cover_the_window_and_their_sessions_tab_gives_the_list_the_keys() {
     let mut rig = beside_sidebar(&[]);
     rig.hold(ctrl_shift());

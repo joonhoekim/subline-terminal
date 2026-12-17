@@ -112,7 +112,8 @@ fn the_sidebars_lines_go_on_to_the_windows_edges() {
         scrolled: 0,
         images: vec![],
     };
-    let content = Content { side: Some((&side, grid, "", false)), ..window(vec![shown(None, grid, &none)], &[]) };
+    let content =
+        Content { side: Some(Sidebar { screen: &side, grid, preedit: "", over: false, headings: &[] }), ..window(vec![shown(None, grid, &none)], &[]) };
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
     let quads: Vec<(f32, f32, f32, f32)> = frame.labels.chunks(6 * FLOATS).map(|q| (q[0], q[1], q[4 * FLOATS], q[4 * FLOATS + 1])).collect();
     assert!(quads.iter().any(|q| q.0 == 0.0), "from the left edge: {quads:?}");
@@ -420,4 +421,19 @@ fn the_picture_cache_makes_a_texture_for_a_new_picture_or_version_and_gives_back
     let unwanted = cache.sync(&short, 64, |_, _, _| panic!("not asked to make them"));
     assert_eq!(unwanted, ["5@4x4#5"]);
     assert!(cache.held().is_empty());
+}
+
+#[test]
+fn ui_glyphs_are_clipped_to_the_labels_hit_area() {
+    let mut fonts = Fonts::new(None, 24.0, 1.25);
+    let family = fonts.family.clone();
+    fonts.set_ui(Some(&family), 1.5);
+    let rect = Rect::new(11.0, 2.0, 40.0, 18.0);
+    let palette = Palette::default();
+    let label = Label { text: "WWW".into(), rect, bg: palette.background, fg: palette.foreground, bold: true, alpha: 1.0 };
+    let frame = build(&mut Atlas::default(), &mut Counted::default(), &mut fonts, &palette, &window(vec![], &[label]));
+    assert!(frame.labels.len() > 6 * FLOATS);
+    for v in frame.labels.chunks(FLOATS).skip(6) {
+        assert!((rect.x..=rect.right()).contains(&v[0]) && (rect.y..=rect.bottom()).contains(&v[1]));
+    }
 }

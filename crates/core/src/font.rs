@@ -1,7 +1,7 @@
-//! Text in cells: one monospace family (others fill in what it lacks), the cell it sets, and
-//! each cluster of a cell shaped once into glyphs placed from the cell's corner.
+//! The terminal shapes one cluster per cell. UI text can use a separate family and shape
+//! a whole line, sharing the font database and glyph atlas but not the terminal's advances.
 
-use std::{collections::HashMap, sync::OnceLock};
+use std::{collections::HashMap, rc::Rc, sync::OnceLock};
 
 use cosmic_text::{Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent, SwashImage, Weight, fontdb};
 
@@ -77,7 +77,20 @@ pub(crate) struct Placed {
 /// monospace the machine has. Glyphs are still shaped in that monospace.
 const TEST_ADVANCE: f32 = 0.6;
 
+/// A single line measured in pixels, not a number of terminal columns.
+pub(crate) struct Line {
+    pub(crate) glyphs: Vec<Placed>,
+    pub(crate) width: f32,
+}
+
+struct Typography {
+    family: String,
+    scale: f32,
+    lines: HashMap<(String, bool, u32, u32), Rc<Line>>,
+}
+
 pub(crate) struct Fonts {
+    ui: Option<Typography>,
     system: FontSystem,
     cache: SwashCache,
     /// In pixels on the buffer.
@@ -95,10 +108,13 @@ pub(crate) struct Fonts {
     pub(crate) family: String,
 }
 
+fn have(name: &str, system: &FontSystem) -> bool {
+    system.db().faces().any(|f| f.families.iter().any(|(n, _)| n == name))
+}
+
 impl Fonts {
     pub(crate) fn new(family: Option<&str>, size: f32, line: f32) -> Self {
         let system = FontSystem::new();
-        let have = |name: &str, system: &FontSystem| system.db().faces().any(|f| f.families.iter().any(|(n, _)| n == name));
         let family = family
             .filter(|f| have(f, &system))
             .or_else(|| system_monospace().filter(|f| have(f, &system)))
@@ -117,8 +133,19 @@ impl Fonts {
             db.set_monospace_family(family.as_str());
         }
         let system = FontSystem::new_with_locale_and_db(locale, db);
-        let mut fonts =
-            Self { system, cache: SwashCache::new(), emoji, family, draw: size, line, size, cell_width: 0.0, cell_height: 0.0, shaped: HashMap::new() };
+        let mut fonts = Self {
+            system,
+            ui: None,
+            cache: SwashCache::new(),
+            emoji,
+            family,
+            draw: size,
+            line,
+            size,
+            cell_width: 0.0,
+            cell_height: 0.0,
+            shaped: HashMap::new(),
+        };
         fonts.set_size(size);
         fonts
     }
@@ -128,6 +155,9 @@ impl Fonts {
         self.draw = size;
         self.cell_height = (size * self.line).round();
         self.shaped.clear();
+        if let Some(ui) = &mut self.ui {
+            ui.lines.clear();
+        }
         self.cell_width = if cfg!(test) { (size * TEST_ADVANCE).round().max(1.0) } else { self.measured_width(size) };
     }
 
@@ -149,30 +179,66 @@ impl Fonts {
             // character's width for a narrow one) would lie over the next cell: it is drawn
             // smaller, as wide as its cells.
             let room = crate::tui::width(text).max(1) as f32 * self.cell_width * self.draw / self.size;
-            let (mut placed, wide) = self.shape_at(text, face, self.draw);
+            let Line { glyphs: mut placed, width: wide } = self.shape_at(text, face, self.draw);
             if wide > room * OVER {
-                placed = self.shape_at(text, face, self.draw * room / wide).0;
+                placed = self.shape_at(text, face, self.draw * room / wide).glyphs;
             }
             self.shaped.insert(key.clone(), placed);
         }
         &self.shaped[&key]
     }
 
-    /// `text` shaped at `size`, and how wide it came.
-    fn shape_at(&mut self, text: &str, face: Face, size: f32) -> (Vec<Placed>, f32) {
-        let line = self.cell_height * self.draw / self.size;
-        let mut buffer = Buffer::new(&mut self.system, Metrics::new(size, line));
+    fn shape_at(&mut self, text: &str, face: Face, size: f32) -> Line {
         let family = match (&self.emoji, text.chars().next()) {
             (Some(emoji), Some(c)) if is_emoji(c, text) => Family::Name(emoji),
             _ => Family::Monospace,
         };
+        let line = self.cell_height * self.draw / self.size;
+        Self::layout(&mut self.system, text, face, family, size, line)
+    }
+
+    pub(crate) fn set_ui(&mut self, family: Option<&str>, scale: f32) {
+        self.ui = family.filter(|name| have(name, &self.system)).map(|name| Typography { family: name.into(), scale, lines: HashMap::new() });
+    }
+
+    pub(crate) fn has_ui(&self) -> bool {
+        self.ui.is_some()
+    }
+
+    /// UI text keeps its own advances and kerning. A long label shrinks as a unit to fit
+    /// its hit area. A session title can change on every frame, so the cache is bounded.
+    pub(crate) fn label(&mut self, text: &str, bold: bool, width: f32, height: f32) -> Option<Rc<Line>> {
+        let ui = self.ui.as_mut()?;
+        if text.is_empty() || width < 1.0 || height < 1.0 {
+            return None;
+        }
+        let key = (text.to_owned(), bold, width.to_bits(), height.to_bits());
+        if let Some(line) = ui.lines.get(&key) {
+            return Some(line.clone());
+        }
+        let size = (self.size * ui.scale).min(height);
+        let mut shape = |size| Self::layout(&mut self.system, text, Face { bold, italic: false }, Family::Name(&ui.family), size, height);
+        let mut line = shape(size);
+        if line.width > width {
+            line = shape((size * width / line.width).max(1.0));
+        }
+        if ui.lines.len() >= 512 {
+            ui.lines.clear();
+        }
+        let line = Rc::new(line);
+        ui.lines.insert(key, line.clone());
+        Some(line)
+    }
+
+    fn layout(system: &mut FontSystem, text: &str, face: Face, family: Family<'_>, size: f32, line: f32) -> Line {
+        let mut buffer = Buffer::new(system, Metrics::new(size, line));
         let attrs = Attrs::new().family(family).weight(if face.bold { Weight::BOLD } else { Weight::NORMAL }).style(if face.italic {
             Style::Italic
         } else {
             Style::Normal
         });
         buffer.set_text(text, &attrs, Shaping::Advanced, None);
-        buffer.shape_until_scroll(&mut self.system, false);
+        buffer.shape_until_scroll(system, false);
         let wide = buffer.layout_runs().map(|run| run.line_w).fold(0.0, f32::max);
         let placed = buffer
             .layout_runs()
@@ -183,7 +249,7 @@ impl Fonts {
                 })
             })
             .collect();
-        (placed, wide)
+        Line { glyphs: placed, width: wide }
     }
 
     pub(crate) fn image(&mut self, key: CacheKey) -> Option<&SwashImage> {
@@ -209,6 +275,24 @@ pub(crate) fn rgba(image: &SwashImage) -> (Vec<u8>, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_ui_scale_replaces_the_line_without_changing_cell_metrics() {
+        let mut fonts = Fonts::new(None, 24.0, 1.25);
+        let cell = (fonts.cell_width, fonts.cell_height);
+        let family = fonts.family.clone();
+        fonts.set_ui(Some(&family), 0.75);
+        let line = |f: &mut Fonts| f.label("studio", false, 400.0, 30.0).unwrap();
+        let small = line(&mut fonts);
+        assert!(Rc::ptr_eq(&small, &line(&mut fonts)));
+        fonts.set_ui(Some(&family), 1.25);
+        assert!(line(&mut fonts).width > small.width);
+        assert_eq!((fonts.cell_width, fonts.cell_height), cell);
+        fonts.set_size(12.0);
+        assert!(line(&mut fonts).width < small.width);
+        fonts.set_ui(Some("Missing UI family"), 1.0);
+        assert!(!fonts.has_ui());
+    }
 
     #[test]
     fn text_the_family_lacks_comes_upright() {

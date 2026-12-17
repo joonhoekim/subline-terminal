@@ -167,7 +167,13 @@ impl View {
                 }
             })
             .collect();
-        let side = over.side.as_ref().map(|s| (s, self.window_cell_grid(), composed(TypingAt::List), self.side_cols() == 0));
+        let side = over.side.as_ref().map(|screen| scene::Sidebar {
+            screen,
+            grid: self.window_cell_grid(),
+            preedit: composed(TypingAt::List),
+            over: self.side_cols() == 0,
+            headings: &over.headings,
+        });
         let content = scene::Content { size: self.buffer_size(), panes, chrome: &chrome, labels: &labels, side };
         let frame = scene::build(atlas, texture, &mut self.shared.fonts, &self.shared.palette, &content);
         self.frames += 1;
@@ -199,8 +205,13 @@ impl View {
         let grid = self.full_grid();
         let page = self.page.as_ref().map(|p| self.surfaced(p.screen(grid.cols, grid.rows)));
         let cols = self.side_shown();
-        let side = (cols > 0 && page.is_none()).then(|| self.surfaced(self.sidebar.list.side_screen(cols as u16, grid.rows, self.sidebar.focused)));
-        Over { page, side }
+        let mut headings = Vec::new();
+        let side = (cols > 0 && page.is_none()).then(|| {
+            let (screen, titles) = self.sidebar.list.side_layout(cols as u16, grid.rows, self.sidebar.focused, self.shared.fonts.has_ui());
+            headings = titles;
+            self.surfaced(screen)
+        });
+        Over { page, side, headings }
     }
 
     /// `screen` with the colours its surfaces are named by (`tui::SURFACE` and the two raised
@@ -283,6 +294,7 @@ impl View {
 struct Over {
     page: Option<Screen>,
     side: Option<Screen>,
+    headings: Vec<tui::Heading>,
 }
 
 /// Where what is typed shows in a frame, which the input method's cursor follows and where

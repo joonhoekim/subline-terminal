@@ -102,7 +102,11 @@ impl Picker {
     /// The sessions beside the terminal, `cols` × `rows`, the chosen one marked while `focused`
     /// (the keys come to it).
     pub(crate) fn side_screen(&self, cols: u16, rows: u16, focused: bool) -> Screen {
-        let mut canvas = self.side(cols, rows, focused);
+        self.side_layout(cols, rows, focused, false).0
+    }
+
+    pub(crate) fn side_layout(&self, cols: u16, rows: u16, focused: bool, ui: bool) -> (Screen, Vec<tui::Heading>) {
+        let mut canvas = self.side_canvas(cols, rows, focused, ui);
         if let Some((hit, pressed)) = self.lit {
             canvas.lift(hit, pressed);
         }
@@ -113,7 +117,7 @@ impl Picker {
             visible: focused && self.renaming.is_none(),
             blinking: false,
         };
-        Screen {
+        let screen = Screen {
             cols: canvas.cols as u16,
             rows: canvas.rows as u16,
             cells: canvas.cells,
@@ -125,13 +129,19 @@ impl Picker {
             links: Vec::new(),
             scrolled: 0,
             images: vec![],
-        }
+        };
+        (screen, canvas.headings.unwrap_or_default())
     }
 
     pub(super) fn side(&self, cols: u16, rows: u16, focused: bool) -> Canvas<Hit> {
+        self.side_canvas(cols, rows, focused, false)
+    }
+
+    fn side_canvas(&self, cols: u16, rows: u16, focused: bool, ui: bool) -> Canvas<Hit> {
         let (cols, rows) = (cols.max(8) as usize, rows.max(9) as usize);
         self.side_focused.set(focused);
         let mut c = Canvas::new(cols, rows);
+        c.headings = ui.then(Vec::new);
         let end = cols - 1;
         for r in 0..rows {
             c.put(r, end..cols, "│", DIM, Color::Background, 0);
@@ -187,7 +197,9 @@ impl Picker {
 
     /// The sidebar's first row: its title, the count of the sessions, and Simple at the right.
     fn side_title(&self, c: &mut Canvas<Hit>, end: usize, focused: bool) {
-        let col = c.put(0, 1..end, t().tab_sessions.trim(), if focused { ACCENT } else { Color::Foreground }, Color::Background, flags::BOLD);
+        let title = t().tab_sessions.trim();
+        let col = (1 + width(title)).min(end);
+        c.heading(0, 1..col, title.into(), if focused { ACCENT } else { Color::Foreground }, Color::Background, true);
         let count = format!(" · {}", self.sessions.len());
         if col + width(&count) < end {
             c.put(0, col..end, &count, DIM, Color::Background, 0);
@@ -362,7 +374,7 @@ impl Picker {
         };
         let (from, room) = (3 + indent, name_end.saturating_sub(3 + indent));
         let called = if numbered { fit_title(&s.title, room) } else { fit(&s.name, room) };
-        c.put(r, from..name_end, &called, fg, bg, if here || chosen { flags::BOLD } else { 0 });
+        c.heading(r, from..name_end, called, fg, bg, here || chosen);
         if fits {
             badge(c, r, badge_at, &when, Color::Foreground, if chosen { Color::Background } else { RAISED }, bg);
         }

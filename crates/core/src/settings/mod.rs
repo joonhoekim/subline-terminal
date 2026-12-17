@@ -501,10 +501,13 @@ impl Settings {
 
     /// The name in its list of what `e` is now: the fonts' first when no font is set.
     fn now(&self, e: &Entry) -> String {
-        match self.shown(e) {
-            (_, false) if matches!(e.kind, Kind::Font { .. }) => t().font_default.into(),
-            (now, _) => now,
+        let (now, written) = self.shown(e);
+        if (!written || now.trim().is_empty())
+            && let Some(unset) = Listed::of(e.kind).and_then(Listed::font_default)
+        {
+            return unset.into();
         }
+        now
     }
 
     /// Enter: a switch flipped, a key waited for, or a value to type from what it is now.
@@ -766,7 +769,7 @@ impl Settings {
             let label = match g.what {
                 Listed::Colors => t().color_theme_search,
                 Listed::Prompts => t().theme_search,
-                Listed::Fonts => t().font_search,
+                Listed::Fonts | Listed::UiFonts => t().font_search,
                 Listed::Choice(_) => t().search,
             };
             return (format!("{label}{}", g.query), 2 + width(label) + width(&g.query));
@@ -1063,6 +1066,17 @@ mod tests {
         key(&mut s, Keysym::Right, None, Modifiers::default());
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("flow_preset = \"quiet\"") && !text.contains("flow_width"), "{text}");
+    }
+
+    #[test]
+    fn the_interface_font_scale_steps_from_one_by_five_hundredths() {
+        let (mut s, path) = page("");
+        choose(&mut s, "ui.scale");
+        assert_eq!(s.shown(s.chosen().unwrap()), ("1".into(), false));
+        assert_eq!(key(&mut s, Keysym::Right, None, Modifiers::default()), Some(Done::Written));
+        let (c, warnings) = config::Config::parse(&std::fs::read_to_string(&path).unwrap());
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(c.ui_scale, 1.05);
     }
 
     #[test]

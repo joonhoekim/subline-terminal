@@ -269,8 +269,10 @@ impl View {
         list.set_keymap(&config.keys);
         list.preview = config.preview_lines;
         list.simple = config.simple;
+        let mut fonts = Fonts::new(config.font.as_deref(), font_size, config.line_height);
+        fonts.set_ui(config.ui_font.as_deref(), config.ui_scale);
         let mut shared = Shared {
-            fonts: Fonts::new(config.font.as_deref(), font_size, config.line_height),
+            fonts,
             palette: config.palette.clone(),
             scale: 1.0,
             out: Vec::new(),

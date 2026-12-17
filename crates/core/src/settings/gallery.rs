@@ -15,8 +15,10 @@ use crate::{
 /// What a list is of.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Listed {
-    /// The font families installed.
+    /// The terminal font families, with a preview.
     Fonts,
+    /// All installed font families, for the interface only.
+    UiFonts,
     /// The prompt themes.
     Prompts,
     /// The colour themes.
@@ -30,7 +32,8 @@ impl Listed {
     /// typed, as a choice of three or fewer is.
     pub(super) fn of(kind: Kind) -> Option<Self> {
         match kind {
-            Kind::Font { .. } => Some(Self::Fonts),
+            Kind::Font { ui: false, .. } => Some(Self::Fonts),
+            Kind::Font { ui: true, .. } => Some(Self::UiFonts),
             Kind::Theme { .. } => Some(Self::Prompts),
             Kind::ColorTheme { .. } => Some(Self::Colors),
             Kind::Choice { names, .. } if names.len() > 3 => Some(Self::Choice(names)),
@@ -38,10 +41,20 @@ impl Listed {
         }
     }
 
-    /// What is listed; of the fonts, the families of one width.
+    /// The name of the unset option in each font list.
+    pub(super) fn font_default(self) -> Option<&'static str> {
+        match self {
+            Self::Fonts => Some(t().font_default),
+            Self::UiFonts => Some(t().ui_font_default),
+            _ => None,
+        }
+    }
+
+    /// What is listed; terminal fonts start with the families of one width.
     pub(super) fn names(self) -> Vec<String> {
         match self {
-            Self::Fonts => font_names(false),
+            Self::Fonts => font_names(t().font_default, false),
+            Self::UiFonts => font_names(t().ui_font_default, true),
             Self::Prompts => crate::prompt::names(),
             Self::Colors => crate::color_themes::names(),
             Self::Choice(names) => names.iter().map(|name| name.to_string()).collect(),
@@ -50,7 +63,7 @@ impl Listed {
 
     /// What a name of the list is written as: none for the fonts' first, which leaves it unset.
     pub(super) fn value(self, name: &str) -> Option<Value> {
-        (!(self == Self::Fonts && name == t().font_default)).then(|| Value::from(name))
+        (self.font_default() != Some(name)).then(|| Value::from(name))
     }
 
     /// A card in the list: what it is, then how it looks, a line each.
@@ -60,7 +73,7 @@ impl Listed {
             Self::Choice(names) if names == lang::Choice::NAMES => lang::Choice::named(name).map(lang::card).unwrap_or_default(),
             // The marks' presets each with its look.
             Self::Choice(names) if names == FlowPreset::NAMES => FlowPreset::named(name).map(preset_card).unwrap_or_default(),
-            Self::Choice(_) => (String::new(), Vec::new()),
+            Self::Choice(_) | Self::UiFonts => (String::new(), Vec::new()),
             Self::Fonts => {
                 let about = match crate::font::installed().iter().find(|f| f.name == name) {
                     _ if name == t().font_default => crate::font::default_family().unwrap_or_default().to_owned(),
@@ -100,9 +113,9 @@ fn preset_card(preset: FlowPreset) -> (String, Vec<String>) {
 
 /// The fonts' list: the one the settings leave it to first, then the families installed, of one
 /// width or (`all`) every one.
-fn font_names(all: bool) -> Vec<String> {
+fn font_names(unset: &str, all: bool) -> Vec<String> {
     let installed = crate::font::installed().iter().filter(|f| all || f.mono).map(|f| f.name.clone());
-    std::iter::once(t().font_default.to_owned()).chain(installed).collect()
+    std::iter::once(unset.to_owned()).chain(installed).collect()
 }
 
 pub(super) struct Gallery {
@@ -112,7 +125,7 @@ pub(super) struct Gallery {
     pub(super) selected: usize,
     /// The colour theme or the font chosen shown on the window as it is chosen, not yet written.
     pub(super) preview: bool,
-    /// The fonts' list has every family, not those of one width alone.
+    /// The terminal font list has every family, not those of one width alone.
     pub(super) all: bool,
     pub(super) turned: Turned,
     /// A name being typed for the colour theme chosen: its copy's, or (not `copy`) its own.
@@ -128,19 +141,19 @@ pub(super) struct Naming {
 }
 
 impl Gallery {
-    /// The list of `what` with `now`, the setting's value, chosen in it. A font follows the
+    /// The list of `what` with `now`, the setting's value, chosen in it. A terminal font follows the
     /// choice on the window from the start, and one not of one width is found in the list of
     /// every family.
     pub(super) fn of(what: Listed, now: &str) -> Self {
         let font = what == Listed::Fonts;
-        let all = font && !what.names().iter().any(|n| n == now) && font_names(true).iter().any(|n| n == now);
+        let all = font && !what.names().iter().any(|n| n == now) && font_names(t().font_default, true).iter().any(|n| n == now);
         let mut list = Self { what, query: String::new(), selected: 0, preview: font, all, turned: Turned::default(), naming: None, removing: None };
         list.selected = list.names().iter().position(|n| n == now).unwrap_or(0);
         list
     }
 
     fn names(&self) -> Vec<String> {
-        if self.what == Listed::Fonts { font_names(self.all) } else { self.what.names() }
+        if self.what == Listed::Fonts { font_names(t().font_default, self.all) } else { self.what.names() }
     }
 
     pub(super) fn found(&self) -> Vec<String> {
@@ -169,7 +182,7 @@ impl Gallery {
     /// About how many rows a card takes: what a turn of the wheel is measured in.
     pub(super) fn card_rows(&self) -> f64 {
         match self.what {
-            Listed::Fonts => 2.0,
+            Listed::Fonts | Listed::UiFonts => 2.0,
             Listed::Choice(_) => 3.0,
             Listed::Prompts | Listed::Colors => 4.0,
         }
@@ -177,7 +190,7 @@ impl Gallery {
 }
 
 impl Settings {
-    /// The theme chosen in the list, written.
+    /// The value chosen in the list, written.
     pub(super) fn pick(&mut self) -> Option<Done> {
         let g = self.gallery.as_ref()?;
         let value = g.what.value(&g.chosen()?);
@@ -195,7 +208,7 @@ impl Settings {
     }
 
     pub(super) fn toggle_preview(&mut self) -> Option<Done> {
-        let g = self.gallery.as_mut()?;
+        let g = self.gallery.as_mut().filter(|g| g.what == Listed::Colors)?;
         g.preview = !g.preview;
         Some(Done::Preview(g.preview.then(|| g.chosen()).flatten()))
     }
@@ -209,14 +222,14 @@ impl Settings {
         Some(Done::Preview(g.chosen()))
     }
 
-    /// A with nothing searched in the fonts: every family, or those of one width.
+    /// A with nothing searched in the terminal fonts: every family, or those of one width.
     fn toggles_all(g: &Gallery, text: &str) -> bool {
         g.what == Listed::Fonts && g.query.is_empty() && matches!(text, "a" | "A" | "ㅁ")
     }
 
-    /// The fonts' list with every family or without, the one chosen kept where it still is.
+    /// The terminal fonts' list with every family or without, keeping the choice where it still is.
     pub(super) fn toggle_all(&mut self) -> Option<Done> {
-        let g = self.gallery.as_mut()?;
+        let g = self.gallery.as_mut().filter(|g| g.what == Listed::Fonts)?;
         let chosen = g.chosen();
         g.all = !g.all;
         g.selected = chosen.and_then(|c| g.found().iter().position(|n| *n == c)).unwrap_or(0);
@@ -385,6 +398,30 @@ mod tests {
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
         assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
         assert!(!std::fs::read_to_string(&path).unwrap().contains("font"), "the first takes the setting out");
+    }
+
+    #[test]
+    fn the_interface_font_list_includes_all_families_without_a_preview() {
+        let (mut s, path) = page("font = \"Terminal Family\"\n[ui]\nfont = \"No Such Interface Family\"\n");
+        choose(&mut s, "ui.font");
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), None);
+        let names = s.gallery.as_ref().unwrap().found();
+        assert_eq!(names[0], t().ui_font_default);
+        assert!(names[1..].iter().map(String::as_str).eq(crate::font::installed().iter().map(|f| f.name.as_str())));
+        assert_eq!(key(&mut s, Keysym::Down, None, Modifiers::default()), None);
+        assert_eq!(key(&mut s, Keysym::Escape, None, Modifiers::default()), None);
+        assert!(s.gallery.is_none());
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("No Such Interface Family"));
+
+        key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
+        let selected = crate::font::installed().iter().position(|f| !f.mono).map_or(0, |i| i + 1);
+        s.gallery.as_mut().unwrap().selected = selected;
+        assert_eq!(key(&mut s, Keysym::Return, Some("\r"), Modifiers::default()), Some(Done::Written));
+        let (c, warnings) = Config::parse(&std::fs::read_to_string(&path).unwrap());
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(c.font.as_deref(), Some("Terminal Family"));
+        assert_eq!(c.ui_font.as_deref(), (selected != 0).then(|| names[selected].as_str()));
     }
 
     #[test]

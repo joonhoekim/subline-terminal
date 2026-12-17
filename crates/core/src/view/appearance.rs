@@ -83,6 +83,7 @@ impl View {
     /// The text in `family` (none: the system's), and the grid that fits in it.
     pub(super) fn set_family(&mut self, family: Option<&str>) {
         self.shared.fonts = Fonts::new(family, self.font_size * self.shared.scale as f32, self.shared.config.line_height);
+        self.shared.fonts.set_ui(self.shared.config.ui_font.as_deref(), self.shared.config.ui_scale);
         self.shared.out.push(Effect::ForgetGlyphs);
         self.fit();
         self.changed();
@@ -121,11 +122,10 @@ impl View {
             self.tell(format!("{file}: {first}"), Tone::Alarm, TOLD_FOR);
         }
         let old = &self.shared.config;
-        if config.font != old.font || std::mem::take(&mut self.font_previewed) {
+        if std::mem::take(&mut self.font_previewed) || config.font != old.font {
             self.shared.fonts = Fonts::new(config.font.as_deref(), self.font_size * self.shared.scale as f32, config.line_height);
             self.shared.out.push(Effect::ForgetGlyphs);
         }
-        let old = &self.shared.config;
         let size = if config.size != old.size { config.size } else { self.font_size };
         let wrap = (config.wrap != old.wrap).then_some(!config.wrap);
         if self.pointer.grab == Some(Grab::Edge) {
@@ -136,6 +136,7 @@ impl View {
         if config.keys != old.keys || config.language != old.language {
             self.shared.out.push(Effect::Menu);
         }
+        self.shared.fonts.set_ui(config.ui_font.as_deref(), config.ui_scale);
         self.shared.fonts.line = config.line_height;
         self.shared.palette = config.palette.clone();
         lang::set(lang::resolve(config.language));

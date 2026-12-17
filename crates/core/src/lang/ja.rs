@@ -131,6 +131,7 @@ pub(crate) static JA: Words = Words {
     color_theme_search: "色テーマを検索 › ",
     font_search: "フォントを検索 › ",
     font_default: "システム既定",
+    ui_font_default: "端末のグリッド",
     font_not_mono: "等幅ではない",
     no_font: "そんなフォントはない",
     fonts_all: "すべてのフォント",
@@ -202,6 +203,8 @@ pub(crate) static JA: Words = Words {
     setting: |key| match key {
         "font" => "フォント",
         "size" => "文字サイズ",
+        "ui.font" => "インターフェースのフォント",
+        "ui.scale" => "インターフェースの文字倍率",
         "wrap" => "長い行を折り返す",
         "line_height" => "行の高さ",
         "colors.theme" => "色テーマ",

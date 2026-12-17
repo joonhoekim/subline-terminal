@@ -55,9 +55,9 @@ pub(crate) enum Kind {
         get: fn(&Config) -> &str,
         set: fn(&mut Config, String),
     },
-    /// A font family's name, of those installed (`font::installed`); none leaves it to the
-    /// system.
+    /// An installed font family's name. `ui` lists all families without a terminal preview.
     Font {
+        ui: bool,
         get: fn(&Config) -> Option<&str>,
         set: fn(&mut Config, Option<String>),
     },
@@ -256,7 +256,7 @@ const LAYOUTS: &[&str] = &["master-stack", "bsp", "even", "auto"];
 pub(crate) const KNOBS: &[Knob] = &[
     knob(
         "font",
-        Kind::Font { get: |c| c.font.as_deref(), set: |c, family| c.font = family },
+        Kind::Font { ui: false, get: |c| c.font.as_deref(), set: |c, family| c.font = family },
         "",
         "The family text is drawn in (Enter on the page lists those installed, the window following the choice); others fill in what it lacks. Empty: the system's monospace (fontconfig's), else the first of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono",
     ),
@@ -268,6 +268,18 @@ pub(crate) const KNOBS: &[Knob] = &[
         "Lines longer than the window go on in the next row; false shows them whole, to move along sideways (Ctrl+Shift+G switches a window)",
     ),
     knob("line_height", field!(Number 1.0, 2.5, 0.05: line_height), "×", "A row's height, times the text's size"),
+    knob(
+        "ui.font",
+        Kind::Font { ui: true, get: |c| c.ui_font.as_deref(), set: |c, family| c.ui_font = family },
+        "",
+        "The font family for proportional interface labels and sidebar session names. Enter on the page lists all installed families. Empty or unavailable uses the terminal grid",
+    ),
+    knob(
+        "ui.scale",
+        field!(Number 0.7, 1.5, 0.05: ui_scale),
+        "×",
+        "The interface font size as a multiple of the terminal font size, limited by the available height. Only used with ui.font",
+    ),
     knob(
         "colors.theme",
         field!(ColorTheme: color_theme),
@@ -499,6 +511,10 @@ pub(crate) const KNOBS: &[Knob] = &[
 #[derive(Debug, Clone)]
 pub struct Config {
     pub(crate) font: Option<String>,
+    /// The proportional interface family; none uses the terminal grid.
+    pub(crate) ui_font: Option<String>,
+    /// The interface font size relative to the terminal font size.
+    pub(crate) ui_scale: f32,
     /// Logical pixels.
     pub(crate) size: f32,
     pub(crate) palette: Palette,
@@ -570,6 +586,8 @@ impl Default for Config {
         let (flow_duration, flow_width, flow_tail, flow_reads, flow_typed_color, flow_read_color) = FlowPreset::Default.look();
         Self {
             font: None,
+            ui_font: None,
+            ui_scale: 1.0,
             size: 14.0,
             palette: Palette::default(),
             decorations: Decorations::None,

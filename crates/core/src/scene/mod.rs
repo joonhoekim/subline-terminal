@@ -65,7 +65,15 @@ pub(crate) struct Content<'a> {
     pub(crate) labels: &'a [Label],
     /// Cells beside the screen (the sessions), where they go, what is composed in them, and
     /// whether they lie over the panes: drawn as the labels are.
-    pub(crate) side: Option<(&'a Screen, CellGrid, &'a str, bool)>,
+    pub(crate) side: Option<Sidebar<'a>>,
+}
+
+pub(crate) struct Sidebar<'a> {
+    pub(crate) screen: &'a Screen,
+    pub(crate) grid: CellGrid,
+    pub(crate) preedit: &'a str,
+    pub(crate) over: bool,
+    pub(crate) headings: &'a [crate::tui::Heading],
 }
 
 /// What a pane shows.
@@ -148,7 +156,7 @@ fn build_once(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, p
     let panes = content.panes.iter().map(|pane| builder.pane(fonts, palette, pane, stretch)).collect();
     fonts.draw = fonts.size;
     builder.labels(fonts, content.chrome);
-    if let Some((side, grid, preedit, over)) = content.side {
+    if let Some(Sidebar { screen: side, grid, preedit, over, headings }) = content.side {
         let w = side.cols as f32 * grid.cell.0;
         if over {
             builder.rect((0.0, grid.top, grid.origin.0 + w, content.size.1 as f32 - grid.top), palette.background);
@@ -172,6 +180,14 @@ fn build_once(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, p
         };
         // Its lines go on to the window's edges, through the margin.
         builder.screen(fonts, palette, &plain, Some((0.0, grid.top, content.size.1 as f32)));
+        for heading in headings {
+            let (cw, ch) = grid.cell;
+            let x = grid.origin.0 + heading.cols.start as f32 * cw;
+            let y = grid.origin.1 + heading.row as f32 * ch;
+            let rect = Rect::new(x, y, heading.cols.len() as f32 * cw, ch);
+            let fg = if heading.bold { palette.bold(heading.fg) } else { palette.rgb(heading.fg) };
+            builder.ui_line(fonts, &heading.text, heading.bold, rect, fg, false);
+        }
     }
     builder.labels(fonts, content.labels);
     let (bg, a) = (palette.background, palette.opacity);

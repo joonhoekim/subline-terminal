@@ -167,17 +167,39 @@ fn word_in(word: &[char], chars: &[char]) -> Option<(i32, Vec<usize>)> {
     std::iter::once(apart).chain(whole).map(|at| (score(&at), at)).max_by_key(|(s, at)| (*s, std::cmp::Reverse(at[0])))
 }
 
+/// A run of text in a reserved span. The columns determine the hit area, not the advances.
+pub(crate) struct Heading {
+    pub(crate) row: usize,
+    pub(crate) cols: Range<usize>,
+    pub(crate) text: String,
+    pub(crate) fg: Color,
+    pub(crate) bold: bool,
+}
+
 /// Cells being drawn, and what pressing each does.
 pub(crate) struct Canvas<H> {
     pub(crate) cols: usize,
     pub(crate) rows: usize,
     pub(crate) cells: Vec<Cell>,
     pub(crate) hits: Vec<(usize, usize, usize, H)>,
+    pub(crate) headings: Option<Vec<Heading>>,
 }
 
 impl<H: Copy> Canvas<H> {
     pub(crate) fn new(cols: usize, rows: usize) -> Self {
-        Self { cols, rows, cells: vec![Self::blank(); cols * rows], hits: Vec::new() }
+        Self { cols, rows, cells: vec![Self::blank(); cols * rows], hits: Vec::new(), headings: None }
+    }
+
+    /// Keep the original text for line shaping or draw the same heading in cells.
+    pub(crate) fn heading(&mut self, row: usize, cols: Range<usize>, text: String, fg: Color, bg: Color, bold: bool) {
+        if let Some(headings) = &mut self.headings {
+            let cols = cols.start..cols.end.min(self.cols);
+            if row < self.rows && !cols.is_empty() && !text.is_empty() {
+                headings.push(Heading { row, cols, text, fg, bold });
+            }
+        } else {
+            self.put(row, cols, &text, fg, bg, if bold { flags::BOLD } else { 0 });
+        }
     }
 
     pub(crate) fn blank() -> Cell {

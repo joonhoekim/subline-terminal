@@ -518,7 +518,7 @@ impl Settings {
         let now = self.chosen().map(|e| self.now(e)).unwrap_or_default();
         let cards: Vec<(String, Vec<String>)> = found.iter().map(|n| g.what.card(n)).collect();
         // Fonts are many and a line each; a theme has its sample under it and a line between.
-        let font = g.what == Listed::Fonts;
+        let font = matches!(g.what, Listed::Fonts | Listed::UiFonts);
         let height = |k: usize| if font { 2 } else { 2 + cards[k].1.len().max(1) };
         let room = bottom - top;
         // A card's last row is the line between it and the next: the last one shown needs none.
@@ -575,7 +575,7 @@ impl Settings {
         more_marks(c, (top, bottom), right, first, found.len().saturating_sub(last));
         scrollbar(c, right - 1, (top, bottom), (first, last - first, found.len()));
         if found.is_empty() {
-            c.put(top, 3..right, if g.what == Listed::Fonts { t().no_font } else { t().no_theme }, DIM, Color::Background, 0);
+            c.put(top, 3..right, if font { t().no_font } else { t().no_theme }, DIM, Color::Background, 0);
         }
         let mut keys = vec![("Enter", t().this_one, Some(H::from(Hit::Edit))), ("Esc", t().stop, Some(H::from(Hit::Back))), ("↑↓", t().choose, None)];
         let (copy, rename, remove) = (self.short(Local::SettingsThemeCopy), self.short(Local::SettingsThemeRename), self.short(Local::SettingsOff));

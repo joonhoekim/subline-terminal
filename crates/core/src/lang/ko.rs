@@ -131,6 +131,7 @@ pub(crate) static KO: Words = Words {
     color_theme_search: "색 테마 찾기 › ",
     font_search: "글꼴 찾기 › ",
     font_default: "시스템 기본",
+    ui_font_default: "터미널 그리드",
     font_not_mono: "폭이 일정하지 않다",
     no_font: "그런 글꼴이 없다",
     fonts_all: "모든 글꼴",
@@ -202,6 +203,8 @@ pub(crate) static KO: Words = Words {
     setting: |key| match key {
         "font" => "글꼴",
         "size" => "글자 크기",
+        "ui.font" => "인터페이스 글꼴",
+        "ui.scale" => "인터페이스 글꼴 배율",
         "wrap" => "긴 줄 접기",
         "line_height" => "줄 높이",
         "colors.theme" => "색 테마",

@@ -212,6 +212,8 @@ pub struct Words {
     pub(crate) font_search: &'static str,
     /// The fonts' first: the family the system gives, when the settings name none.
     pub(crate) font_default: &'static str,
+    /// The interface font list's first: use the terminal grid.
+    pub(crate) ui_font_default: &'static str,
     pub(crate) font_not_mono: &'static str,
     pub(crate) no_font: &'static str,
     pub(crate) fonts_all: &'static str,
