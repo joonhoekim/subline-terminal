@@ -233,7 +233,7 @@ impl Gallery {
 impl Settings {
     pub(crate) fn edition_preview(&self) -> Option<&Config> {
         let list = self.gallery.as_ref().filter(|g| !g.editions.is_empty())?;
-        list.edition(&list.chosen()?)
+        Some(list.chosen().and_then(|name| list.edition(&name)).unwrap_or(&self.config))
     }
 
     /// The value chosen in the list, written.

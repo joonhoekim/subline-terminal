@@ -17,7 +17,7 @@
 
 mod bars;
 mod draw;
-pub(crate) use draw::PANE_COLS;
+pub(crate) use draw::{EDITION_COLS, PANE_COLS};
 mod file;
 mod gallery;
 mod themes;

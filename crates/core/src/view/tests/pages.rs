@@ -222,3 +222,20 @@ fn the_edition_list_changes_only_the_preview_until_enter() {
     press_key(&mut rig, Keysym::Return);
     assert_eq!(rig.view.shared.config.edition, crate::edition::Edition::Editorial);
 }
+
+#[test]
+fn edition_cards_fit_beside_a_preview_without_the_settings_description_column() {
+    let mut rig = beside_sidebar(&["review"]);
+    rig.view.set_scale(1.0);
+    let width = |v: &View, cols: f32| (v.ui().px(256.0) + 2.0 * v.pad() + cols * v.shared.fonts.cell_width).ceil() as u32;
+    rig.view.set_size((width(&rig.view, 64.0), 640));
+    rig.view.open_settings();
+    rig.view.input_method(String::new(), Some("ui.edition".into()));
+    press_key(&mut rig, Keysym::Return);
+    let area = rig.view.settings_preview().unwrap();
+    assert_eq!(rig.view.page_grid().cols, 64);
+    rig.view.input_method(String::new(), Some("zzzzz".into()));
+    assert_eq!(rig.view.settings_preview().unwrap().tuple(), area.tuple());
+    rig.view.set_size((width(&rig.view, 48.0), 640));
+    assert!(rig.view.settings_preview().is_none());
+}

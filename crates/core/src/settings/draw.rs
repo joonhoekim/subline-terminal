@@ -24,6 +24,9 @@ const RAIL_COLS: usize = 104;
 /// The page is this many cells wide or more: the chosen entry is told about beside the list.
 pub(crate) const PANE_COLS: usize = 72;
 
+/// Edition cards need room for two families and a size, but no description pane.
+pub(crate) const EDITION_COLS: usize = 56;
+
 /// The list at the left's width: its longest line, and room for the marks and a count.
 fn rail_width() -> usize {
     let groups = Group::ALL.iter().map(|g| width(g.name()) + if *g == Group::Keys { width(FOLDED) } else { 0 });
@@ -553,7 +556,7 @@ impl Settings {
                 r,
                 col + 2..about_end,
                 &fit(about, about_end.saturating_sub(col + 2)),
-                if chosen { Color::Foreground } else { DIM },
+                if chosen || g.what == Listed::Choice(crate::edition::Edition::NAMES) { Color::Foreground } else { DIM },
                 if chosen { SURFACE } else { Color::Background },
                 0,
             );
