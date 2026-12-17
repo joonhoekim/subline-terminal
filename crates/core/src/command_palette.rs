@@ -27,13 +27,29 @@ pub(crate) enum Entry {
 }
 
 /// An entry as listed: its words, what is said at the right (the key, or what kind it is), and
-/// another name it is found by (an action's in `[keys]`).
+/// another name it is found by (an action's in `[keys]`); `alarm` when the right says what went
+/// wrong.
 #[derive(Debug, Clone)]
 pub(crate) struct Item {
     pub(crate) entry: Entry,
     pub(crate) words: String,
     pub(crate) side: String,
     also: &'static str,
+    pub(crate) alarm: bool,
+}
+
+/// What the palette lists: everything, or the machines alone (the machines' dialog).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    All,
+    Machines,
+}
+
+/// How the machine chosen in the machines' dialog stands: being reached, or not reached, why.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Reach {
+    Going(String),
+    Failed(String, String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,10 +60,13 @@ pub(crate) enum Done {
 
 #[derive(Debug)]
 pub(crate) struct Commands {
+    pub(crate) kind: Kind,
     pub(crate) query: String,
     items: Vec<Item>,
     /// Into what is found.
     pub(crate) selected: usize,
+    /// The machine chosen, said on its row.
+    pub(crate) reach: Option<Reach>,
 }
 
 impl Commands {
@@ -59,28 +78,38 @@ impl Commands {
             words: (t().action)(b.action).to_owned(),
             side: keymap.short_of(b.action).unwrap_or_default(),
             also: b.name,
+            alarm: false,
         });
         let layouts = crate::panes::Mode::ALL.into_iter().map(|mode| Item {
             entry: Entry::Layout(mode),
             words: (t().layout_named)(crate::panes::title(mode)),
             side: t().kind_layout.into(),
             also: mode.name(),
+            alarm: false,
         });
         let sessions = sessions.iter().flat_map(|s| {
             [
-                Item { entry: Entry::Session(s.clone()), words: s.clone(), side: t().kind_session.into(), also: "" },
-                Item { entry: Entry::Beside(s.clone()), words: s.clone(), side: t().open_beside.into(), also: "" },
+                Item { entry: Entry::Session(s.clone()), words: s.clone(), side: t().kind_session.into(), also: "", alarm: false },
+                Item { entry: Entry::Beside(s.clone()), words: s.clone(), side: t().open_beside.into(), also: "", alarm: false },
             ]
         });
-        let settings = config::KNOBS.iter().map(|k| Item { entry: Entry::Setting(k.key), words: k.key.to_owned(), side: t().kind_setting.into(), also: "" });
-        let themes = themes.into_iter().map(|name| Item { entry: Entry::Theme(name.clone()), words: name, side: t().kind_theme.into(), also: "" });
-        let this = remote.then(|| Item { entry: Entry::ThisMachine, words: t().open_this_machine.into(), side: t().kind_machine.into(), also: "" });
+        let settings =
+            config::KNOBS.iter().map(|k| Item { entry: Entry::Setting(k.key), words: k.key.to_owned(), side: t().kind_setting.into(), also: "", alarm: false });
+        let themes =
+            themes.into_iter().map(|name| Item { entry: Entry::Theme(name.clone()), words: name, side: t().kind_theme.into(), also: "", alarm: false });
+        let this =
+            remote.then(|| Item { entry: Entry::ThisMachine, words: t().open_this_machine.into(), side: t().kind_machine.into(), also: "", alarm: false });
         let machines = machines.iter().map(|host| machine(host));
-        Self {
-            query: String::new(),
-            items: actions.chain(layouts).chain(sessions).chain(this).chain(machines).chain(settings).chain(themes).collect(),
-            selected: 0,
-        }
+        let items = actions.chain(layouts).chain(sessions).chain(this).chain(machines).chain(settings).chain(themes).collect();
+        Self { kind: Kind::All, query: String::new(), items, selected: 0, reach: None }
+    }
+
+    /// The machines' dialog: `machines` to open a window on, and this machine when the window
+    /// is on another (`remote`), first.
+    pub(crate) fn machines(machines: &[String], remote: bool) -> Self {
+        let this = remote.then(|| Item { entry: Entry::ThisMachine, words: t().open_this_machine.into(), side: String::new(), also: "", alarm: false });
+        let items = this.into_iter().chain(machines.iter().map(|host| Item { side: String::new(), ..machine(host) })).collect();
+        Self { kind: Kind::Machines, query: String::new(), items, selected: 0, reach: None }
     }
 
     /// What the query finds, best first (in the list's order while it is empty), with the
@@ -99,16 +128,27 @@ impl Commands {
             })
             .collect();
         found.sort_by_key(|(score, i, _)| (-score, *i));
-        let mut found: Vec<(Item, Vec<usize>)> = found.into_iter().map(|(_, i, at)| (self.items[i].clone(), at)).collect();
+        let mut found: Vec<(Item, Vec<usize>)> = found.into_iter().map(|(_, i, at)| (self.said(self.items[i].clone()), at)).collect();
         let host = self.query.trim();
         let listed = self.items.iter().any(|item| item.entry == Entry::Machine(host.to_owned()));
         let destination = host.chars().all(|c| c.is_ascii_alphanumeric() || "._-@:[]%".contains(c));
-        // A word alone would add a window on that machine to what any word finds.
-        let meant = host.contains(['@', '.', ':']) || found.is_empty();
+        // A word alone would add a window on that machine to what any word finds, but in the
+        // machines' dialog a word is a machine.
+        let meant = self.kind == Kind::Machines || host.contains(['@', '.', ':']) || found.is_empty();
         if !host.is_empty() && !listed && destination && meant {
-            found.push((machine(host), Vec::new()));
+            let typed = if self.kind == Kind::Machines { Item { side: t().kind_new_machine.into(), ..machine(host) } } else { machine(host) };
+            found.push((self.said(typed), Vec::new()));
         }
         found
+    }
+
+    /// `item`, the machine chosen saying how it stands at its right.
+    fn said(&self, item: Item) -> Item {
+        match (&self.reach, &item.entry) {
+            (Some(Reach::Going(host)), Entry::Machine(h)) if h == host => Item { side: t().reaching_side.into(), ..item },
+            (Some(Reach::Failed(host, why)), Entry::Machine(h)) if h == host => Item { side: why.clone(), alarm: true, ..item },
+            _ => item,
+        }
     }
 
     pub(crate) fn chosen(&self) -> Option<Entry> {
@@ -129,6 +169,7 @@ impl Commands {
             Keysym::BackSpace => {
                 self.query.pop();
                 self.selected = 0;
+                self.reach = None;
             }
             _ if !m.ctrl && !m.alt && !m.logo => {
                 if let Some(text) = keys::search_text(event, m) {
@@ -144,6 +185,7 @@ impl Commands {
     pub(crate) fn typed(&mut self, text: &str) {
         self.query.push_str(text);
         self.selected = 0;
+        self.reach = None;
     }
 
     /// A row of what is found pressed: it is done.
@@ -155,7 +197,7 @@ impl Commands {
 
 /// The entry that opens a window on `host`, its words holding the name it is found by.
 fn machine(host: &str) -> Item {
-    Item { entry: Entry::Machine(host.to_owned()), words: (t().open_machine)(host), side: t().kind_machine.into(), also: "" }
+    Item { entry: Entry::Machine(host.to_owned()), words: (t().open_machine)(host), side: t().kind_machine.into(), also: "", alarm: false }
 }
 
 #[cfg(test)]

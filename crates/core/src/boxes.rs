@@ -250,6 +250,7 @@ pub(crate) const SPLIT: char = '\u{10fff5}';
 pub(crate) const RESIZE: char = '\u{10fff6}';
 pub(crate) const FOLD: char = '\u{10fff7}';
 pub(crate) const UNFOLD: char = '\u{10fff8}';
+pub(crate) const MACHINE: char = '\u{10fff9}';
 
 /// A stroke of an icon, in the icon's box from 0 to 1.
 enum Stroke {
@@ -292,6 +293,8 @@ pub(crate) fn icon(c: char, (x, y, w, h): (f32, f32, f32, f32)) -> Option<Vec<Sh
             Line((0.34, 0.84), (0.5, 0.68)),
             Line((0.66, 0.84), (0.5, 0.68)),
         ],
+        // A screen on its stand.
+        MACHINE => &[Frame((0.0, 0.08), (1.0, 0.7), 0.12), Line((0.5, 0.7), (0.5, 0.9)), Line((0.24, 0.92), (0.76, 0.92))],
         UNFOLD => &[
             Line((0.05, 0.5), (0.95, 0.5)),
             Line((0.5, 0.0), (0.5, 0.32)),
@@ -441,7 +444,7 @@ mod tests {
     fn icons_stay_in_their_button_and_are_only_icons() {
         for side in [30.0, 45.0, 60.0] {
             let button = (100.0, 4.0, side, side);
-            for c in [SIDEBAR, HISTORY, FIND, PALETTE, CLOSE, SPLIT, RESIZE, FOLD, UNFOLD] {
+            for c in [SIDEBAR, HISTORY, FIND, PALETTE, CLOSE, SPLIT, RESIZE, FOLD, UNFOLD, MACHINE] {
                 let s = icon(c, button).unwrap();
                 assert!(!s.is_empty());
                 let b = bounds(&s);

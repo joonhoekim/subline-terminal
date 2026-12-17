@@ -110,6 +110,7 @@ impl Picker {
             }
             Hit::New => self.new_session(),
             Hit::Find => Some(Choice::Find),
+            Hit::Machines => Some(Choice::Machines),
             Hit::Simple => {
                 self.simple = !self.simple;
                 None

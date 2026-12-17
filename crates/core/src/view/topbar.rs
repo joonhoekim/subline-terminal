@@ -17,6 +17,7 @@ pub(super) enum TopButton {
     Split,
     History,
     Find,
+    Machines,
     More,
     Close,
 }
@@ -27,6 +28,7 @@ impl TopButton {
             Self::Sidebar => crate::boxes::SIDEBAR,
             Self::Fold => crate::boxes::FOLD,
             Self::Resize => crate::boxes::RESIZE,
+            Self::Machines => crate::boxes::MACHINE,
             Self::Split => crate::boxes::SPLIT,
             Self::History => crate::boxes::HISTORY,
             Self::Find => crate::boxes::FIND,
@@ -41,6 +43,7 @@ impl TopButton {
             Self::Sidebar => "sidebar",
             Self::Fold => "fold",
             Self::Resize => "resize",
+            Self::Machines => "machines",
             Self::Split => "split",
             Self::History => "history",
             Self::Find => "find",
@@ -54,6 +57,7 @@ impl TopButton {
             Self::Sidebar => bindings::Action::Sidebar,
             Self::Fold => bindings::Action::FoldPanes,
             Self::Resize => bindings::Action::ResizePanes,
+            Self::Machines => bindings::Action::Machines,
             Self::Split => bindings::Action::Split,
             Self::History => bindings::Action::History,
             Self::Find => bindings::Action::Find,
@@ -89,7 +93,8 @@ impl View {
         let mut buttons = vec![button(lead, TopButton::Sidebar)];
         // These come and go with the second pane: at the group's left end, the others stay.
         let split = if self.panes.all.len() > 1 { &[TopButton::Fold, TopButton::Resize][..] } else { &[] };
-        let mut right: Vec<TopButton> = split.iter().copied().chain([TopButton::Split, TopButton::History, TopButton::Find, TopButton::More]).collect();
+        let mut right: Vec<TopButton> =
+            split.iter().copied().chain([TopButton::Split, TopButton::History, TopButton::Find, TopButton::Machines, TopButton::More]).collect();
         if self.shared.config.decorations == config::Decorations::Client {
             right.push(TopButton::Close);
         }

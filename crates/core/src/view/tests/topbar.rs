@@ -10,7 +10,7 @@ fn a_folder_too_long_for_the_topbar_keeps_its_end() {
     rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some(cwd.into()), ..info("s") }]));
     let rest = |rig: &Rig| rig.view.topbar().unwrap().words[2].text.clone();
     assert_eq!(rest(&rig), format!(" · {cwd}"), "room for it all");
-    rig.view.set_size((340, 400));
+    rig.view.set_size((370, 400));
     let cut = rest(&rig);
     assert!(cut.starts_with(" · …") && cut.ends_with("line-terminal"), "{cut:?}");
 }
@@ -162,7 +162,7 @@ fn a_split_window_has_a_button_left_of_the_split_button_that_starts_resizing_the
     split_by_key(&mut rig, "t");
     let two = buttons(&rig);
     let at = |list: &[(TopButton, Rect)], which| list.iter().find(|(b, _)| *b == which).unwrap().1;
-    for which in [TopButton::Split, TopButton::History, TopButton::Find, TopButton::More] {
+    for which in [TopButton::Split, TopButton::History, TopButton::Find, TopButton::Machines, TopButton::More] {
         assert_eq!(at(&two, which), at(&one, which), "{which:?} stays where it was");
     }
     let resize = at(&two, TopButton::Resize);

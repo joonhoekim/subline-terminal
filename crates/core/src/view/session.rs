@@ -2,6 +2,7 @@
 //! and the folder and environment new sessions start with.
 
 use super::*;
+use crate::command_palette::Reach;
 
 /// How long the window's line says a machine is being reached: past ssh's `ConnectTimeout`.
 const REACHING_FOR: Duration = Duration::from_secs(15);
@@ -230,6 +231,10 @@ impl View {
             picker::Choice::OpenConfig => self.open_config_file(),
             picker::Choice::Settings => self.open_settings(),
             picker::Choice::Help => self.open_help(),
+            picker::Choice::Machines => {
+                self.page = None;
+                self.open_machines();
+            }
             picker::Choice::Find => self.side_focus(),
             picker::Choice::Close if current.is_some() => self.page = None,
             picker::Choice::Close => self.exit(),
@@ -313,28 +318,49 @@ impl View {
     pub(super) fn open_machine(&mut self, host: String) {
         match self.conns.reach(&host, &mut self.shared.out) {
             Ok(id) => {
-                self.tell((lang::t().reaching)(&host), Tone::Look, REACHING_FOR);
+                match self.machines_dialog() {
+                    Some(dialog) => dialog.reach = Some(Reach::Going(host.clone())),
+                    None => self.tell((lang::t().reaching)(&host), Tone::Look, REACHING_FOR),
+                }
                 self.reaching = Some((id, host));
             }
             Err(err) => self.failed((lang::t().machine_failed)(&host, &err.to_string())),
         }
+        self.changed();
     }
 
-    /// What the machine being reached said: why it could not be.
+    /// What the machine being reached said: why it could not be, on its row of the machines'
+    /// dialog while that is up, else on the window's line.
     fn reach_failed(&mut self, notice: Notice) {
         let Notice::Error(why) = notice else { return };
         let Some((_, host)) = self.reaching.take() else { return };
-        self.failed((lang::t().machine_failed)(&host, &why));
+        match self.machines_dialog() {
+            Some(dialog) => {
+                eprintln!("subline-terminal: {}", (lang::t().machine_failed)(&host, &why));
+                dialog.reach = Some(Reach::Failed(host, why));
+                self.changed();
+            }
+            None => self.failed((lang::t().machine_failed)(&host, &why)),
+        }
     }
 
-    /// The machine being reached was, saying nothing: the window on it is opened.
+    /// The machine being reached was, saying nothing: the window on it is opened, and the
+    /// machines' dialog goes.
     fn reached(&mut self) {
         let Some((_, host)) = self.reaching.take() else { return };
         if self.shared.told.as_ref().is_some_and(|t| t.words == (lang::t().reaching)(&host)) {
             self.shared.told = None;
-            self.changed();
         }
+        if self.machines_dialog().is_some() {
+            self.palette = None;
+        }
+        self.changed();
         self.shared.out.push(Effect::OpenMachine(Some(host)));
+    }
+
+    /// The machines' dialog, when it is up.
+    fn machines_dialog(&mut self) -> Option<&mut crate::command_palette::Commands> {
+        self.palette.as_mut().filter(|c| c.kind == crate::command_palette::Kind::Machines)
     }
 
     pub(super) fn cwd(&self) -> Option<std::path::PathBuf> {

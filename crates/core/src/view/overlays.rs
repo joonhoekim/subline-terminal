@@ -273,6 +273,13 @@ impl View {
         self.changed();
     }
 
+    /// The machines' dialog up, with the keys: the palette listing the machines alone.
+    pub(super) fn open_machines(&mut self) {
+        self.open_palette();
+        let machines: Vec<String> = self.conns.machines().into_iter().filter(|m| Some(m) != self.machine.as_ref()).collect();
+        self.palette = Some(crate::command_palette::Commands::machines(&machines, self.machine.is_some()));
+    }
+
     /// A key while the palette is up: the keys that change the window go on doing so.
     pub(super) fn palette_key(&mut self, event: &Key, action: Option<bindings::Action>) {
         use bindings::Action;
@@ -280,7 +287,7 @@ impl View {
             self.perform(action);
             return;
         }
-        if action == Some(Action::Palette) {
+        if action == Some(Action::Palette) || action == Some(Action::Machines) {
             self.palette = None;
             return self.changed();
         }
@@ -290,10 +297,12 @@ impl View {
     }
 
     fn palette_done(&mut self, done: Option<crate::command_palette::Done>) {
-        use crate::command_palette::{Done, Entry};
+        use crate::command_palette::{Done, Entry, Kind};
         match done {
             None => {}
             Some(Done::Close) => self.palette = None,
+            // The machines' dialog stays while its machine is reached, to say how that went.
+            Some(Done::Run(Entry::Machine(host))) if self.palette.as_ref().is_some_and(|c| c.kind == Kind::Machines) => self.open_machine(host),
             Some(Done::Run(entry)) => {
                 self.palette = None;
                 match entry {
@@ -361,7 +370,7 @@ impl View {
                             text: item.side.clone(),
                             rect: Rect::new(rect.x + rect.w - side_w, rect.y, side_w, h),
                             bg,
-                            fg: p.mix(0.55),
+                            fg: if item.alarm { p.rgb(proto::Color::Indexed(1)) } else { p.mix(0.55) },
                             bold: false,
                             alpha: 0.0,
                         },

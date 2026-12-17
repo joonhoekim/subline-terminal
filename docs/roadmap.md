@@ -43,3 +43,5 @@ Starting another program (a browser and so on) inside subline-terminal and givin
 - subline doing it: subline, being the compositor, is the nearer place from which to give a window's picture, input and accessibility tree to an agent. subline-terminal is the side that joins a session and its window.
 
 Showing what Claude Code's agent teams pass between the leader and a teammate as [messages between sessions](design/flow.md). They pass it through files of Claude Code's own, not through tmux, so the terminal sees none of it. The format of those files is Claude Code's and can change with its version.
+
+`wait --since now`, or a mark that `wait` itself can print. A lead that has just read a member's report and sent it nothing new wants to wait only for states after this moment, but `--since` takes only what `send --mark` printed, and `--since now` is refused as "not a mark". `--next` comes close, but it is not the same when a member changes state between the read and the wait.

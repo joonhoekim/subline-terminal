@@ -53,6 +53,8 @@ pub(crate) enum Choice {
     /// Its group folded to its row, or unfolded.
     Fold(String, bool),
     Kill(String),
+    /// The machines' dialog.
+    Machines,
     /// These sessions: every one but this window's, or those that ended.
     KillAll(Vec<String>),
     Rename {
@@ -83,6 +85,8 @@ pub(crate) enum Choice {
 #[derive(Default)]
 pub(crate) struct Picker {
     pub(crate) sessions: Vec<SessionInfo>,
+    /// The machine whose sessions these are, when it is another: on the machines' button.
+    pub(crate) machine: Option<String>,
     /// The session this window shows, when the list is over it: the focused pane's.
     pub(crate) current: Option<String>,
     /// The sessions the window's other panes show, and those of them that rang or asked for
@@ -151,13 +155,20 @@ pub(crate) struct SideKeys {
     pub(crate) find: Option<String>,
     pub(crate) help: Option<String>,
     pub(crate) settings: Option<String>,
+    pub(crate) machines: Option<String>,
 }
 
 impl SideKeys {
     pub(crate) fn of(keymap: &crate::bindings::Keymap) -> Self {
         use crate::bindings::Action;
         let key = |action| keymap.short_of(action);
-        Self { new: key(Action::NewSession), find: key(Action::Sessions), help: key(Action::Help), settings: key(Action::OpenConfig) }
+        Self {
+            new: key(Action::NewSession),
+            find: key(Action::Sessions),
+            help: key(Action::Help),
+            settings: key(Action::OpenConfig),
+            machines: key(Action::Machines),
+        }
     }
 }
 
@@ -182,6 +193,7 @@ pub(crate) enum Hit {
     Find,
     ClearEnded,
     Simple,
+    Machines,
 }
 
 impl From<settings::Hit> for Hit {

@@ -40,6 +40,8 @@ pub enum Action {
     /// The nth session of the list, from 1.
     GoTo(u8),
     Palette,
+    /// The machines' dialog: a window on another machine's daemon.
+    Machines,
     History,
     EndSession,
     NextWaiting,
@@ -243,7 +245,7 @@ impl Action {
             Copy | Paste | SelectAll | SelectMode => Category::Selection,
             History | PreviousCommand | NextCommand | CopyOutput | OpenOutput => Category::History,
             LineStart | LineEnd | WordBack | WordForward | DeleteToLineStart | DeleteToLineEnd | DeleteWordForward => Category::Line,
-            NewWindow | CloseWindow | FontBigger | FontSmaller | FontReset | Palette | OpenConfig | Help => Category::Window,
+            NewWindow | CloseWindow | FontBigger | FontSmaller | FontReset | Palette | Machines | OpenConfig | Help => Category::Window,
         }
     }
 }
@@ -476,6 +478,7 @@ const ROWS: &[Binding<Action>] = &[
     Binding::new(Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab"]),
     Binding::new(Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T", "Ctrl+Shift+`"]),
     Binding::new(Action::Palette, "palette", "Finds what the terminal does, a session, a setting or a color theme by typing, and does it", &["Ctrl+Shift+P"]).cmd(&["Cmd+Shift+P"]),
+    Binding::new(Action::Machines, "machines", "Opens a window on another machine's sessions through ssh, the machine chosen or typed", &[]),
     Binding::new(Action::History, "history", "Shows the commands typed in the session over its right side, how each ended and how long it ran (the shell marks them with OSC 133)", &["Ctrl+Shift+H"]).cmd(&["Cmd+Shift+H"]),
     Binding::new(Action::EndSession, "end-session", "Ends the session shown, pressed twice (the sessions ask); the window stays, and one that ended is cleared away", &["Ctrl+Shift+Q"]),
     Binding::new(Action::NextWaiting, "next-waiting", "Shows the next session that waits for you here: one waiting first, else finished or failed, else one that rang, else one with output not seen", &["Ctrl+Shift+J"]).cmd(&["Cmd+J"]),

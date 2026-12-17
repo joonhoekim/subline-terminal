@@ -329,6 +329,11 @@ impl View {
                 self.perform(bindings::Action::Find);
             }
             Some(TopButton::More) => self.open_palette(),
+            Some(TopButton::Machines) => {
+                if self.palette.take().is_none() {
+                    self.open_machines();
+                }
+            }
             Some(TopButton::History) => {
                 if self.pane_mut().command_history.take().is_none() {
                     self.open_history();

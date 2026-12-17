@@ -82,6 +82,7 @@ impl Picker {
                 None
             }
             Hit::ClearEnded => Some(Choice::KillAll(self.ended())),
+            Hit::Machines => Some(Choice::Machines),
             _ => None,
         }
     }
@@ -201,9 +202,9 @@ impl Picker {
         }
     }
 
-    /// At the bottom: help over the settings, always in sight, and clearing the ended sessions
-    /// beside the settings when there are, or above both when it does not fit. The rows they
-    /// take.
+    /// At the bottom: help over the settings, always in sight, the machines beside help (the
+    /// machine's name on a window of another), and clearing the ended sessions beside the
+    /// settings when there are; what does not fit beside goes above. The rows they take.
     fn side_footer(&self, c: &mut Canvas<Hit>, end: usize) -> usize {
         let (left, right) = (1, end.saturating_sub(2).max(3));
         let last = c.rows - 1;
@@ -224,7 +225,19 @@ impl Picker {
             }
             None => (right, 2),
         };
-        pill(c, last - 1, (left, right), &help, self.keys.help.as_deref(), Hit::Tab(Tab::Help));
+        let machines = format!("⇄ {}", self.machine.as_deref().unwrap_or(t().side_machines));
+        let machines_key = self.keys.machines.as_deref();
+        let help_row = last - 1;
+        let help_right = if pill_width(&help, None) + 1 + pill_width(&machines, machines_key) <= right + 1 - left {
+            let at = right + 1 - pill_width(&machines, machines_key);
+            pill(c, help_row, (at, right), &machines, machines_key, Hit::Machines);
+            at - 2
+        } else {
+            pill(c, last + 1 - bottom_rows - 1, (left, right), &machines, machines_key, Hit::Machines);
+            right
+        };
+        let bottom_rows = if help_right == right { bottom_rows + 1 } else { bottom_rows };
+        pill(c, help_row, (left, help_right), &help, self.keys.help.as_deref(), Hit::Tab(Tab::Help));
         pill(c, last, (left, settings_right), &settings, self.keys.settings.as_deref(), Hit::Tab(Tab::Settings));
         bottom_rows
     }

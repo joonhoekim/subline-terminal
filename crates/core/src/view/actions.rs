@@ -29,6 +29,7 @@ impl View {
             Action::NewWindow => self.pane_mut().ask_cwd(CwdFor::NewWindow),
             Action::CloseWindow => self.close(),
             Action::Palette => self.open_palette(),
+            Action::Machines => self.open_machines(),
             Action::OpenConfig => self.open_settings(),
             Action::Help => self.open_help(),
 

@@ -67,7 +67,7 @@ The help page and the Keys group of the settings page show the keys divided into
 | Selection and copy | `copy`, `paste`, `select-all`, `select-mode` |
 | Command history | `history`, `previous-command`, `next-command`, `copy-output`, `open-output`, the keys of the command history (`history-…`) |
 | Line editing | Those that send the shell a key that edits the line (`line-start`, `line-end`, `word-back`, `word-forward`, `delete-…`) |
-| Window | `new-window`, `close-window`, `font-bigger`, `font-smaller`, `font-reset`, `palette`, `open-config`, `help` |
+| Window | `new-window`, `close-window`, `font-bigger`, `font-smaller`, `font-reset`, `palette`, `machines`, `open-config`, `help` |
 | Settings page | The keys of the settings (`settings-…`) |
 
 - Every action and every key of a screen is in one category only. An action added does not build until its category is given, and a test checks that each name of `[keys]` has one category.

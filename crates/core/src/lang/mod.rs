@@ -279,6 +279,14 @@ pub struct Words {
     pub(crate) kind_setting: &'static str,
     pub(crate) kind_theme: &'static str,
     pub(crate) kind_machine: &'static str,
+    /// At the right of a destination typed in the machines' dialog.
+    pub(crate) kind_new_machine: &'static str,
+    /// At the right of the machine being reached in the machines' dialog.
+    pub(crate) reaching_side: &'static str,
+    pub(crate) machines_label: &'static str,
+    pub(crate) machines_keys: &'static str,
+    /// The sidebar's button that opens the machines' dialog, on a window of this machine.
+    pub(crate) side_machines: &'static str,
     /// The palette's entry that opens a window on another machine's daemon.
     pub(crate) open_machine: fn(&str) -> String,
     pub(crate) open_this_machine: &'static str,

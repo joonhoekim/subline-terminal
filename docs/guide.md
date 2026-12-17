@@ -612,8 +612,8 @@ subline-terminal remote myserver ls              # its sessions
 ```
 
 - HOST is the name given to `ssh HOST` (a Host of `~/.ssh/config`, `user@host`). The first connection is made in the terminal the command was typed in, so a password or a host key is asked there.
-- From a window, type the machine's name in the command palette (Ctrl+Shift+P) and choose "Open a window on HOST". The machines attached to before and the Hosts of `~/.ssh/config` are listed; one not listed is typed as `user@host`. A window has no terminal, so attaching from it needs an ssh key or agent. When it cannot attach, the reason shows on the window's bottom line.
-- A window on another machine has `HOST: ` in its topbar and title. "Open a window on this machine" in its command palette opens a window on this machine.
+- From a window, press the topbar's screen button or [⇄ Machines] at the bottom of the sidebar and choose the machine (or type its name in the command palette). The machines attached to before and the Hosts of `~/.ssh/config` are listed; one not listed is typed as `user@host`. A window has no terminal, so attaching from it needs an ssh key or agent. When it cannot attach, the reason shows on that machine's row, and the destination can be changed and chosen again.
+- A window on another machine has `HOST: ` in its topbar and title, and the machine's name in place of [⇄ Machines] in its sidebar. "Open a window on this machine" in its machines' dialog opens a window on this machine.
 - That machine needs subline-terminal of the same version on the PATH an ssh command gets (`ssh HOST subline-terminal --version` has to work). When it has no daemon, one is started, and when a new one was installed there, the daemon is hot restarted into it.
 - New sessions start in that machine's home folder with its daemon's environment. This machine's variables and folder do not go along.
 - When the connection is lost, the window attaches again. The sessions stay on that machine.

@@ -288,6 +288,7 @@ impl View {
         let mut conns = Conns::new(connector, &env, &mut shared.out)?;
         let conn = conns.open_pane(&env, &mut shared.out)?;
         let machine = conns.machine();
+        list.machine = machine.clone();
         let focus = PaneId(0);
         let pane = Pane::new(conn, !shared.config.wrap);
         let mode = shared.config.layout;

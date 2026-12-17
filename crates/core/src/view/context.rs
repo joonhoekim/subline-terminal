@@ -193,8 +193,10 @@ impl View {
             Line::Hints => plain(t.hints_bar.into(), lang::hints(&[(Some("Esc"), t.cancel)])),
             Line::Palette => {
                 let query = self.palette.as_ref().map_or("", |c| c.query.as_str());
-                let caret = format!("{}{query}", t.palette_label);
-                Context { words: format!("{caret}{preedit}▏"), right: t.palette_keys.into(), tone: Tone::Plain, caret: Some(caret) }
+                let machines = self.palette.as_ref().is_some_and(|c| c.kind == crate::command_palette::Kind::Machines);
+                let (label, keys) = if machines { (t.machines_label, t.machines_keys) } else { (t.palette_label, t.palette_keys) };
+                let caret = format!("{label}{query}");
+                Context { words: format!("{caret}{preedit}▏"), right: keys.into(), tone: Tone::Plain, caret: Some(caret) }
             }
             Line::History => {
                 let copy = self.shared.config.keys.short_of_local(bindings::Local::HistoryCopy);
