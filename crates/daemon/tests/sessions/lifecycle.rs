@@ -40,11 +40,12 @@ fn a_session_whose_program_ended_stays_listed_with_its_code() {
 /// The lists told of session `s` after `a` typed `exit` into it: how it ended, then that it is gone.
 fn ends_and_goes(daemon: &Daemon, mut a: Client, code: i32) {
     let mut watcher = daemon.client();
+    let listed = |n: &Notice| if let Notice::Sessions(list) = n { Some(list.iter().find(|s| s.name == "s").cloned()) } else { None };
     watcher.send(Request::Subscribe);
+    watcher.until("subscribed while s is running", |n| listed(n)?.filter(|s| s.ended.is_none()));
     let exit = format!("exit {code}");
     a.send(Request::Input(line(&exit, &exit)));
     a.until("the exit", |n| matches!(n, Notice::Exited(Exit { code: Some(c) }) if *c == code).then_some(()));
-    let listed = |n: &Notice| if let Notice::Sessions(list) = n { Some(list.iter().find(|s| s.name == "s").cloned()) } else { None };
     let ended = watcher.until("the end in the list", |n| listed(n)?.map_or(Some(None), |s| s.ended.map(Some)));
     assert_eq!(ended, Some(Exit { code: Some(code) }), "told before it goes");
     watcher.until("the list without it", |n| listed(n)?.is_none().then_some(()));
