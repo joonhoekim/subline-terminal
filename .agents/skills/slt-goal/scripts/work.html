@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Work timeline</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#f4f6f9; color:#192b41; font:14px/1.45 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+       --muted:#56697c; --line:#e0e6ed; --work:#087e77; --path:#c54131; --delay:#bb7600 }
+main { max-width:1340px; margin:auto; padding:clamp(12px,3vw,40px) }
+header, #stats, #legend, #links { display:flex; align-items:center; flex-wrap:wrap; gap:8px 18px }
+header { justify-content:space-between }
+h1,h2 { margin:0; letter-spacing:-.03em; overflow-wrap:anywhere }
+h1 { font-size:25px } h2 { font-size:18px }
+#phase, small, #legend, #links, .head { font-size:12px; color:var(--muted) }
+#stats { margin:18px 0; gap:12px }
+#stats div { flex:1 1 100px; padding-left:12px; border-left:3px solid #cad5e2 }
+#stats b { display:block; font-size:20px }
+#stats .critical { border-color:var(--path); color:var(--path) }
+p { margin:10px 0; font-size:13px; color:var(--muted) }
+p.warn { color:#805000; background:#fff2d4; padding:8px 12px; border-radius:6px }
+section { background:white; border:1px solid var(--line); border-radius:12px; overflow:hidden; box-shadow:0 3px 10px #172d4a06 }
+#legend { padding:12px 16px; gap:8px 16px }
+#legend b:before { content:''; display:inline-block; width:14px; height:7px; background:var(--ink); margin-right:6px; border-radius:2px }
+#chain { display:flex; gap:8px; align-items:center; overflow:auto; white-space:nowrap; color:var(--path); font-size:13px; margin:10px 0 }
+#chain button:hover { text-decoration:underline }
+label { cursor:pointer; margin-left:auto } input { vertical-align:middle; accent-color:var(--work) }
+#scroll { overflow:auto; max-height:48vh; --left:192px; --col:78px; border-top:1px solid var(--line) }
+#grid { min-width:780px; position:relative }
+button { font:inherit; color:inherit; cursor:pointer; border:none; background:none; padding:0 }
+.row { width:100%; display:grid; grid-template-columns:var(--left) 1fr repeat(3,var(--col)); align-items:center;
+       height:52px; text-align:right; font-size:13px; border-bottom:1px solid var(--line); background:white }
+.row > span { padding-right:12px }
+.row:hover { background:#f6f9fb }
+.row[aria-pressed=true] { background:#eaf2fd; box-shadow:inset 3px 0 #3163a4 }
+.row:focus-visible { outline:2px solid #3163a4; outline-offset:-2px }
+.row.head { position:sticky; top:0; height:34px; background:#f6f8fb; z-index:4; font-size:12px }
+.name { text-align:left; padding-left:14px; position:sticky; left:0; z-index:3; background:inherit; box-shadow:inherit; height:100%; align-content:center }
+.name b,.name small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.critical b, .failed { color:var(--path) } .running,.ready { color:var(--work) }
+.track { position:relative; height:100%; margin:0 24px; background:linear-gradient(to right,var(--line) 1px,transparent 1px) 0 0/25% 100%; border-right:1px solid var(--line) }
+.track i { position:absolute; top:50%; transform:translateY(-50%); height:14px; min-width:4px; border-radius:4px; z-index:2; box-shadow:0 0 0 1px white }
+.track i.wait { height:4px; min-width:1px }
+.track i.running { background-image:repeating-linear-gradient(120deg,#ffffff50 0 3px,transparent 3px 8px) }
+.track i.failed,.track i.parked { opacity:.62; border:1px dashed #492218 }
+.track em { position:absolute; top:50%; transform:translate(-50%,-50%); font-style:normal }
+svg { overflow:visible; position:absolute; top:34px; left:calc(var(--left) + 24px); width:calc(100% - var(--left) - 3 * var(--col) - 49px); pointer-events:none; z-index:1 }
+#detail { padding:14px 16px; overflow-wrap:anywhere }
+#links { margin:8px 0; gap:6px }
+#links button { color:#204a7e; padding:3px 8px; background:#edf3fa; border-radius:5px; overflow-wrap:anywhere }
+#links button:hover { text-decoration:underline }
+.attempt { display:grid; grid-template-columns:30px 2fr 1fr 2fr 1fr; gap:8px; border-top:1px solid var(--line); padding:7px 0; font-size:13px }
+@media(max-width:600px) { #scroll { --left:145px } .attempt { font-size:12px; grid-template-columns:20px 2fr 1fr 1.5fr 1fr } }
+</style>
+<main>
+<header><h1></h1><span id="phase"></span></header>
+<div id="stats"></div><div id="note"></div>
+<section><div id="legend"></div><div id="scroll"><div id="grid"></div></div>
+<div id="detail" aria-live="polite"></div></section>
+</main>
+<script type="application/json" id="report">__REPORT__</script>
+<script>
+'use strict';
+const $ = selector => document.querySelector(selector);
+const report = JSON.parse($('#report').textContent), tasks = report.tasks;
+const ko = navigator.language.startsWith('ko'), t = (en,kr) => ko ? kr : en;
+document.documentElement.lang = t('en','ko');
+document.title = $('h1').textContent = t('Work timeline','작업 타임라인');
+const statusText = value => ko ? ({done:'완료',running:'진행 중',ready:'준비',blocked:'선행 작업 대기',failed:'실패',parked:'보류',
+    stopped:'종료',interrupted:'중단','for-review':'검토 후보',work:'작업',consult:'자문',decide:'판단',stop:'종료',
+    take:'작업 시작',wait:'진행 중인 작업 대기',resolve:'문제 해결',complete:'완료',plan:'계획'})[value] ?? value : value;
+function add(parent,tag,text='',cls='') {
+    const item = document.createElement(tag);
+    item.className = cls; item.textContent = text; parent.append(item);
+    return item;
+}
+function time(ms) {
+    if (ms == null) return '—';
+    if (ms < 1000) return Math.round(ms)+'ms';
+    if (ms < 60000) return +(ms/1000).toFixed(3)+'s';
+    return Math.floor(ms/60000)+'m'+Math.floor(ms/1000%60)+'s';
+}
+const stamp = report.as_of_ms, chain = report.critical_path;
+$('#phase').textContent = [stamp && new Date(stamp).toLocaleString(), report.phase && t('Phase: ','단계: ')+statusText(report.phase),
+    !report.candidates && t('Queue: ','대기열: ')+statusText(report.next)].filter(Boolean).join('  ·  ');
+const critical = t('Critical path','임계 경로'), delay = t('Ready delay','준비 후 대기'), active = t('Active','작업 시간');
+for (const [label,value] of [[t('Done','완료'),tasks.filter(r=>r.status==='done').length+' / '+tasks.length],
+    [t('Elapsed','경과'),time(report.elapsed_ms)],[critical,time(report.critical_ms)],
+    [t('Peak concurrency','최대 동시 작업'),report.peak],[t('Overlap (2+)','동시 작업 시간 (2+)'),time(report.parallel_ms)]]) {
+    const tile = add($('#stats'),'div','',label===critical?'critical':'');
+    add(tile,'small',label); add(tile,'b',value);
+}
+if (report.candidates) {
+    const outcomes=Object.entries(report.candidates).map(([n,value])=>`${n} · ${statusText(value)}`);
+    if (outcomes.length) add($('#note'),'p',t('Candidates: ','후보: ')+outcomes.join(' / '));
+}
+if (!tasks.length) {
+    $('section').hidden = true;
+    add($('#note'),'p',t('No tasks planned yet.','계획된 작업이 없습니다.'));
+} else {
+    add($('#note'),'p',(report.provisional?t('Provisional. ','잠정 결과입니다. '):'') +
+        t('Based on attempt intervals, not CPU time. Gaps between attempts and future work are excluded from the path.',
+          '시도별 경과 시간을 사용합니다. CPU 사용 시간이 아닙니다. 임계 경로에서 시도 사이의 공백과 앞으로 할 일은 제외합니다.'),report.provisional?'warn':'');
+    draw();
+}
+function draw() {
+    function jump(id) {
+        const row=buttons.get(id);
+        row.click(); row.focus(); row.scrollIntoView({block:'center',inline:'nearest'});
+    }
+    if (chain.length) {
+        const strip=add($('#note'),'div'); strip.id='chain';
+        add(strip,'b',critical+':');
+        chain.forEach((id,i)=>{
+            if (i) strip.append('→');
+            add(strip,'button',id).onclick=()=>jump(id);
+        });
+    }
+    const grid = $('#grid'), buttons = new Map(), path = new Set(chain);
+    const end = a => Math.max(a.start_ms,a.end_ms ?? stamp);
+    const first = r => r.attempts[0]?.start_ms ?? stamp;
+    const last = r => r.attempts.length ? end(r.attempts.at(-1)) : stamp;
+    const start = Math.min(...tasks.map(r=>first(r)-(r.ready_delay_ms ?? 0)));
+    const span = Math.max(...tasks.map(last))-start;
+    const x = ms => span ? 1000*(ms-start)/span : 0;
+    for (const [label,ink] of [[active,'work'],[critical,'path'],[delay,'delay']])
+        add($('#legend'),'b',label).style.setProperty('--ink',`var(--${ink})`);
+    const label = add($('#legend'),'label'), toggle = add(label,'input');
+    toggle.type='checkbox'; toggle.checked=true; label.append(t(' Dependencies',' 의존 관계'));
+    const head = add(grid,'div','','row head');
+    add(head,'span',t('Task / worker','작업 / 담당자'),'name');
+    const scale = add(head,'span','','track');
+    for (let i=0; i<=(span?4:0); i++) add(scale,'em',time(span*i/4)).style.left=i*25+'%';
+    for (const name of [active,delay,t('Slack','여유 시간')]) add(head,'span',name);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox',`0 0 1000 ${52*tasks.length}`); svg.setAttribute('preserveAspectRatio','none');
+    svg.style.height=52*tasks.length+'px'; grid.append(svg);
+    toggle.onchange = () => svg.style.display=toggle.checked?'':'none';
+    const edges = [], index = new Map(tasks.map((r,i)=>[r.id,i]));
+    tasks.forEach((r,i)=>{
+        const row = add(grid,'button','',path.has(r.id)?'row critical':'row');
+        buttons.set(r.id,row); row.onclick=()=>select(r);
+        const name = add(row,'span','','name'); add(name,'b',r.id);
+        add(name,'small',[statusText(r.status),r.attempts.at(-1)?.owner].filter(Boolean).join(' · '),r.status);
+        const track = add(row,'span','','track');
+        function bar(from,to,ink,cls,title) {
+            const item = add(track,'i','',cls); item.title=title;
+            Object.assign(item.style,{left:x(from)/10+'%',width:(x(to)-x(from))/10+'%',backgroundColor:`var(--${ink})`});
+        }
+        if (r.ready_delay_ms) bar(first(r)-r.ready_delay_ms,first(r),'delay','wait',delay+' '+time(r.ready_delay_ms));
+        for (const a of r.attempts) bar(a.start_ms,end(a),path.has(r.id)?'path':'work',a.status,
+            `${a.owner} · ${statusText(a.status)} · ${time(end(a)-a.start_ms)}`);
+        for (const ms of [r.duration_ms,r.ready_delay_ms,r.slack_ms]) add(row,'span',time(ms));
+        for (const dep of r.needs) {
+            const j=index.get(dep), y=j*52+26, z=i*52+26, mid=z-26;
+            const edge=document.createElementNS(svg.namespaceURI,'path');
+            const onPath=path.has(r.id) && chain[chain.indexOf(r.id)-1]===dep;
+            edge.setAttribute('d',`M${x(last(tasks[j]))} ${y} V${mid} H${x(first(r))} V${z-9} m-5 -6 l5 6 5 -6`);
+            edge.setAttribute('stroke',onPath?'var(--path)':'#8495a9'); edge.setAttribute('fill','none');
+            edge.setAttribute('vector-effect','non-scaling-stroke');
+            if (r.missing.includes(dep)) edge.setAttribute('stroke-dasharray','4 3');
+            edges.push({edge,dep,to:r.id,onPath});
+            svg.append(edge);
+        }
+    });
+    function select(r) {
+        for (const [id,row] of buttons) row.setAttribute('aria-pressed',id===r.id);
+        for (const {edge,dep,to,onPath} of edges) {
+            const related = dep===r.id || to===r.id;
+            edge.style.opacity = related || onPath ? 1 : .4;
+            edge.style.strokeWidth = related ? 2.4 : onPath ? 2 : 1.4;
+        }
+        const detail=$('#detail'); detail.replaceChildren();
+        add(detail,'h2',r.id+' · '+statusText(r.status)+(path.has(r.id)?' · '+critical:''));
+        if (r.max_saving_ms != null) add(detail,'p',
+            t('Shortening only this task can reduce the recorded path by at most ',
+              '이 작업만 줄였을 때 임계 경로를 단축할 수 있는 최대 시간: ') + time(r.max_saving_ms));
+        const links=add(detail,'div'); links.id='links';
+        for (const [text,ids] of [[t('Needs','선행'),r.needs],[t('Unlocks','후속'),tasks.filter(a=>a.needs.includes(r.id)).map(a=>a.id)]]) {
+            add(links,'span',text+(ids.length?'':' —'));
+            for (const id of ids) add(links,'button',id).onclick=()=>jump(id);
+        }
+        if (!r.attempts.length) return add(detail,'small',t('No attempts yet.','아직 시도하지 않았습니다.'));
+        const line = cells => { const row=add(detail,'div','','attempt'); for (const cell of cells) add(row,'span',cell); };
+        line(['#',t('Worker','담당자'),t('Status','상태'),t('Start → end','시작 → 종료'),active]);
+        r.attempts.forEach((a,i)=>line([a.number ?? i+1,a.owner,[statusText(a.status),a.outcome].filter(Boolean).join(' · '),
+            time(a.start_ms-start)+' → '+(a.end_ms==null?t('now','현재'):time(end(a)-start)),time(end(a)-a.start_ms)]));
+    }
+    select(tasks.find(r=>r.status==='running') ?? tasks[0]);
+}
+</script>
+</html>

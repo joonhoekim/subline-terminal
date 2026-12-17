@@ -586,6 +586,12 @@ In a trusted clone, ask the agent, for example: “Set the goal to making the un
 - The working agent decides whether to continue. Continuing resets the count. A refusal to do more after advice counts once. Another refusal needs another consultation. Errors do not count. The defaults are two consecutive refusals and at most eight consultations. Give different limits in the request. Neither limit means the goal is proved complete.
 - This skill works on macOS and Linux with Python 3, subline-terminal and a configured Freehand. The goal, evidence, advice and decisions stay in the private temporary folder the helper creates. It does not change the permissions of the working agent or make a copy of the work. To use it in another trusted project, copy the entire `.agents/skills/slt-goal/` folder to the same place in that project. `subline-terminal skill install` installs the terminal skill, not this one.
 
+For separable work the agent records tasks and prerequisites. It takes a ready task with the most steps on a path ahead. A parked or failed task does not block independent work. Consultations and decisions are recorded automatically.
+
+With the run folder as `RUN`, `python3 .agents/skills/slt-goal/scripts/goal.py report RUN --brief` shows owners, blockers and the critical path. Omit the option for JSON with each attempt or use `--html` for an offline snapshot. Reports contain task and owner identifiers, not the goal, evidence or conversations.
+
+The critical path has the longest sum of elapsed attempt times along the declared dependencies. It includes waits within attempts but not delays before the first attempt or between retries. `max_saving_ms` bounds the reduction in path length from shortening one task alone. It does not predict completion time or productivity.
+
 ### Finding the next task with Freehand
 
 In a trusted clone of subline-terminal on macOS or Linux, `tools/autonomy.py` looks for small fixes and missing tests in the terminal core. It uses Freehand with the account and model already set up. It needs Python 3.11 or later, Git, tar, rustfmt and the Cargo dependencies for `subline-terminal-core` cached for offline use.
@@ -599,7 +605,8 @@ tools/autonomy.py diff            # the latest run's reviewed changes
 ```
 
 - The sidebar shows the current stage. `--ko` gives the report in Korean. `--minutes 15 --tasks 3` are the defaults. A parked task counts towards the limit. A single Freehand turn or build has at most four minutes.
-- Each search sees the results so far. It can stop early, leave a task for a decision, or find another task without waiting. Each attempt starts with a copy of the starting commit and the patches accepted in this run, not your uncommitted changes.
+- `tools/autonomy.py map` prints JSON with timings and outcomes for discovery, work, checks and reviews in the latest run. Add `--html` for the same record in a browser. Neither calls a model.
+- Each search sees earlier results, recent step durations and the remaining time budget. It can stop early, leave a task for a decision, or find another task without waiting. Each attempt starts with a copy of the starting commit and the patches accepted in this run, not your uncommitted changes.
 - A patch needs clean whitespace and formatting, a passing core unit suite and a review in another Freehand conversation. A worker gets at most one more turn for repairs. Review is not proof of completion.
 - The folder printed at the start holds the report, check logs and, if there are changes for review, `review.patch`. The runner does not apply the patch to your checkout. Inspect it before applying it. `report` and `diff` need no model calls.
 

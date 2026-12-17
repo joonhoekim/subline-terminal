@@ -33,6 +33,63 @@ class Decisions(unittest.TestCase):
         n = number or len(self.state['rounds'])
         goal.update(self.state, argparse.Namespace(command='decide', round=n, decision=choice), 'my reason')
 
+    def task(self, command, text='', **options):
+        return goal.dispatch(self.state, argparse.Namespace(command=command, **options), text)
+
+    def test_a_decision_to_continue_precedes_the_next_batch(self):
+        self.state['working_since'] = 1
+        self.check()
+        with self.assertRaises(ValueError):
+            self.task('plan', '{"fix": []}')
+        self.decide('continue')
+        self.task('plan', '{"fix": [], "check": ["fix"]}')
+        for task in ('fix', 'check'):
+            claim = self.task('take', by='one', task=None)
+            self.assertEqual(claim['claim'], task)
+            self.task('finish', task=task, attempt=1, result='done')
+        self.check()
+        self.decide('decline')
+        report = goal.worklog.Work(self.state).report()
+        self.assertEqual(report['critical_path'], ['@work-1', '@consult-1', '@decide-1', 'fix', 'check',
+                                                   '@consult-2', '@decide-2'])
+        self.assertEqual(report['tasks'][2]['attempts'][0]['outcome'], 'continue')
+        html = goal.worklog.html(report)
+        for text in ('a clear text', 'the current text', 'my reason', '__REPORT__'):
+            self.assertNotIn(text, html)
+
+    def test_retry_after_consultation_preserves_attempt_numbers_and_the_decision_edge(self):
+        self.task('plan', '{"build": [], "test": ["build"]}')
+        self.task('take', task=None, by='one')
+        self.task('finish', task='build', attempt=1, result='failed')
+        self.check()
+        self.decide('continue')
+        self.task('retry', task='build')
+        claim = self.task('take', task=None, by='two')
+        self.assertEqual(claim['attempt'], 2)
+        with self.assertRaises(ValueError):
+            self.task('finish', task='build', attempt=1, result='done')
+        self.task('finish', task='build', attempt=2, result='done')
+        report = goal.worklog.Work(self.state).report()
+        self.assertEqual(report['ready'], ['test'])
+        self.assertEqual(report['critical_path'], ['@consult-1.build', '@consult-1', '@decide-1', 'build'])
+
+    def test_no_advice_while_there_is_work_to_take_or_in_flight(self):
+        self.task('plan', '{"build": []}')
+        with self.assertRaises(ValueError):
+            self.check()
+        self.task('take', task=None, by='one')
+        with self.assertRaises(ValueError):
+            self.check()
+        self.adviser.assert_not_called()
+        self.task('finish', task='build', attempt=1, result='parked')
+        self.check()
+        self.assertEqual(self.state['next'], 'decide')
+
+    def test_plan_rejects_a_repeated_name_before_recording_any_task(self):
+        with self.assertRaises(ValueError):
+            self.task('plan', '{"one": [], "one": ["two"], "two": []}')
+        self.assertEqual(self.state['tasks'], {})
+
     def test_two_refusals_need_two_consultations(self):
         self.check()
         self.assertEqual(self.state['streak'], 0)

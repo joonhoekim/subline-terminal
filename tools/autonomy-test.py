@@ -47,7 +47,10 @@ class Runs(unittest.TestCase):
         self.file = Path('crates/core/src/lib.rs')
         (root / self.file).parent.mkdir(parents=True)
         (root / self.file).write_text('original\n')
-        self.runbook = autonomy.Run(Path(tmp), 1, False)
+        self.enterContext(patch.object(autonomy, 'RUNS', Path(tmp)))
+        folder = Path(tmp) / 'run'
+        folder.mkdir()
+        self.runbook = autonomy.Run(folder, 1, False)
         for args in [('init', '-q'), ('add', '.'), ('-c', 'user.name=test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture')]:
             self.runbook.git(*args, cwd=root)
         (root / self.file).write_text('unsaved\n')
@@ -89,11 +92,42 @@ class Runs(unittest.TestCase):
         self.assertIn('format', self.prompts[2][0])
         self.assertIn('+repair', self.runbook.patch.read_text())
 
+    def test_discovery_gets_the_budget_and_timings_without_exporting_the_brief(self):
+        self.turns(('try', 'private task', ''), ('submit', '', 'secret edit'), ('revise', '', ''),
+                   ('submit', '', 'repair'), ('accept', '', ''), ('stop', 'end', ''))
+        self.assertEqual(self.runbook.execute(2), 0)
+        self.assertIn('remaining_s', self.prompts[-1][0])
+        self.assertIn('1.2.review', self.prompts[-1][0])
+        state = (self.runbook.folder / 'work.json').read_text()
+        self.assertNotIn('private task', state)
+        self.assertNotIn('secret edit', state)
+        graph = autonomy.worklog.Work(json.loads(state)).report()
+        self.assertEqual(graph['critical_path'][-1], '2.discover')
+        self.assertEqual([t['attempts'][0]['outcome'] for t in graph['tasks']],
+                         ['try', 'submit', 'passed', 'revise', 'submit', 'passed', 'accept', 'stop'])
+
+    def test_map_during_a_turn_has_a_running_attempt_then_records_the_timeout(self):
+        def timeout(*args):
+            state = json.loads((self.runbook.folder / 'work.json').read_text())
+            self.assertEqual(autonomy.worklog.Work(state).report()['running'], ['1.discover'])
+            raise sp.TimeoutExpired('freehand', 240)
+
+        self.runbook.ask = timeout
+        self.assertEqual(self.runbook.execute(1), 124)
+        state = json.loads((self.runbook.folder / 'work.json').read_text())
+        self.assertEqual(state['phase'], 'interrupted')
+        self.assertEqual(state['tasks']['1.discover']['attempts'][0]['outcome'], 'timeout')
+
     def test_review_cannot_replace_the_checked_patch(self):
         self.turns(('try', 'one', ''), ('submit', '', 'edit'), ('accept', '', 'not tested'))
         self.assertEqual(self.runbook.execute(1), 0)
         self.assertFalse(self.runbook.patch.exists())
         self.assertEqual(self.runbook.history[0]['status'], 'Parked')
+        with patch.object(sys, 'argv', ['autonomy.py', 'map']), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(autonomy.main(), 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report['candidates'], {'1': 'parked'})
+        self.assertEqual(report['tasks'][-1]['attempts'][0]['outcome'], 'accept')
 
     def test_two_review_requests_exhaust_the_repair_budget(self):
         self.turns(('try', 'one', ''), ('submit', '', 'first'), ('revise', '', ''),

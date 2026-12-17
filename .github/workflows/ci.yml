@@ -57,6 +57,7 @@ jobs:
           python3 tools/test-check.py
           python3 tools/autonomy-test.py
           python3 tools/goal-test.py
+          python3 tools/worklog-test.py
       - run: cargo clippy --locked --all-targets -- -D warnings
 
   test:

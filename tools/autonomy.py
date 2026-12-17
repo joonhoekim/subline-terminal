@@ -16,6 +16,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / 'target' / 'autonomy'
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / '.agents/skills/slt-goal/scripts'))
+import worklog
+
 RULES = '''You are maintaining subline-terminal on a disposable copy. Work inside this folder only.
 Read relevant AGENTS.md rules explicitly. Inspect the design, roadmap, tests and implementation.
 Never decide open questions, change behaviour beyond documented contracts or weaken tests.
@@ -105,9 +109,42 @@ class Run:
         self.deadline = self.start + minutes * 60
         self.history = []
         self.count = 0
+        self.graph = worklog.Work({})
+        self.outcomes = {}
         self.patch = folder / 'review.patch'
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(('SUBLINE_', 'GIT_', 'FREEHAND_SESSION'))}
         self.env.update(CARGO_NET_OFFLINE='true', GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+
+    def publish(self, phase):
+        draft = self.folder / 'work.pending'
+        draft.write_text(json.dumps(dict(tasks=self.graph.tasks, phase=phase, candidates=self.outcomes)), encoding='utf-8')
+        draft.replace(self.folder / 'work.json')
+
+    def measure(self, key, owner, operation, *args):
+        """An attempt's outcome feeds the next step, even when a candidate is rejected."""
+        start = worklog.now()
+        step = self.graph.stage(key, owner, start, None, None)
+        self.publish('running')
+        outcome = 'interrupted'
+        try:
+            result = operation(*args)
+            if owner == 'check':
+                outcome = 'repair' if result else 'passed'
+            else:
+                outcome = result[1]
+            return result
+        except (TimeoutError, sp.TimeoutExpired):
+            outcome = 'timeout'
+            raise
+        except Park:
+            outcome = 'park'
+            raise
+        except Exception:
+            outcome = 'error'
+            raise
+        finally:
+            step.update(end_ms=max(start, worklog.now()), status='done', outcome=outcome)
+            self.publish('running')
 
     def text(self, en, ko):
         return ko if self.ko else en
@@ -202,7 +239,8 @@ class Run:
         previous = b''
         for attempt in (1, 2):
             self.show(self.text('Working', '작업 중') if attempt == 1 else self.text('Revising', '수정 중'))
-            session, decision, _, evidence = self.ask(prompt, ('submit', 'park'), session)
+            session, decision, _, evidence = self.measure(
+                f'{number}.{attempt}.work', 'worker', self.ask, prompt, ('submit', 'park'), session)
             if decision == 'park':
                 raise Park(evidence)
             diff = self.changes()
@@ -210,10 +248,12 @@ class Run:
                 raise Park(self.text('No new change', '새 변경 없음'))
             previous = diff
             self.show(self.text('Checking', '검증 중'))
-            reason = self.verify(number, attempt)
+            reason = self.measure(f'{number}.{attempt}.check', 'check', self.verify, number, attempt)
             if not reason:
                 self.show(self.text('Independent review', '독립 검토 중'))
-                _, verdict, _, reason = self.ask(REVIEW + goal + '\n' + diff.decode(), ('accept', 'revise', 'park'))
+                _, verdict, _, reason = self.measure(
+                    f'{number}.{attempt}.review', 'reviewer', self.ask, REVIEW + goal + '\n' + diff.decode(),
+                    ('accept', 'revise', 'park'))
                 if self.changes() != diff:
                     raise Park('Patch changed during verification or review')
                 if verdict == 'accept':
@@ -236,7 +276,15 @@ class Run:
             self.show(f'[{number}/{limit}] ' + self.text('Looking for the next task', '다음 작업 탐색 중'))
             with tempfile.TemporaryDirectory(prefix='autonomy-') as temp:
                 self.checkout(Path(temp), base)
-                _, decision, title, reason = self.ask(DISCOVER + json.dumps(self.history, ensure_ascii=False), ('try', 'park', 'stop'))
+                timing = self.graph.report()
+                budget = dict(remaining_s=max(0, int(self.deadline - time.monotonic())),
+                              last_steps_ms={t['id']: t['duration_ms'] for t in timing['tasks'][-7:]})
+                prompt = ('Use the observed durations and remaining budget to choose a tractable task. '
+                          'Durations are not guarantees. If there are earlier steps, briefly state in reason '
+                          'how their cost affects this choice. ' + json.dumps(budget) + '\n' + DISCOVER
+                          + json.dumps(self.history, ensure_ascii=False))
+                _, decision, title, reason = self.measure(f'{number}.discover', 'scout', self.ask, prompt,
+                                                          ('try', 'park', 'stop'))
                 if self.changes():
                     raise ValueError('Discovery changed the copy')
                 if decision == 'stop':
@@ -255,10 +303,13 @@ class Run:
                         reason = self.text('Step timed out', '단계 시간 한도 도달')
                     else:
                         reason = str(exc)
+                    self.outcomes[str(number)] = 'parked'
                     status = self.text('Parked', '보류')
                 else:
+                    self.outcomes[str(number)] = 'for-review'
                     status = self.text('For review', '검토 후보')
                     self.count += 1
+                self.publish('running')
                 self.history.append(dict(title=title, status=status, reason=reason))
                 self.show(f'{status} · {title} — {reason}')
         return self.text('Task limit', '작업 한도 도달')
@@ -276,6 +327,7 @@ class Run:
         except (Park, RuntimeError, ValueError, OSError) as exc:
             why = line(str(exc))
             code = 1
+        self.publish('stopped' if not code else 'interrupted')
         parked = len(self.history) - self.count
         counts = self.text(f'{self.count} for review, {parked} parked', f'검토 후보 {self.count}건, 보류 {parked}건')
         self.show(f'{counts} · {why}', 'error' if code else 'done')
@@ -286,16 +338,28 @@ class Run:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('run', 'report', 'diff'), nargs='?', default='run')
+    parser.add_argument('action', choices=('run', 'report', 'diff', 'map'), nargs='?', default='run')
+    parser.add_argument('--html', action='store_true', help='with map: output a standalone HTML report')
     parser.add_argument('--ko', action='store_true', help='report in Korean')
     parser.add_argument('--minutes', type=int, default=15, help='wall-clock budget (default: 15)')
     parser.add_argument('--tasks', type=int, default=3, help='candidate limit, including parked tasks (default: 3)')
     args = parser.parse_args()
+    if args.html and args.action != 'map':
+        parser.error('--html requires map')
     if args.action != 'run':
         reports = list(RUNS.glob('*/report.txt'))
         if not reports:
             parser.error('No runs yet')
         report = max(reports, key=lambda path: path.parent.name)
+        if args.action == 'map':
+            snapshot = report.with_name('work.json')
+            if not snapshot.exists():
+                parser.error('No work graph in the latest run')
+            state = json.loads(snapshot.read_text(encoding='utf-8'))
+            graph = worklog.Work(state).report()
+            graph.update(phase=state['phase'], candidates=state['candidates'], provisional=state['phase'] != 'stopped')
+            print(worklog.html(graph) if args.html else json.dumps(graph))
+            return 0
         path = report if args.action == 'report' else report.with_name('review.patch')
         if not path.exists():
             parser.error('No reviewed changes in the latest run')

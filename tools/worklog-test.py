@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Exercise the goal task graph and concurrent claims without a daemon or a model."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from copy import deepcopy
+from pathlib import Path
+from unittest.mock import patch
+
+sys.dont_write_bytecode = True
+SCRIPTS = Path(__file__).resolve().parents[1] / '.agents/skills/slt-goal/scripts'
+sys.path.insert(0, str(SCRIPTS))
+import worklog
+
+
+class Tasks(unittest.TestCase):
+    def setUp(self):
+        self.clock = self.enterContext(patch.object(worklog, 'now', return_value=100))
+        self.work = worklog.Work({})
+
+    def test_diamond_counts_both_attempts_but_not_the_gap_on_the_critical_path(self):
+        work = self.work
+        work.plan(dict(root=[], left=['root'], right=['root'], join=['left', 'right']))
+        work.take('one', 'root')
+        self.clock.return_value = 110
+        work.finish('root', 1, 'done')
+        work.take('one', 'left')
+        self.clock.return_value = 115
+        work.take('two', 'right')
+        self.clock.return_value = 120
+        work.finish('left', 1, 'failed')
+        self.clock.return_value = 130
+        work.retry('left')
+        work.take('one', 'left')
+        self.clock.return_value = 145
+        work.finish('right', 1, 'done')
+        self.clock.return_value = 155
+        work.finish('left', 2, 'done')
+        self.clock.return_value = 160
+        work.take('one', 'join')
+        self.clock.return_value = 165
+        work.finish('join', 1, 'done')
+
+        report = work.report()
+        rows = {row['id']: row for row in report['tasks']}
+        self.assertEqual(report['critical_path'], ['root', 'left', 'join'])
+        self.assertEqual(report['critical_ms'], 50)
+        self.assertEqual(report['elapsed_ms'], 65)
+        self.assertEqual(report['parallel_ms'], 20)
+        self.assertEqual(report['peak'], 2)
+        self.assertEqual(rows['left']['duration_ms'], 35)
+        self.assertEqual(rows['join']['ready_delay_ms'], 5)
+        self.assertEqual({k: v['slack_ms'] for k, v in rows.items()}, dict(root=0, left=0, right=5, join=0))
+        self.assertFalse(report['provisional'])
+        self.assertEqual(worklog.brief(report)['max_saving_ms'], dict(root=10, left=5, join=5))
+
+    def test_equal_parallel_paths_have_no_single_bottleneck(self):
+        self.work.plan(dict(a=[], b=[]))
+        self.work.take('one')
+        self.work.take('two')
+        self.clock.return_value = 190
+        report = self.work.report()
+        self.assertEqual(report['critical_ms'], 90)
+        self.assertEqual(worklog.brief(report)['max_saving_ms'], {})
+
+    def test_task_with_more_dependent_steps_precedes_an_independent_task(self):
+        self.work.plan(dict(side=[], build=[], test=['build'], release=['test']))
+        self.assertEqual(self.work.take('builder')['claim'], 'build')
+        self.assertEqual(self.work.take('other')['claim'], 'side')
+        brief = worklog.brief(self.work.report())
+        self.assertEqual(brief['blocked_by'], dict(test=['build'], release=['test']))
+        self.assertEqual(brief['in_flight']['build']['owner'], 'builder')
+
+    def test_invalid_batch_leaves_existing_work_and_adds_nothing(self):
+        self.work.plan(dict(root=[]))
+        self.work.take('one')
+        before = deepcopy(self.work.tasks)
+        for bad in (dict(a=['b'], b=['a']), dict(a=['unknown']), dict(root=[]), dict(a=['root', 'root'])):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    self.work.plan(dict(valid=['root'], **bad))
+                self.assertEqual(self.work.tasks, before)
+
+    def test_dependants_wait_for_a_successful_retry(self):
+        for result in ('failed', 'parked'):
+            with self.subTest(result=result):
+                work = worklog.Work({})
+                work.plan(dict(build=[], test=['build']))
+                work.take('one')
+                work.finish('build', 1, result)
+                self.assertEqual(work.report()[result], ['build'])
+                self.assertEqual(work.take('two')['next'], 'resolve')
+                work.retry('build')
+                self.assertEqual(work.report()['ready'], ['build'])
+                self.assertEqual(work.take('two')['attempt'], 2)
+                self.assertEqual(work.report()['blocked'], ['test'])
+                with self.assertRaises(ValueError):
+                    work.take('one', 'test')
+                work.finish('build', 2, 'done')
+                self.assertEqual(work.report()['ready'], ['test'])
+
+    def test_stale_finish_cannot_close_a_new_attempt(self):
+        self.work.plan(dict(build=[]))
+        self.work.take('one')
+        self.work.finish('build', 1, 'failed')
+        self.work.retry('build')
+        self.work.take('two')
+        with self.assertRaises(ValueError):
+            self.work.finish('build', 1, 'done')
+        self.assertEqual(self.work.report()['running'], ['build'])
+
+
+class Commands(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.cmd = [sys.executable, '-B', SCRIPTS / 'goal.py']
+        start = subprocess.run([*self.cmd, 'start'], input='private goal text', env=dict(os.environ, TMPDIR=folder),
+                               text=True, capture_output=True, timeout=10, check=True)
+        self.folder = json.loads(start.stdout)['run']
+        self.assertEqual(Path(self.folder).resolve().parent, Path(folder).resolve())
+        self.call('plan', '{"build": []}')
+
+    def call(self, command, text=''):
+        return subprocess.run([*self.cmd, command, self.folder], input=text, text=True,
+                              capture_output=True, timeout=10, check=True).stdout
+
+    def test_concurrent_claims_give_one_owner_the_only_task(self):
+        owners = ('one', 'two')
+        processes = []
+        try:
+            for owner in owners:
+                processes.append(subprocess.Popen([*self.cmd, 'take', self.folder, '--by', owner],
+                                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+            replies = []
+            for process in processes:
+                out, err = process.communicate(timeout=10)
+                self.assertEqual(process.returncode, 0, err)
+                replies.append(json.loads(out))
+        finally:
+            for process in processes:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate(timeout=10)
+        self.assertCountEqual([r['claim'] for r in replies], ['build', None])
+        winner = next(owner for owner, reply in zip(owners, replies) if reply['claim'])
+        attempts = json.loads(self.call('report'))['tasks'][0]['attempts']
+        self.assertEqual([a['owner'] for a in attempts], [winner])
+
+    def test_report_omits_the_private_goal(self):
+        self.assertEqual(json.loads(self.call('status'))['goal'], 'private goal text')
+        report = self.call('report')
+        self.assertEqual(json.loads(report)['ready'], ['build'])
+        self.assertNotIn('private goal text', report)
+
+
+if __name__ == '__main__':
+    unittest.main()
