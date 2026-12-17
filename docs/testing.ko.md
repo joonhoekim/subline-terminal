@@ -179,7 +179,7 @@ echo "png $dir/look.png" | nc -U $dir/probe
 
 ## Design Lab
 
-macOS에서 `tools/design-lab.py`를 실행하고 `target/design-lab/index.html`을 연다. 기본 설정과 Golden Tree Light를 비교한다. 설정 파일을 하나 주면 기본 설정과, 둘 주면 둘을 서로 비교한다.
+macOS에서 `tools/design-lab.py`를 실행하고 `target/design-lab/index.html`을 연다. 기본 설정과 Golden Tree Light를 비교한다. 설정 파일을 하나 주면 기본 설정과, 여러 개 주면 A와 B에서 각각 고른다.
 
 ```sh
 tools/design-lab.py a.toml b.toml --width 1024 --height 594 --scale 2
@@ -187,9 +187,9 @@ tools/design-lab.py a.toml b.toml --width 1024 --height 594 --scale 2
 
 창의 논리 크기와 배율(1, 2)을 정할 수 있다. 기본은 `colors.theme`을 쓰며 `--appearance light`나 `--appearance dark`로 모드별 테마도 볼 수 있다. 사용자 테마는 설정 파일 옆 `colors/`에서 읽는다.
 
-`--out`은 갤러리와 PNG를 쓸 폴더다. `1`–`3`으로 장면을 고르고 `A`, `B`로 한쪽만 보거나 Space로 나란히 본다. 그림을 누르면 원본을 연다.
+`--out`은 갤러리와 PNG를 쓸 폴더다. `1`–`3`으로 장면을 고르고 `A`, `B`로 한쪽만 보거나 Space로 나란히 본다. `Actual pixels`는 PNG의 한 픽셀을 화면 한 픽셀에 맞추고 `2×`는 두 배로 확대한다. 한쪽을 스크롤하면 다른 쪽도 같은 곳을 보여 준다. 그림을 누르면 원본을 연다.
 
-각 설정을 별도 프로세스에서 읽고 같은 예시 세션을 창의 Metal 렌더러로 그린다. 실제 데몬에 연결하지 않으며 화면에 보이는 명령을 실행하지 않는다. 글꼴은 설치된 것 중에서 고르므로 같은 기기에서 비교한다.
+각 설정을 별도 프로세스에서 읽고 같은 예시 세션을 창의 Metal 렌더러로 그린다. 실제 데몬에 연결하지 않으며 화면에 보이는 명령을 실행하지 않는다. `--fonts DIR`로 그 실행에서만 폴더의 글꼴을 추가한다. 시스템의 글꼴도 쓰므로 같은 기기에서 비교한다.
 
 ## 스크린샷
 

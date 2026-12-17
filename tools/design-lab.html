@@ -6,22 +6,41 @@
 <style>
 :root { color-scheme: dark; font: 14px system-ui, sans-serif; background:#191a1b; color:#eeeee9; --lime:#c7ef89 }
 body { margin:0 auto; padding:clamp(16px,3vw,56px); max-width:2400px }
-header, nav, section, footer, figcaption { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+[hidden] { display:none !important }
+header, nav, section, footer { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
 header, nav, footer { justify-content:space-between }
-code, footer, kbd, figcaption { font:13px ui-monospace, monospace; color:#b2b2ad }
+code, footer, figcaption { font:13px ui-monospace, monospace; color:#b2b2ad }
 h1 { font-size:24px; font-weight:550; margin:0; letter-spacing:-.7px }
-h1::before { content:""; display:inline-block; width: .48em; height:.76em; margin-right:.48em; background:var(--lime) }
+h1::before { content:""; display:inline-block; width:.48em; height:.76em; margin-right:.48em; background:var(--lime) }
 nav { margin:24px 0; border-top:1px solid #38393a; padding-top:20px }
 section { gap:4px }
-button { background:none; font:inherit; border:none; color:#bdbeb9; cursor:pointer; padding:7px 12px; border-radius:6px }
+button, select { font:inherit; border-radius:6px }
+button { background:none; border:none; color:#bdbeb9; cursor:pointer; padding:7px 12px }
 button:hover { background:#303234; color:white }
 button[aria-pressed=true] { background:#3b3c3e; color:white }
-#view button[aria-pressed=true] { color:var(--lime) }
-main { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,490px),1fr)); gap:24px }
+#view button[aria-pressed=true], #zoom button[aria-pressed=true], b { color:var(--lime) }
+#variants { margin:-6px 0 24px; gap:12px 20px }
+label { display:flex; align-items:baseline; gap:8px; min-width:0 }
+label b { white-space:nowrap }
+select { min-width:0; background:#252627; color:inherit; border:1px solid #454647; padding:6px 8px }
+main { display:grid; grid-template-columns:minmax(0,1fr); gap:24px }
+@media (min-width:1060px) {
+  main[data-view=both] { grid-template-columns:repeat(2,minmax(0,1fr)); row-gap:0 }
+  main[data-view=both] figure { display:grid; grid:subgrid / minmax(0,1fr); grid-row:span 2; align-items:start }
+}
 figure { margin:0; min-width:0 }
-figcaption { margin-bottom:10px; overflow-wrap:anywhere }
-b { color:var(--lime) }
-img { display:block; width:100%; outline:1px solid #ffffff12 }
+figcaption { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:10px }
+figcaption span { overflow-wrap:anywhere }
+figcaption b { margin-right:8px }
+figcaption a { color:inherit; white-space:nowrap; font:12px system-ui, sans-serif }
+figcaption a:hover { color:white }
+.pane { outline:1px solid #ffffff12 }
+.pane a { display:block }
+img { display:block; width:100%; height:auto }
+main.pixels .pane { overflow:auto; max-height:65vh; background:#121314 }
+main.pixels img { width:var(--image-width); height:var(--image-height); image-rendering:pixelated }
+main.pixels .pane a { width:max-content }
+@media (max-width:1059px) { main.pixels[data-view=both] .pane { max-height:42vh } }
 footer { margin-top:22px; line-height:1.8 }
 </style>
 <header><h1>Design Lab</h1><code>subline-terminal　/　@size@</code></header>
@@ -32,39 +51,138 @@ footer { margin-top:22px; line-height:1.8 }
   <section id="view" aria-label="Comparison">
     <button value="both">Side by side</button><button value="a">A</button><button value="b">B</button>
   </section>
+  <section id="zoom" aria-label="Image size">
+    <button value="0">Fit</button>
+    <button value="1" title="One display pixel per image pixel">Actual pixels</button>
+    <button value="2" aria-label="Actual pixels at 2×" title="Two display pixels per image pixel on each axis">2×</button>
+  </section>
 </nav>
-<main>
-  <figure id="a"><figcaption><b>A</b> @a@</figcaption><a target="_blank"><img alt=""></a></figure>
-  <figure id="b"><figcaption><b>B</b> @b@</figcaption><a target="_blank"><img alt=""></a></figure>
+<section id="variants" aria-label="Settings variants" hidden>
+  <label><b>Variant A</b> <select></select></label>
+  <label><b>Variant B</b> <select></select></label>
+</section>
+<template id="options">
+  @variants@
+</template>
+<main data-pixels="@pixels@">
+  <figure id="a">
+    <figcaption><span><b>A</b><span class="name"></span></span><a target="_blank" rel="noopener" aria-label="Open A’s original PNG">Original ↗</a></figcaption>
+    <div class="pane" role="region" aria-label="Image A"><a target="_blank" rel="noopener"><img alt=""></a></div>
+  </figure>
+  <figure id="b">
+    <figcaption><span><b>B</b><span class="name"></span></span><a target="_blank" rel="noopener" aria-label="Open B’s original PNG">Original ↗</a></figcaption>
+    <div class="pane" role="region" aria-label="Image B"><a target="_blank" rel="noopener"><img alt=""></a></div>
+  </figure>
 </main>
-<footer><span>1–3　Scene　　 A / B　Focus　　 Space　Compare</span><span>Open an image for the original PNG ↗</span></footer>
+<footer><span>1–3　Scene　　 A / B　Focus　　 Space　Compare</span><span>In pixel modes, scroll either image to pan both.</span></footer>
 <script>
+const main = document.querySelector('main');
+const [width, height] = main.dataset.pixels.split(' ').map(Number);
+const options = document.querySelector('#options').content;
+const figures = [...main.querySelectorAll('figure')];
+const sides = [...document.querySelectorAll('#variants select')].map((picker, i) => {
+  const fig = figures[i];
+  const pane = fig.querySelector('.pane');
+  const img = pane.querySelector('img');
+  const name = fig.querySelector('.name');
+  const links = fig.querySelectorAll('a');
+  picker.append(options.cloneNode(true));
+  picker.selectedIndex = i;
+  img.width = width;
+  img.height = height;
+  const side = {fig, pane, picker, img, name, links};
+  picker.addEventListener('change', () => showImage(side));
+  pane.addEventListener('scroll', () => syncScroll(fig, pane));
+  return side;
+});
+document.querySelector('#variants').hidden = sides[0].picker.length <= 2;
+
+let scene = 'panes';
+let zoom = 0;
+let factor = 1;
+let offset = [0, 0];
+const aligned = new WeakMap();
+
+function showImage({picker, img, name, links}) {
+  const label = picker.selectedOptions[0].textContent;
+  const src = `${picker.value}-${scene}.png`;
+  name.textContent = label;
+  img.alt = `${label} — ${scene}`;
+  img.src = src;
+  for (const link of links) link.href = src;
+}
+
+function alignScroll(x, y) {
+  const panes = sides.filter(({fig}) => !fig.hidden).map(({pane}) => pane);
+  x = Math.max(0, Math.min(x, ...panes.map(pane => pane.scrollWidth - pane.clientWidth)));
+  y = Math.max(0, Math.min(y, ...panes.map(pane => pane.scrollHeight - pane.clientHeight)));
+  for (const pane of panes) {
+    if (pane.scrollLeft !== x || pane.scrollTop !== y) pane.scrollTo(x, y);
+    aligned.set(pane, [pane.scrollLeft, pane.scrollTop]);
+  }
+  offset = aligned.get(panes[0]);
+}
+
+function syncScroll(fig, pane) {
+  if (!zoom || fig.hidden) return;
+  const {scrollLeft: x, scrollTop: y} = pane;
+  const [left, top] = aligned.get(pane) ?? [];
+  if (x !== left || y !== top) alignScroll(x, y);
+}
+
+function resizePixels() {
+  if (!zoom) return;
+  const next = zoom / window.devicePixelRatio;
+  main.style.setProperty('--image-width', `${width * next}px`);
+  main.style.setProperty('--image-height', `${height * next}px`);
+  alignScroll(offset[0] * next / factor, offset[1] * next / factor);
+  factor = next;
+}
+
 function select(group, value) {
   for (const button of document.querySelectorAll(`#${group} button`)) {
     button.setAttribute('aria-pressed', button.value === value);
   }
-  for (const fig of document.querySelectorAll('figure')) {
-    if (group === 'view') {
-      fig.hidden = value !== 'both' && value !== fig.id;
-    } else {
-      const img = fig.querySelector('img');
-      img.alt = `${fig.textContent} — ${value}`;
-      img.src = fig.querySelector('a').href = `${fig.id}-${value}.png`;
+  if (group === 'scene') {
+    scene = value;
+    sides.forEach(showImage);
+  } else if (group === 'view') {
+    main.dataset.view = value;
+    for (const {fig} of sides) fig.hidden = value !== 'both' && value !== fig.id;
+    if (zoom) alignScroll(...offset);
+  } else {
+    zoom = Number(value);
+    main.classList.toggle('pixels', zoom !== 0);
+    for (const {pane} of sides) {
+      if (zoom) pane.tabIndex = 0;
+      else pane.removeAttribute('tabindex');
     }
+    resizePixels();
   }
 }
-for (const button of document.querySelectorAll('button')) {
+for (const button of document.querySelectorAll('nav button')) {
   button.onclick = () => select(button.parentElement.id, button.value);
 }
-const keys = ['1', '2', '3', ' ', 'a', 'b'];
+const shortcuts = {1: ['scene', 'panes'], 2: ['scene', 'sessions'], 3: ['scene', 'commands'],
+                   ' ': ['view', 'both'], a: ['view', 'a'], b: ['view', 'b']};
 document.addEventListener('keydown', event => {
-  if (event.metaKey || event.ctrlKey || event.altKey) return;
-  const index = keys.indexOf(event.key.toLowerCase());
-  if (index < 0) return;
+  if (event.metaKey || event.ctrlKey || event.altKey || event.target.closest?.('select')) return;
+  const key = event.key.toLowerCase();
+  if (!Object.hasOwn(shortcuts, key)) return;
   event.preventDefault();
-  document.querySelectorAll('button')[index].click();
+  select(...shortcuts[key]);
 });
+window.addEventListener('resize', resizePixels);
+function watchDensity() {
+  const density = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+  density.addEventListener('change', () => {
+    resizePixels();
+    watchDensity();
+  }, {once:true});
+}
+watchDensity();
 select('scene', 'panes');
 select('view', 'both');
+select('zoom', '0');
 </script>
 </html>
