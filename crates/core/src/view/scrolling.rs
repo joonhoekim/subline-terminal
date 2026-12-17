@@ -221,14 +221,7 @@ impl View {
             let (left, width) = bar.thumb(pane.hscroll.px);
             let (y, h) = (bar.track.y, bar.track.h);
             let p = &self.shared.palette;
-            Label {
-                text: String::new(),
-                rect: Rect::new(left, y, width, h),
-                bg: p.foreground,
-                fg: p.foreground,
-                bold: false,
-                alpha: if place.along_held { 0.8 } else { 0.45 },
-            }
+            Label::patch(Rect::new(left, y, width, h), p.foreground, if place.along_held { 0.8 } else { 0.45 })
         });
         let mut out = self.scrollbar_labels_up(pane, &place);
         out.extend(along);
@@ -240,7 +233,7 @@ impl View {
         let p = &self.shared.palette;
         let (x, w) = (bar.track.x, bar.track.w);
         let s = self.shared.scale as f32;
-        let patch = |rect, bg, alpha| Label { text: String::new(), rect, bg, fg: bg, bold: false, alpha };
+        let patch = Label::patch;
         let mut out = Vec::new();
         let tick = |y: f32| Rect::new(x - 3.0 * s, (y - s).round(), w + 3.0 * s, (2.0 * s).max(1.0));
         out.extend(pane.prompt_lines.iter().map(|&l| patch(tick(bar.tick(l)), p.foreground, 0.5)));

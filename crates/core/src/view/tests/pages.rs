@@ -129,3 +129,36 @@ fn a_bar_of_the_colour_chosen_in_the_settings_follows_a_finger_dragged_along_it(
     assert!(rig.view.pointer.grab.is_none(), "taken by the compositor: let go");
     assert_eq!(rig.view.shared.palette.cursor, [1.0; 3]);
 }
+
+#[test]
+fn changing_style_shows_the_choice_without_leaving_settings() {
+    let mut rig = beside_sidebar(&["review"]);
+    rig.view.set_size((1540, 800));
+    rig.view.set_scale(1.25);
+    rig.view.open_settings();
+    rig.view.input_method(String::new(), Some("ui.style".into()));
+    for style in [config::Style::Editorial, config::Style::Workstation, config::Style::Classic] {
+        press_key(&mut rig, Keysym::Right);
+        assert_eq!(rig.view.shared.config.style, style);
+        assert_eq!(rig.view.page.as_ref().unwrap().style, style);
+        let area = rig.view.settings_preview().unwrap();
+        let grid = rig.view.page_grid();
+        assert!(grid.cols < rig.view.full_grid().cols);
+        assert!(rig.view.labels(&rig.view.arrangement()).iter().any(|l| l.rect.x == area.x && l.text.ends_with(style.name())));
+        let at = middle(&rig, area);
+        assert_eq!(rig.view.side_point(at), None);
+        rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+        assert!(rig.view.page.is_some());
+        assert_eq!(rig.view.pane().name, "s");
+        rig.frame();
+    }
+}
+
+#[test]
+fn the_settings_keep_the_whole_width_when_the_preview_would_cover_the_description() {
+    let mut rig = beside_sidebar(&[]);
+    rig.view.set_size((490, 480));
+    rig.view.open_settings();
+    assert!(rig.view.settings_preview().is_none());
+    assert_eq!(rig.view.page_grid(), rig.view.full_grid());
+}

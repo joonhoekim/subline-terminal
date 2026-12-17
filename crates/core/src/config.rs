@@ -127,7 +127,7 @@ fn number(v: f32) -> Value {
 }
 
 choice! {
-    /// The sidebar layout.
+    /// The layout and lettering of the window controls.
     pub(crate) enum Style {
         #[default]
         Classic = "classic",
@@ -282,7 +282,7 @@ pub(crate) const KNOBS: &[Knob] = &[
         "ui.font",
         Kind::Font { ui: true, get: |c| c.ui_font.as_deref(), set: |c, family| c.ui_font = family },
         "",
-        "The font family for proportional interface labels and sidebar session names. Enter on the page lists all installed families. If unavailable, styled sidebars use sans serif and other labels use the terminal grid",
+        "The font family for proportional interface labels and sidebar session names. Enter on the page lists all installed families. If unavailable, Editorial and Workstation use sans serif and Classic uses the terminal grid",
     ),
     knob(
         "ui.scale",
@@ -290,7 +290,12 @@ pub(crate) const KNOBS: &[Knob] = &[
         "×",
         "A multiplier for interface titles and the text of Editorial and Workstation, limited by the available height",
     ),
-    knob("ui.style", field!(Choice Style: style), "", "Which layout the sidebar uses: classic, editorial or workstation"),
+    knob(
+        "ui.style",
+        field!(Choice Style: style),
+        "",
+        "The window style: classic, editorial or workstation. Changes the controls, not the terminal font or colour theme",
+    ),
     knob(
         "ui.sidebar_width",
         field!(Number 184.0, 440.0, 4.0: ui_sidebar_width),

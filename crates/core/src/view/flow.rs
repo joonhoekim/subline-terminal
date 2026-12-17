@@ -158,14 +158,7 @@ impl View {
                 MessageKind::Read => config.flow_read_color,
             };
             let color = p.rgb(named.color());
-            out.extend(drawn(&way, far, width, tail).into_iter().map(|(rect, alpha)| Label {
-                text: String::new(),
-                rect,
-                bg: color,
-                fg: color,
-                bold: false,
-                alpha,
-            }));
+            out.extend(drawn(&way, far, width, tail).into_iter().map(|(rect, alpha)| Label::patch(rect, color, alpha)));
         }
         out
     }

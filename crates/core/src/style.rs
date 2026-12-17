@@ -1,0 +1,60 @@
+//! Window furniture shares colours and logical sizes, not the terminal's cell metrics.
+
+use crate::{
+    config::{Config, Style},
+    palette::{Palette, Rgb},
+    tui,
+};
+
+#[derive(Clone, Copy)]
+pub(crate) enum Lettering {
+    Cell,
+    Icon(Style),
+    Text { size: f32, mono: bool },
+}
+
+pub(crate) struct Ui<'a> {
+    pub(crate) style: Style,
+    pub(crate) scale: f32,
+    pub(crate) accent: Rgb,
+    pub(crate) surface: Rgb,
+    pub(crate) rule: Rgb,
+    pub(crate) muted: Rgb,
+    config: &'a Config,
+}
+
+impl<'a> Ui<'a> {
+    pub(crate) fn new(config: &'a Config, p: &Palette, scale: f32) -> Self {
+        let style = config.style;
+        let book = style == Style::Editorial;
+        Self {
+            style,
+            scale,
+            config,
+            accent: p.rgb(if book { tui::RED } else { tui::ACCENT }),
+            surface: p.mix(if book { 0.035 } else { 0.105 }),
+            rule: p.mix(if book { 0.24 } else { 0.42 }),
+            muted: p.mix(0.69),
+        }
+    }
+
+    pub(crate) fn px(&self, logical: f32) -> f32 {
+        (logical * self.scale).round().max(1.0)
+    }
+
+    pub(crate) fn unit(&self, cell: (f32, f32)) -> (f32, f32) {
+        if self.style == Style::Classic { cell } else { (self.scale * 9.0 * self.config.ui_scale, self.px(18.0)) }
+    }
+
+    pub(crate) fn title(&self) -> Lettering {
+        match self.style {
+            Style::Classic => Lettering::Cell,
+            Style::Editorial => self.text(18.0, false),
+            Style::Workstation => self.text(14.0, false),
+        }
+    }
+
+    pub(crate) fn text(&self, size: f32, mono: bool) -> Lettering {
+        if self.style == Style::Classic { Lettering::Cell } else { Lettering::Text { size: size * self.scale * self.config.ui_scale, mono } }
+    }
+}

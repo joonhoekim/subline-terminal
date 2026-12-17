@@ -91,7 +91,7 @@ fn sided_two() -> (Rig, PaneId, PaneId, usize) {
 fn widths(rig: &Rig) -> (u32, u32) {
     let fonts = &rig.view.shared.fonts;
     let (cw, s) = (fonts.cell_width, rig.view.shared.scale);
-    let (least, _) = rig.view.panes.tree.least((cw, fonts.cell_height), rig.view.pad());
+    let (least, _) = rig.view.panes.tree.least((cw, fonts.cell_height), rig.view.pad(), fonts.cell_height);
     let side = rig.view.shared.config.sidebar_width * cw;
     let logical = |px: f32| (px as f64 / s).round() as u32;
     (logical(least + side / 2.0), logical(least) - 4)
@@ -507,7 +507,7 @@ fn a_key_let_go_while_resizing_or_the_one_that_ended_it_is_not_sent() {
 fn a_window_too_short_for_the_stack_shows_the_focused_pane_alone() {
     let (mut rig, [_, _, third], _) = three_panes();
     let fonts = &rig.view.shared.fonts;
-    let (w, h) = rig.view.panes.tree.least((fonts.cell_width, fonts.cell_height), rig.view.pad());
+    let (w, h) = rig.view.panes.tree.least((fonts.cell_width, fonts.cell_height), rig.view.pad(), fonts.cell_height);
     let s = rig.view.shared.scale;
     assert!(w < 1600.0, "wide enough");
     rig.view.set_size((800, (h as f64 / s).round() as u32 + 2));
@@ -537,4 +537,25 @@ fn the_panes_begin_at_the_sidebars_line_as_at_a_border() {
     let border = a.tiles.borders[0].line;
     assert_eq!((right.rect.x, right.text.x - border.x), (border.x, left.text.x - x), "as a pane begins at a border");
     assert!(rig.view.chrome(&a).iter().all(|l| l.rect.x >= x), "nothing over the sidebar");
+}
+
+#[test]
+fn styled_headers_keep_their_height_as_the_terminal_zoom_changes() {
+    let (mut rig, ids, _) = three_panes();
+    rig.view.set_size((1600, 1000));
+    rig.view.set_scale(1.5);
+    for style in [config::Style::Editorial, config::Style::Workstation] {
+        rig.view.shared.config.style = style;
+        rig.view.set_font_size(12.0);
+        let h = tile_of(&rig, ids[0]).header.unwrap().h;
+        let top = rig.view.bar_height();
+        let rows = rig.view.grid_of(ids[0]).rows;
+        rig.view.set_font_size(20.0);
+        assert!(rig.view.grid_of(ids[0]).rows < rows);
+        assert_eq!(rig.view.bar_height(), top);
+        let header = tile_of(&rig, ids[0]).header.unwrap();
+        assert_eq!(header.h, h);
+        let hit = rig.view.header_at(middle(&rig, drag::close_button(header))).unwrap();
+        assert!(hit.close && hit.pane == ids[0]);
+    }
 }

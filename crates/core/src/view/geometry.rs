@@ -17,6 +17,18 @@ impl Arrangement {
 }
 
 impl View {
+    pub(super) fn ui(&self) -> Ui<'_> {
+        Ui::new(&self.shared.config, &self.shared.palette, self.shared.scale as f32)
+    }
+
+    fn header_height(&self) -> f32 {
+        match self.shared.config.style {
+            config::Style::Classic => self.shared.fonts.cell_height,
+            config::Style::Editorial => self.ui().px(32.0),
+            config::Style::Workstation => self.ui().px(26.0),
+        }
+    }
+
     /// The window's buffer, pixels at the scale.
     pub fn buffer_size(&self) -> (i32, i32) {
         self.buffer_size_at(self.size)
@@ -89,7 +101,7 @@ impl View {
     /// What the panes share.
     pub(super) fn room(&self) -> panes::Room {
         let cell = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
-        panes::Room { area: self.area(), cell, pad: self.pad() }
+        panes::Room { area: self.area(), cell, pad: self.pad(), header: self.header_height() }
     }
 
     /// Where each pane shown is, and the borders between them: the focused one alone while it
@@ -185,7 +197,7 @@ impl View {
 
     pub(super) fn side_space(&self) -> f32 {
         let (cell, pad) = ((self.shared.fonts.cell_width, self.shared.fonts.cell_height), self.pad());
-        let least = if self.panes.all.len() > 1 { self.panes.tree.least(cell, pad).0 } else { 40.0 * cell.0 + 2.0 * pad };
+        let least = if self.panes.all.len() > 1 { self.panes.tree.least(cell, pad, self.header_height()).0 } else { 40.0 * cell.0 + 2.0 * pad };
         self.buffer_size().0 as f32 - least
     }
 
@@ -257,6 +269,31 @@ impl View {
         let col = (x * self.shared.scale - ox as f64) / l.cell.0 as f64;
         let row = (y * self.shared.scale - oy as f64) / l.cell.1 as f64;
         (col >= 0.0 && row >= 0.0 && (col as usize) < cols).then_some((row as usize, col as usize))
+    }
+
+    /// Reserve space only on the settings page. Its preview is not an input target and
+    /// never changes the room reported to a session.
+    pub(super) fn settings_preview(&self) -> Option<Rect> {
+        if self.page.as_ref()?.tab != picker::Tab::Settings {
+            return None;
+        }
+        let (w, h) = self.buffer_size();
+        let top = self.bar_height() + self.ui().px(26.0);
+        let cw = self.shared.fonts.cell_width;
+        let width = if self.styled() { self.ui().px(self.shared.config.ui_sidebar_width) } else { self.pad() + cw * self.shared.config.sidebar_width.floor() };
+        let left = w as f32 - width;
+        (left >= 2.0 * self.pad() + crate::settings::PANE_COLS as f32 * cw
+            && h as f32 - top >= (9.0 * self.shared.fonts.cell_height + 2.0 * self.pad()).max(self.ui().px(220.0)))
+        .then(|| Rect::new(left, top, width, h as f32 - top))
+    }
+
+    /// The grid that fits the page, shared by drawing, the probe and input.
+    pub(super) fn page_grid(&self) -> Size {
+        let mut grid = self.full_grid();
+        if let Some(area) = self.settings_preview() {
+            grid.cols = ((area.x - 2.0 * self.pad()) / self.shared.fonts.cell_width).floor() as u16;
+        }
+        grid
     }
 
     /// The grid that fits the window.

@@ -219,7 +219,7 @@ When it is off, a new pane goes [where master stack puts it](#where-a-new-pane-g
 
 ### Headers
 
-- In a window with two panes or more each pane has one row at its top (the row height of the terminal's font). With one pane there is no header.
+- In a window with two panes or more each pane has a header at its top. Classic uses the height of one terminal row. The other styles set their own header height. With one pane there is no header.
 - Like a row of the [sidebar](sidebar.md) it shows the status symbol (`▸` busy, `?` waiting, `✓` done, `✕` error), the session's name, and the note or the title.
 - At its right end is the close button (`close-pane`).
 - The notification badge is here.
@@ -228,7 +228,7 @@ When it is off, a new pane goes [where master stack puts it](#where-a-new-pane-g
 - Dragging it is docking ([Size and place](#size-and-place)). A long press with a finger starts docking.
 - Pressing it twice shows that pane alone.
 - No menu opens over a header.
-- The header's row is not part of the PTY. So when one pane becomes two, the PTY of the first pane loses one row.
+- Only whole rows below the header count towards the PTY's height.
 - While the sidebar shows, the terminal area begins at the line drawn down the middle of the sidebar's last cell. The line lies on the left pane's first pixels as a border between panes does, and the left pane's header and margin follow it as another pane's follow a border. So the left pane looks like the others, and nothing of a pane is drawn over the sidebar.
 
 ### Minimum size

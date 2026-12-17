@@ -71,7 +71,15 @@ fn a_frame_has_its_quads_and_each_glyph_goes_into_the_atlas_once() {
     let (mut atlas, mut texture) = (Atlas::default(), Counted::default());
     let none = Pictures::default();
     let grid = CellGrid { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell: (fonts.cell_width, fonts.cell_height), scale: 2.0, shift: 0.0 };
-    let labels = [Label { text: "×".into(), rect: Rect::new(0.0, 0.0, 30.0, 30.0), bg: palette.background, fg: palette.foreground, bold: true, alpha: 1.0 }];
+    let labels = [Label {
+        lettering: crate::style::Lettering::Cell,
+        text: "×".into(),
+        rect: Rect::new(0.0, 0.0, 30.0, 30.0),
+        bg: palette.background,
+        fg: palette.foreground,
+        bold: true,
+        alpha: 1.0,
+    }];
     let shown = screen("abba");
     let content = |labels| window(vec![self::shown(Some(&shown), grid, &none)], labels);
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content(&labels));
@@ -132,7 +140,7 @@ fn an_icon_label_is_drawn_in_its_colour_without_the_atlas() {
     let rect = Rect::new(60.0, 0.0, 30.0, 30.0);
     let labels: Vec<Label> = [crate::boxes::SIDEBAR, crate::boxes::HISTORY, crate::boxes::FIND, crate::boxes::PALETTE, crate::boxes::CLOSE]
         .into_iter()
-        .map(|c| Label { text: c.into(), rect, bg: palette.background, fg, bold: true, alpha: 1.0 })
+        .map(|c| Label { lettering: crate::style::Lettering::Cell, text: c.into(), rect, bg: palette.background, fg, bold: true, alpha: 1.0 })
         .collect();
     let content = window(vec![shown(None, grid, &none)], &labels);
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
@@ -430,7 +438,8 @@ fn ui_glyphs_are_clipped_to_the_labels_hit_area() {
     fonts.set_ui(Some(&family), 1.5);
     let rect = Rect::new(11.0, 2.0, 40.0, 18.0);
     let palette = Palette::default();
-    let label = Label { text: "WWW".into(), rect, bg: palette.background, fg: palette.foreground, bold: true, alpha: 1.0 };
+    let label =
+        Label { lettering: crate::style::Lettering::Cell, text: "WWW".into(), rect, bg: palette.background, fg: palette.foreground, bold: true, alpha: 1.0 };
     let frame = build(&mut Atlas::default(), &mut Counted::default(), &mut fonts, &palette, &window(vec![], &[label]));
     assert!(frame.labels.len() > 6 * FLOATS);
     for v in frame.labels.chunks(FLOATS).skip(6) {

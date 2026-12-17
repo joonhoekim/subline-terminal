@@ -118,14 +118,14 @@ fn main_length(length: f32, parts: usize, (goal, keep): (u16, u16), (unit, over)
 /// The tree of `main`, `grid` in so many `columns` and `strip`, to be put in normal form. The
 /// grid is a row of columns, so that a folded pane leaves the others of its column its room.
 fn tree<T: Copy>(main: T, grid: &[T], strip: &[T], columns: usize, room: Room) -> Node<T> {
-    let Room { area, cell, pad } = room;
+    let Room { area, cell, pad, header } = room;
     let rows = grid.len().div_ceil(columns);
     let parts = columns_of(grid, columns).into_iter().map(|part| line(part, Dir::Column)).collect();
     let (main, grid) = (Node::Pane(main), evenly(parts, Dir::Row));
     let strip = (!strip.is_empty()).then(|| line(strip, Dir::Row));
     if area.w < area.h {
         let above = if strip.is_some() { area.h * (1.0 - STRIP) } else { area.h };
-        let length = main_length(above, rows, (MAIN_GOAL.1, GRID_KEEP.1), (cell.1, 2.0 * pad + cell.1));
+        let length = main_length(above, rows, (MAIN_GOAL.1, GRID_KEEP.1), (cell.1, 2.0 * pad + header));
         let mut children = vec![(length, main), (above - length, grid)];
         children.extend(strip.map(|strip| (area.h - above, strip)));
         return Node::Split { dir: Dir::Column, children };

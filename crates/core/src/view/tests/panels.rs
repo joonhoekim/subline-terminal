@@ -271,3 +271,20 @@ fn each_press_to_a_prompt_moves_one_prompt_however_soon_the_prompts_come() {
     rig.notice(prompts());
     assert_eq!(rig.view.pane().offset, 0, "up and down again is where it was");
 }
+
+#[test]
+fn a_styled_command_is_only_active_inside_its_painted_row() {
+    for style in [config::Style::Editorial, config::Style::Workstation] {
+        let mut rig = Rig::with(Start::New(None), config::Config { style, ..alone() });
+        rig.view.set_size((1400, 720));
+        rig.view.set_scale(1.25);
+        rig.view.act(bindings::Action::Palette);
+        let (i, labels) = rig.view.palette_rows().unwrap().remove(0);
+        let rect = labels[0].rect;
+        let inside = middle(&rig, rect);
+        rig.pointer(inside, Pointer::Motion);
+        assert_eq!(rig.view.pointer.hover, Some(Target::Palette(i)));
+        rig.pointer(((rect.right() + 1.0) as f64 / 1.25, inside.1), Pointer::Motion);
+        assert_eq!(rig.view.pointer.hover, None);
+    }
+}

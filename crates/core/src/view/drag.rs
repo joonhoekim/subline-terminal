@@ -25,7 +25,8 @@ pub(super) struct Header {
 
 /// The close button at the right end of a header.
 pub(super) fn close_button(header: Rect) -> Rect {
-    Rect { x: header.right() - header.h, w: header.h, ..header }
+    let w = header.h.min(header.w);
+    Rect { x: header.right() - w, w, ..header }
 }
 
 impl View {
@@ -289,6 +290,6 @@ impl View {
         let zone = self.dock_zone().or_else(|| self.dragged_in_zone().map(|(_, z)| z))?;
         let rect = zone.place.ok()?;
         let p = &self.shared.palette;
-        Some(Label { text: String::new(), rect, bg: p.cursor, fg: p.cursor, bold: false, alpha: 0.3 })
+        Some(Label::patch(rect, p.cursor, 0.3))
     }
 }

@@ -18,6 +18,7 @@ use crate::{
 mod atlas;
 mod builder;
 mod frame;
+mod icons;
 
 pub use atlas::{Atlas, Texture};
 use builder::Builder;
@@ -29,6 +30,7 @@ pub const FLOATS: usize = 9;
 
 /// Text on a patch of colour over the screen, buffer pixels.
 pub(crate) struct Label {
+    pub(crate) lettering: crate::style::Lettering,
     pub(crate) text: String,
     pub(crate) rect: Rect,
     pub(crate) bg: Rgb,
@@ -36,6 +38,12 @@ pub(crate) struct Label {
     pub(crate) bold: bool,
     /// The patch's opacity.
     pub(crate) alpha: f32,
+}
+
+impl Label {
+    pub(crate) fn patch(rect: Rect, bg: Rgb, alpha: f32) -> Self {
+        Self { lettering: crate::style::Lettering::Cell, text: String::new(), rect, bg, fg: bg, bold: false, alpha }
+    }
 }
 
 /// Where the grid starts and how big a cell is, in buffer pixels.
@@ -180,7 +188,7 @@ fn build_once(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, p
             pictured: false,
         };
         // Its lines go on to the window's edges, through the margin.
-        builder.screen(fonts, palette, &plain, Some((0.0, grid.top, content.size.1 as f32)));
+        builder.screen(fonts, palette, &plain, Some((grid.origin.0 - grid.pad, grid.top, content.size.1 as f32)));
         for heading in headings {
             let (cw, ch) = grid.cell;
             let x = grid.origin.0 + heading.cols.start as f32 * cw;

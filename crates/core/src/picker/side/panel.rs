@@ -110,9 +110,9 @@ impl Layout<'_> {
 
     fn finish(mut self, area: Rect, scale: f32) -> Panel {
         let snap = |r: &mut Rect| {
-            let right = (r.right() * scale).round().min(area.w);
+            let right = area.x + (r.right() * scale).round().min(area.w);
             let bottom = (area.y + (r.bottom() * scale).round()).min(area.bottom());
-            let x = (r.x * scale).round().max(0.0);
+            let x = area.x + (r.x * scale).round().max(0.0);
             let y = area.y + (r.y * scale).round().max(0.0);
             *r = Rect::new(x, y, right - x, bottom - y);
             r.w > 0.0 && r.h > 0.0

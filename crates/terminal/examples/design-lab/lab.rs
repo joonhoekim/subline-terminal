@@ -132,7 +132,10 @@ pub(super) fn run() -> Result<()> {
     single.act(Action::Palette);
     save(&mut single, &mut renderer, &out.join("commands.png"))?;
     let mut panes = window(split(), config, size, scale)?;
-    save(&mut panes, &mut renderer, &out.join("panes.png"))
+    save(&mut panes, &mut renderer, &out.join("panes.png"))?;
+    panes.act(Action::OpenConfig);
+    panes.input_method(String::new(), Some("ui.style".into()));
+    save(&mut panes, &mut renderer, &out.join("settings.png"))
 }
 
 #[cfg(test)]

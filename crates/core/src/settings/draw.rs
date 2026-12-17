@@ -22,7 +22,7 @@ use crate::{
 const RAIL_COLS: usize = 104;
 
 /// The page is this many cells wide or more: the chosen entry is told about beside the list.
-const PANE_COLS: usize = 72;
+pub(crate) const PANE_COLS: usize = 72;
 
 /// The list at the left's width: its longest line, and room for the marks and a count.
 fn rail_width() -> usize {

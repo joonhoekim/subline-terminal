@@ -78,7 +78,8 @@ fn splits_nest_and_their_borders_are_where_children_meet() {
 fn a_split_child_has_every_cell_it_was_given_with_a_margin_floats_do_not_hold() {
     let pad = 8.0 * 130.0 / 120.0;
     let root = split(Dir::Row, vec![(0.5, Node::Pane(1)), (0.5, split(Dir::Column, vec![(0.5, Node::Pane(2)), (0.5, Node::Pane(3))]))]);
-    let a = Layout::with_root(Mode::MasterStack, root).arrange(Room { area: Rect { x: 0.0, y: 0.0, w: 1040.0, h: 600.0 }, cell: (10.0, 20.0), pad });
+    let a =
+        Layout::with_root(Mode::MasterStack, root).arrange(Room { area: Rect { x: 0.0, y: 0.0, w: 1040.0, h: 600.0 }, cell: (10.0, 20.0), header: 20.0, pad });
     assert_eq!(a.tile(1).unwrap().cols, 50);
     let (two, three) = (a.tile(2).unwrap(), a.tile(3).unwrap());
     assert_eq!(two.rows, ((300.0 - 2.0 * pad - 20.0) / 20.0).floor() as u16);
@@ -89,17 +90,17 @@ fn a_split_child_has_every_cell_it_was_given_with_a_margin_floats_do_not_hold() 
 fn the_least_the_panes_take_adds_up_side_by_side_and_takes_the_most_across() {
     let pane_w = 20.0 * CELL.0 + 2.0 * PAD;
     let pane_h = 5.0 * CELL.1 + 2.0 * PAD;
-    assert_eq!(Layout::new(Mode::MasterStack, 1).least(CELL, PAD), (pane_w, pane_h), "alone, no header");
-    assert_eq!(stacked(3).least(CELL, PAD), (2.0 * pane_w, 2.0 * (pane_h + CELL.1)), "the master beside a stack of two, each with a header");
+    assert_eq!(Layout::new(Mode::MasterStack, 1).least(CELL, PAD, CELL.1), (pane_w, pane_h), "alone, no header");
+    assert_eq!(stacked(3).least(CELL, PAD, CELL.1), (2.0 * pane_w, 2.0 * (pane_h + CELL.1)), "the master beside a stack of two, each with a header");
     let l = stacked(3);
-    let (w, h) = l.least(CELL, PAD);
+    let (w, h) = l.least(CELL, PAD, CELL.1);
     assert!(l.fits(Room { area: Rect { w, h, ..AREA }, ..ROOM }));
     assert!(!l.fits(Room { area: Rect { w: w - 1.0, h, ..AREA }, ..ROOM }), "a pixel too narrow");
     assert!(!l.fits(Room { area: Rect { w, h: h - 1.0, ..AREA }, ..ROOM }), "a pixel too short");
     let small = Room { area: Rect { w: 100.0, h: 50.0, ..AREA }, ..ROOM };
     assert_eq!(l.least_room(small).area, Rect { w, h, ..AREA }, "grown to it");
     assert_eq!(l.least_room(ROOM), ROOM, "kept where it holds it");
-    assert_eq!(stacked_as(BELOW, 4).least(CELL, PAD), (3.0 * pane_w, 2.0 * (pane_h + CELL.1)), "the master over a stack of three");
+    assert_eq!(stacked_as(BELOW, 4).least(CELL, PAD, CELL.1), (3.0 * pane_w, 2.0 * (pane_h + CELL.1)), "the master over a stack of three");
 }
 
 #[test]

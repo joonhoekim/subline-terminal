@@ -264,13 +264,14 @@ impl View {
         let right_w = if right.is_empty() { 0.0 } else { width(right) + 2.0 * cw };
         let text_w = (width(words) + 2.0 * cw).min(rect.w - right_w).max(0.0);
         let mut out = vec![
-            Label { text: String::new(), rect, bg, fg, bold: false, alpha: 0.95 },
-            Label { text: words.clone(), rect: Rect::new(rect.x, rect.y, text_w, h), bg, fg, bold: true, alpha: 0.0 },
+            Label { lettering: Lettering::Cell, text: String::new(), rect, bg, fg, bold: false, alpha: 0.95 },
+            Label { lettering: Lettering::Cell, text: words.clone(), rect: Rect::new(rect.x, rect.y, text_w, h), bg, fg, bold: true, alpha: 0.0 },
         ];
         if right_w > 0.0 && right_w + text_w <= rect.w {
             let right = right.clone();
             out.push(if right.starts_with('⚠') {
                 Label {
+                    lettering: Lettering::Cell,
                     text: right,
                     rect: Rect::new(rect.x + rect.w - right_w, rect.y, right_w, h),
                     bg,
@@ -279,7 +280,15 @@ impl View {
                     alpha: 0.0,
                 }
             } else {
-                Label { text: right, rect: Rect::new(rect.x + rect.w - right_w, rect.y, right_w, h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 }
+                Label {
+                    lettering: Lettering::Cell,
+                    text: right,
+                    rect: Rect::new(rect.x + rect.w - right_w, rect.y, right_w, h),
+                    bg,
+                    fg: p.mix(0.55),
+                    bold: false,
+                    alpha: 0.0,
+                }
             });
         }
         out

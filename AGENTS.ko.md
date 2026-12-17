@@ -44,7 +44,7 @@
 | 창 하나의 상태(`View`): pane, 트리마다 기억하는 뷰, 데몬과의 연결, 사이드바, 키·포인터·손가락, 스크롤, 덮는 패널, 문맥 줄, pane 사이를 오가는 것의 표시, probe가 읽는 값. core 테스트는 주제마다 파일 하나로 `view/tests/`에 있다 | `view/` |
 | pane의 배치: 배치 방식과 트리, 사각형 셈, 한 pane에서 다른 pane까지 경계를 따라가는 길, docking, 넘기고 보관하는 배치의 형식. `view/`를 모른다 | `panes/`, `rect.rs` |
 | 프레임을 정점으로 만들기, 글자 아틀라스 | `scene/` |
-| 글자와 그리기: 글꼴, 직접 그리는 글자, 그림, 색과 색 테마(`crates/core/colors/`), 터미널의 화면을 칸에 그리기 | `font.rs`, `boxes.rs`, `picture.rs`, `palette.rs`, `color_themes.rs`, `tui.rs` |
+| 글자와 그리기: 글꼴, 직접 그리는 글자, 그림, 색과 색 테마(`crates/core/colors/`), 터미널의 화면을 칸에 그리기 | `style.rs`, `font.rs`, `boxes.rs`, `picture.rs`, `palette.rs`, `color_themes.rs`, `tui.rs` |
 | 입력: 프로그램에 보내는 키, 터미널의 동작과 기본 키, 마우스 보고, 스크롤 물리와 스크롤바, 선택, hints, 링크와 여는 프로그램, 찾기 | `keys.rs`, `bindings.rs`, `mouse.rs`, `scroll.rs`, `scrollbar.rs`, `selection.rs`, `hints.rs`, `links.rs`, `opener.rs`, `find.rs` |
 | 터미널의 화면: 세션 목록과 창을 덮는 페이지, 설정 페이지, 도움말, command palette와 그것이 보이는 기계, 메뉴, 화면의 말 | `picker/`, `settings/`, `help.rs`, `command_palette.rs`, `machines.rs`, `context_menu.rs`, `lang/` |
 | 설정 파일과 스키마, 설정의 이름 붙은 값의 enum | `config.rs`, `choice.rs` |

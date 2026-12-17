@@ -191,10 +191,11 @@ impl View {
                 HistoryRow {
                     index: i,
                     labels: [
-                        Label { text: mark, rect: Rect::new(rect.x, y, mark_w, row_h), bg, fg: colour, bold: true, alpha: 0.97 },
+                        Label { lettering: Lettering::Cell, text: mark, rect: Rect::new(rect.x, y, mark_w, row_h), bg, fg: colour, bold: true, alpha: 0.97 },
                         // Labels centre their words: each is as wide as its words, the row's
                         // background drawn under the words'.
                         Label {
+                            lettering: Lettering::Cell,
                             text: text.clone(),
                             rect: Rect::new(rect.x + mark_w, y, rect.w - mark_w - copy_w, row_h),
                             bg,
@@ -203,6 +204,7 @@ impl View {
                             alpha: 0.97,
                         },
                         Label {
+                            lettering: Lettering::Cell,
                             text: time,
                             rect: Rect::new(rect.x + rect.w - copy_w - time_w, y, time_w, row_h),
                             bg,
@@ -211,6 +213,7 @@ impl View {
                             alpha: 0.0,
                         },
                         Label {
+                            lettering: Lettering::Cell,
                             text: copy,
                             rect: Rect::new(rect.x + rect.w - copy_w, y, copy_w, row_h),
                             bg: p.mix(0.18),
@@ -235,7 +238,7 @@ impl View {
         }
         let p = &self.shared.palette;
         let (text, fg) = (text.to_owned(), p.mix(0.55));
-        Some(Label { text, rect, bg: p.mix(0.06), fg, bold: false, alpha: 0.97 })
+        Some(Label { lettering: Lettering::Cell, text, rect, bg: p.mix(0.06), fg, bold: false, alpha: 0.97 })
     }
 
     /// A press while the focused pane's history is shown: a row goes to its command, its button
@@ -333,18 +336,40 @@ impl View {
 
     /// What the palette finds, as rows over the terminal area above the window's line, the
     /// chosen one marked: each row's place in what is found, and its words and side.
-    pub(super) fn palette_rows(&self) -> Option<Vec<(usize, [Label; 3])>> {
+    pub(super) fn palette_rows(&self) -> Option<Vec<(usize, Vec<Label>)>> {
         let commands = self.palette.as_ref()?;
         self.window_line()?;
         let line = self.window_line_rect();
         let found = commands.found();
-        let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
-        let h = (ch * 1.5).round();
+        let ui = self.ui();
+        let (cw, ch) = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height));
         let top = self.area().y + self.pad();
+        let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
+        if ui.style != config::Style::Classic {
+            let content = found.iter().map(|(item, _)| width(&item.words) + width(&item.side)).fold(0.0, f32::max);
+            let layout = PaletteLayout::new(ui.style, line, top, (cw, ch), content);
+            let digits = found.len().max(10).ilog10() as usize + 1;
+            return Some(
+                found
+                    .iter()
+                    .enumerate()
+                    .skip(commands.selected.saturating_sub(layout.fit.saturating_sub(1)))
+                    .take(layout.fit)
+                    .rev()
+                    .enumerate()
+                    .map(|(k, (i, (item, _)))| {
+                        let chosen = i == commands.selected;
+                        let rect = layout.row(k);
+                        let labels = self.styled_palette_row(&ui, rect, item, (i, digits), chosen);
+                        (i, labels)
+                    })
+                    .collect(),
+            );
+        }
+        let h = (ch * 1.5).round();
         let fit = (((line.y - top) / h).floor().max(1.0) as usize).min(10);
         let first = commands.selected.saturating_sub(fit - 1);
         let p = &self.shared.palette;
-        let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let shown: Vec<_> = found.iter().enumerate().skip(first).take(fit).collect();
         let rows = shown
             .iter()
@@ -363,10 +388,19 @@ impl View {
                 let words_w = (width(&item.words) + 2.0 * cw).min(rect.w - side_w);
                 (
                     *i,
-                    [
-                        Label { text: String::new(), rect, bg, fg: p.foreground, bold: false, alpha: 0.97 },
-                        Label { text: item.words.clone(), rect: Rect::new(rect.x, rect.y, words_w, h), bg, fg: p.foreground, bold: chosen, alpha: 0.0 },
+                    vec![
+                        Label { lettering: Lettering::Cell, text: String::new(), rect, bg, fg: p.foreground, bold: false, alpha: 0.97 },
                         Label {
+                            lettering: Lettering::Cell,
+                            text: item.words.clone(),
+                            rect: Rect::new(rect.x, rect.y, words_w, h),
+                            bg,
+                            fg: p.foreground,
+                            bold: chosen,
+                            alpha: 0.0,
+                        },
+                        Label {
+                            lettering: Lettering::Cell,
                             text: item.side.clone(),
                             rect: Rect::new(rect.x + rect.w - side_w, rect.y, side_w, h),
                             bg,
@@ -379,6 +413,96 @@ impl View {
             })
             .collect();
         Some(rows)
+    }
+
+    /// A contents entry or a squared button. Its first label is the entire pointer target.
+    fn styled_palette_row(
+        &self,
+        ui: &crate::style::Ui<'_>,
+        rect: Rect,
+        item: &crate::command_palette::Item,
+        (i, digits): (usize, usize),
+        chosen: bool,
+    ) -> Vec<Label> {
+        let p = &self.shared.palette;
+        let editorial = ui.style == config::Style::Editorial;
+        let (cw, ch) = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height));
+        let unit = ui.scale.round().max(1.0).min(rect.w / 2.0).min(rect.h / 2.0);
+        let pressed = self.pointer.pressed == Some(Target::Palette(i));
+        let hovered = self.pointer.pressed.is_none() && self.pointer.hover == Some(Target::Palette(i));
+        let weight = if pressed {
+            0.24
+        } else if chosen {
+            0.13
+        } else if hovered {
+            0.08
+        } else {
+            0.0
+        };
+        let tint = if chosen || pressed { ui.accent } else { p.foreground };
+        let bg = std::array::from_fn(|j| ui.surface[j] + (tint[j] - ui.surface[j]) * weight);
+        let patch = |rect, colour| Label::patch(rect, colour, 1.0);
+        let word_width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
+        let pad = (if editorial { cw } else { cw / 2.0 }).min(rect.w / 8.0);
+        let gutter = if editorial { digits as f32 * cw + 2.0 * pad } else { 5.0 * unit + pad };
+        let gutter = if rect.w >= gutter + 5.0 * cw { gutter } else { 0.0 };
+        let left = rect.x + pad + gutter;
+        let right = rect.right() - pad;
+        let inner = right - left;
+        let side_w = if item.side.is_empty() || (inner < 6.0 * cw && !item.alarm) { 0.0 } else { (word_width(&item.side) + cw).min(inner * 0.45) };
+        let words_w = (word_width(&item.words) + cw / 2.0).min(inner - side_w);
+        let divider = if editorial { 0.0 } else { unit.min(side_w / 3.0) };
+        let side = Rect::new(right - side_w + divider, rect.y, side_w - divider, rect.h);
+        let side_fg = if item.alarm { p.rgb(proto::Color::Indexed(1)) } else { ui.muted };
+        let mut labels = vec![
+            patch(rect, bg),
+            Label {
+                lettering: ui.text(if editorial { 16.0 } else { 14.0 }, false),
+                text: item.words.clone(),
+                rect: Rect::new(left, rect.y, words_w, rect.h),
+                bg,
+                fg: p.foreground,
+                bold: chosen,
+                alpha: 0.0,
+            },
+            Label {
+                lettering: ui.text(12.0, true),
+                text: if side_w > 0.0 { item.side.clone() } else { String::new() },
+                rect: side,
+                bg,
+                fg: side_fg,
+                bold: false,
+                alpha: 0.0,
+            },
+        ];
+        if editorial {
+            labels.push(patch(Rect::new(rect.x, rect.y, unit, rect.h), if chosen || pressed { ui.accent } else { ui.rule }));
+            labels.push(patch(Rect::new(rect.x + pad, rect.bottom() - unit, rect.w - 2.0 * pad, unit), ui.rule));
+            if gutter > 0.0 {
+                labels.push(Label {
+                    lettering: ui.text(12.0, true),
+                    text: format!("{:0digits$}", i + 1),
+                    rect: Rect::new(rect.x + pad, rect.y, gutter - pad, rect.h),
+                    bg,
+                    fg: if chosen { ui.accent } else { ui.muted },
+                    bold: false,
+                    alpha: 0.0,
+                });
+            }
+        } else {
+            let rule = if chosen || pressed { ui.accent } else { ui.rule };
+            labels.push(patch(Rect::new(rect.x, rect.y, unit, rect.h), rule));
+            labels.push(patch(Rect::new(rect.right() - unit, rect.y, unit, rect.h), rule));
+            labels.push(patch(Rect::new(rect.x, rect.y, rect.w, unit), rule));
+            if gutter > 0.0 {
+                let lamp = (4.0 * unit).min(ch / 2.0);
+                labels.push(patch(Rect::new(rect.x + pad, (rect.y + (rect.h - lamp) / 2.0).round(), lamp, lamp), if item.alarm { side_fg } else { rule }));
+            }
+            if side_w > 0.0 {
+                labels.push(patch(Rect::new(right - side_w, rect.y + unit, divider, rect.h - unit), ui.rule));
+            }
+        }
+        labels
     }
 
     /// A press while the palette is up: a row is done, the line keeps it, elsewhere puts it away.
@@ -401,4 +525,65 @@ impl View {
 pub(super) struct HistoryRow {
     index: usize,
     pub(super) labels: [Label; 4],
+}
+
+/// The styled panel shares the prompt's left edge but only uses the width its entries need.
+struct PaletteLayout {
+    line: Rect,
+    row_height: f32,
+    fit: usize,
+}
+
+impl PaletteLayout {
+    fn new(style: config::Style, line: Rect, top: f32, (cw, ch): (f32, f32), content: f32) -> Self {
+        let editorial = style == config::Style::Editorial;
+        let available = (line.y - top).max(0.0);
+        let row_height = (ch * if editorial { 1.85 } else { 1.2 }).round().min(available);
+        let width = (content + cw * if editorial { 9.0 } else { 6.0 }).max(cw * if editorial { 28.0 } else { 24.0 });
+        let fit = if available >= ch && line.w >= cw { ((available / row_height).floor() as usize).min(10) } else { 0 };
+        Self { line: Rect { w: width.min(line.w), ..line }, row_height, fit }
+    }
+
+    fn row(&self, from_bottom: usize) -> Rect {
+        Rect::new(self.line.x, self.line.y - self.row_height * (from_bottom + 1) as f32, self.line.w, self.row_height)
+    }
+}
+
+#[cfg(test)]
+mod palette_tests {
+    use super::*;
+
+    #[test]
+    fn the_styled_palette_width_fits_its_results_up_to_the_prompt_width() {
+        for style in [config::Style::Editorial, config::Style::Workstation] {
+            let line = Rect::new(80.0, 300.0, 500.0, 32.0);
+            let width = |content| PaletteLayout::new(style, line, 30.0, (10.0, 20.0), content).row(0).w;
+            assert!(width(60.0) < width(360.0));
+            assert_eq!(width(600.0), line.w);
+        }
+    }
+
+    #[test]
+    fn a_short_window_keeps_the_styled_palette_rows_between_the_top_and_the_prompt() {
+        let line = Rect::new(80.0, 50.0, 120.0, 32.0);
+        for style in [config::Style::Editorial, config::Style::Workstation] {
+            let layout = |top| PaletteLayout::new(style, line, top, (10.0, 20.0), 300.0);
+            assert_eq!(layout(34.0).fit, 0);
+            let one = layout(30.0);
+            assert_eq!(one.fit, 1);
+            assert_eq!(one.row(0), Rect::new(line.x, 30.0, line.w, 20.0));
+        }
+    }
+
+    #[test]
+    fn workstation_rows_remain_denser_at_a_larger_scale() {
+        for scale in [1.0, 2.0] {
+            let line = Rect::new(80.0 * scale, 230.0 * scale, 500.0 * scale, 32.0 * scale);
+            let layout = |style| PaletteLayout::new(style, line, 30.0 * scale, (10.0 * scale, 20.0 * scale), 120.0 * scale);
+            let editorial = layout(config::Style::Editorial);
+            let workstation = layout(config::Style::Workstation);
+            assert!(editorial.fit < workstation.fit);
+            assert_eq!(workstation.row(0).h / scale, 24.0);
+        }
+    }
 }

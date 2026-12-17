@@ -16,7 +16,7 @@ mod saved;
 const CELL: (f32, f32) = (10.0, 20.0);
 const PAD: f32 = 4.0;
 const AREA: Rect = Rect { x: 30.0, y: 40.0, w: 1003.0, h: 611.0 };
-const ROOM: Room = Room { area: AREA, cell: CELL, pad: PAD };
+const ROOM: Room = Room { area: AREA, cell: CELL, pad: PAD, header: CELL.1 };
 
 fn split(dir: Dir, children: Vec<(f32, Node<u32>)>) -> Node<u32> {
     Node::Split { dir, children }

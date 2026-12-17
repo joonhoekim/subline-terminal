@@ -10,6 +10,8 @@ There are three criteria.
 - A panel kept open for a long time pushes the PTY aside (the session's size changes), and a panel looked at for a moment covers it (the size stays).
 - Only two places hold the keys for a long time, the terminal and the sidebar at the left. The others have them for a moment.
 
+`ui.style` sets the layout and lettering of the window controls independently of the colour theme. Editorial uses fine rules and numbered entries. Workstation uses square buttons, pixel icons and status lights. Both size the topbar and pane headers in logical pixels so zooming the terminal leaves the controls in place.
+
 ## The topbar
 
 The topbar shows the current session in place of the window's title. There is no row of tabs (it would do what the sidebar does).
@@ -140,6 +142,7 @@ What is done to the chosen command (the names in `[keys]`, the default keys):
 ## The settings and help pages
 
 - The settings and help are pages that cover the whole window. The tabs are [Sessions]·[Settings]·[Help], and [Sessions] closes the page and gives the sidebar the keys.
+- When there is room beside the settings and their description, the current session list appears on the right as a read-only preview. This shows the style even when the sidebar is hidden. The preview takes no space from the PTY.
 - The settings page is opened with `open-config` (Ctrl+Shift+,, on macOS also Cmd+,), the command palette and [⚙ Settings] at the very bottom of the sidebar.
 - Help is opened with `help` (Ctrl+Shift+/, on macOS also Cmd+Shift+/), the command palette and the sidebar's [? Help].
 - Help says what this terminal is in two paragraphs, and below them shows the keys used often, grouped by [the categories of keys](keys.md#the-categories-of-keys), with the keys of the current keymap. A category with no key used often and keys that are turned off are left out. When the window is wide there are two columns. At the very bottom come two sentences that say where keys are changed and tell of the command palette.

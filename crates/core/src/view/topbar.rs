@@ -78,31 +78,46 @@ impl View {
         let (w, _) = self.buffer_size();
         let w = w as f32;
         let p = &self.shared.palette;
-        let bg = p.mix(0.08);
-        let dim = p.mix(0.55);
-        let cw = self.shared.fonts.cell_width;
-        let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
-        let lit = |which| p.mix(if self.pointer.pressed == Some(Target::Top(which)) { 0.26 } else { 0.16 });
-        let button = |at: f32, which: TopButton| {
-            let on = which == TopButton::Fold && self.others_folded();
-            let bg = if on || self.pointer.pressed.or(self.pointer.hover) == Some(Target::Top(which)) { lit(which) } else { bg };
-            let icon = if on { crate::boxes::UNFOLD } else { which.icon() };
-            (which, Label { text: icon.into(), rect: Rect::new(at, 0.0, h, h), bg, fg: p.foreground, bold: true, alpha: 1.0 })
-        };
+        let ui = self.ui();
+        let machine = ui.style == config::Style::Workstation;
+        let bg = if self.styled() { ui.surface } else { p.mix(0.08) };
+        let dim = if self.styled() { ui.muted } else { p.mix(0.55) };
+        let cw = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height)).0;
         let lead = (self.title_lead.unwrap_or(0.0) * self.shared.scale).round() as f32;
-        let mut buttons = vec![button(lead, TopButton::Sidebar)];
-        // These come and go with the second pane: at the group's left end, the others stay.
         let split = if self.panes.all.len() > 1 { &[TopButton::Fold, TopButton::Resize][..] } else { &[] };
         let mut right: Vec<TopButton> =
             split.iter().copied().chain([TopButton::Split, TopButton::History, TopButton::Find, TopButton::Remote, TopButton::More]).collect();
         if self.shared.config.decorations == config::Decorations::Client {
             right.push(TopButton::Close);
         }
+        let step = h.min(((w - lead).max(0.0) / (right.len() + 1) as f32).floor());
+        let unit = ui.px(1.0);
+        let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
+        let idle = if machine { p.mix(0.17) } else { bg };
+        let lit = |which| {
+            let pressed = self.pointer.pressed == Some(Target::Top(which));
+            p.mix(match (machine, pressed) {
+                (true, true) => 0.38,
+                (true, false) => 0.27,
+                (false, true) => 0.26,
+                (false, false) => 0.16,
+            })
+        };
+        let button = |at: f32, which: TopButton| {
+            let on = which == TopButton::Fold && self.others_folded();
+            let bg = if on || self.pointer.pressed.or(self.pointer.hover) == Some(Target::Top(which)) { lit(which) } else { idle };
+            let icon = if on { crate::boxes::UNFOLD } else { which.icon() };
+            let inset = if machine { ui.px(3.0) } else { 0.0 };
+            let rect = Rect::new(at, 0.0, step, h).inset(inset);
+            let fg = if self.styled() && (on || which == TopButton::Sidebar) { ui.accent } else { p.foreground };
+            (which, Label { lettering: Lettering::Icon(ui.style), text: icon.into(), rect, bg, fg, bold: true, alpha: 1.0 })
+        };
+        let mut buttons = vec![button(lead, TopButton::Sidebar)];
         for (i, which) in right.iter().rev().enumerate() {
-            buttons.push(button(w - h * (i + 1) as f32, *which));
+            buttons.push(button(w - step * (i + 1) as f32, *which));
         }
-        let left = lead + h;
-        let room = (w - left - h * right.len() as f32 - cw).max(0.0);
+        let left = lead + step;
+        let room = (w - left - step * right.len() as f32 - cw).max(0.0);
         let info = self.shown_info();
         let pane = self.pane();
         let name = match (&self.machine, pane.name.is_empty()) {
@@ -144,13 +159,32 @@ impl View {
         let name_w = (width(&name) + 2.0 * cw).min(room);
         let rest_w = width(&rest).min((room - name_w).max(0.0));
         let mut words = vec![
-            Label { text: String::new(), rect: Rect::new(0.0, 0.0, w, h), bg, fg: p.foreground, bold: false, alpha: 1.0 },
-            Label { text: name, rect: Rect::new(left, 0.0, name_w, h), bg, fg: p.foreground, bold: true, alpha: 0.0 },
-            Label { text: rest, rect: Rect::new(left + name_w - cw, 0.0, rest_w, h), bg, fg: dim, bold: false, alpha: 0.0 },
+            Label { lettering: Lettering::Cell, text: String::new(), rect: Rect::new(0.0, 0.0, w, h), bg, fg: p.foreground, bold: false, alpha: 1.0 },
+            Label { lettering: ui.title(), text: name, rect: Rect::new(left, 0.0, name_w, h), bg, fg: p.foreground, bold: true, alpha: 0.0 },
+            Label { lettering: ui.text(13.0, true), text: rest, rect: Rect::new(left + name_w - cw, 0.0, rest_w, h), bg, fg: dim, bold: false, alpha: 0.0 },
         ];
         if !marks.is_empty() && name_w + rest_w + width(&marks) + cw <= room {
             let mw = width(&marks) + 2.0 * cw;
-            words.push(Label { text: marks, rect: Rect::new(left + room - mw, 0.0, mw, h), bg, fg: p.rgb(proto::Color::Indexed(3)), bold: true, alpha: 0.0 });
+            words.push(Label {
+                lettering: ui.text(13.0, true),
+                text: marks,
+                rect: Rect::new(left + room - mw, 0.0, mw, h),
+                bg,
+                fg: p.rgb(proto::Color::Indexed(3)),
+                bold: true,
+                alpha: 0.0,
+            });
+        }
+        if self.styled() {
+            words.push(Label::patch(Rect::new(0.0, h - unit, w, unit), ui.rule, 1.0));
+            if machine {
+                for (_, button) in &buttons {
+                    let r = button.rect;
+                    words.push(Label::patch(Rect::new(r.x, r.bottom(), r.w, unit), ui.rule, 1.0));
+                }
+            } else {
+                words.push(Label::patch(Rect::new(left, h - 2.0 * unit, name_w, 2.0 * unit), ui.accent, 1.0));
+            }
         }
         // How far the program says it has come, along the bar's lower edge.
         if let Some(far) = progress {
@@ -164,7 +198,15 @@ impl View {
                 _ => (far.percent as f32 / 100.0, 1.0),
             };
             let t = (2.0 * self.shared.scale as f32).round().max(1.0);
-            words.push(Label { text: String::new(), rect: Rect::new(0.0, h - t, (w * part).round(), t), bg: colour, fg: colour, bold: false, alpha });
+            words.push(Label {
+                lettering: Lettering::Cell,
+                text: String::new(),
+                rect: Rect::new(0.0, h - t, (w * part).round(), t),
+                bg: colour,
+                fg: colour,
+                bold: false,
+                alpha,
+            });
         }
         Some(Topbar { words, buttons })
     }
@@ -179,14 +221,15 @@ impl View {
             Some(key) => format!("{name}  {key}"),
             None => name.to_owned(),
         };
-        let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
+        let ui = self.ui();
+        let (cw, ch) = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height));
         let (bw, _) = self.buffer_size();
         let w = ((unicode_width::UnicodeWidthStr::width(text.as_str()) + 2) as f32 * cw).min(bw as f32);
         let x = (button.rect.x + (button.rect.w - w) / 2.0).clamp(0.0, bw as f32 - w);
         let rect = Rect::new(x, button.rect.bottom() + (ch * 0.25).round(), w, (ch * 1.5).round());
         let p = &self.shared.palette;
         let bg = p.background.map(|c| c + (1.0 - c) * 0.16);
-        Some(Label { text, rect, bg, fg: p.foreground, bold: false, alpha: 0.97 })
+        Some(Label { lettering: ui.text(14.0, false), text, rect, bg: if self.styled() { ui.surface } else { bg }, fg: p.foreground, bold: false, alpha: 0.97 })
     }
 }
 

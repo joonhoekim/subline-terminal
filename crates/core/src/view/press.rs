@@ -244,7 +244,7 @@ impl View {
         let l = self.cell_grid();
         let row = ((y * self.shared.scale - l.origin.1 as f64) / l.cell.1 as f64).floor();
         let col = ((x * self.shared.scale - l.origin.0 as f64) / l.cell.0 as f64).floor().max(0.0) as usize;
-        let (grid, shift) = (self.full_grid(), self.modifiers.shift);
+        let (grid, shift) = (self.page_grid(), self.modifiers.shift);
         let Some(page) = &mut self.page else { return };
         if row < 0.0 {
             return;

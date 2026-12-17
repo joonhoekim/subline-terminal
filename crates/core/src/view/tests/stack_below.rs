@@ -201,7 +201,7 @@ fn transposing_is_a_key_of_split_windows_and_is_refused_where_a_pane_would_be_to
     rig.view.perform(bindings::Action::EqualizePanes);
     let before = rig.view.panes.tree.panes();
     let fonts = &rig.view.shared.fonts;
-    let (_, h) = rig.view.panes.tree.least((fonts.cell_width, fonts.cell_height), rig.view.pad());
+    let (_, h) = rig.view.panes.tree.least((fonts.cell_width, fonts.cell_height), rig.view.pad(), fonts.cell_height);
     // Less than three panes' height: enough for the master over the stack, not for a stack of
     // three one above another.
     rig.view.set_size((800, (1.5 * h as f64 / rig.view.shared.scale).round() as u32 - 4));
@@ -218,7 +218,7 @@ fn transposing_is_a_key_of_split_windows_and_is_refused_where_a_pane_would_be_to
 fn below_a_window_too_narrow_for_the_stacks_row_shows_the_focused_pane_alone() {
     let (mut rig, [_, _, third], _) = three_below();
     let fonts = &rig.view.shared.fonts;
-    let (w, _) = rig.view.panes.tree.least((fonts.cell_width, fonts.cell_height), rig.view.pad());
+    let (w, _) = rig.view.panes.tree.least((fonts.cell_width, fonts.cell_height), rig.view.pad(), fonts.cell_height);
     let s = rig.view.shared.scale;
     rig.view.set_size(((w as f64 / s).round() as u32 + 2, 400));
     assert!(!rig.view.alone());

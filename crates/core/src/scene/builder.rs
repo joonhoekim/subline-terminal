@@ -312,6 +312,29 @@ impl Builder<'_> {
         for label in labels {
             let (x, y, w, h) = label.rect.tuple();
             self.quad(label.rect.tuple(), [0.0; 4], [label.bg[0], label.bg[1], label.bg[2], label.alpha], 0.0);
+            if label.text.is_empty() || w <= 0.0 || h <= 0.0 {
+                continue;
+            }
+            match label.lettering {
+                crate::style::Lettering::Icon(style) => {
+                    if let Some(c) = label.text.chars().next()
+                        && icons::draw(c, style, label.rect, |r| self.rect(r.tuple(), label.fg))
+                    {
+                        continue;
+                    }
+                }
+                crate::style::Lettering::Text { size, mono } => {
+                    let size = size.min(h);
+                    let mut line = fonts.panel_line(&label.text, label.bold, mono, size, h);
+                    if line.width > w {
+                        line = fonts.panel_line(&label.text, label.bold, mono, (size * w / line.width).max(size * 0.8), h);
+                    }
+                    let start = (x + ((w - line.width) / 2.0).max(0.0)).round();
+                    self.placed(fonts, &line.glyphs, (start, y.round()), label.fg, Some(label.rect));
+                    continue;
+                }
+                crate::style::Lettering::Cell => (),
+            }
             let mut chars = label.text.chars();
             if let (Some(c), None) = (chars.next(), chars.next())
                 && let Some(shapes) = crate::boxes::icon(c, label.rect.tuple())
@@ -325,7 +348,7 @@ impl Builder<'_> {
                 }
                 continue;
             }
-            if label.text.is_empty() || self.ui_line(fonts, &label.text, label.bold, label.rect, label.fg, true) {
+            if self.ui_line(fonts, &label.text, label.bold, label.rect, label.fg, true) {
                 continue;
             }
             let text_w = unicode_width::UnicodeWidthStr::width(label.text.as_str()) as f32 * fonts.cell_width;

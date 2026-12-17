@@ -129,7 +129,7 @@ impl View {
         let l = self.cell_grid();
         let row = (at.1 * self.shared.scale - l.origin.1 as f64) / l.cell.1 as f64;
         let col = ((at.0 * self.shared.scale - l.origin.0 as f64) / l.cell.0 as f64).max(0.0);
-        let grid = self.full_grid();
+        let grid = self.page_grid();
         (row >= 0.0).then(|| page.hit_at(row as usize, col as usize, grid.cols, grid.rows)).flatten().map(Target::Picker)
     }
 
@@ -238,7 +238,7 @@ impl View {
     fn menu_over(&mut self, at: (f64, f64), items: Vec<context_menu::Item>) {
         let (bw, bh) = self.buffer_size();
         let s = self.shared.scale as f32;
-        let cell = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
+        let cell = self.ui().unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height));
         self.pointer.menu = Some(context_menu::Menu::at(items, (at.0 as f32 * s, at.1 as f32 * s), cell, (bw as f32, bh as f32), self.bar_height(), s));
         self.changed();
     }
@@ -435,7 +435,7 @@ impl View {
     pub(super) fn color_bar_drag_to(&mut self, bar: usize, x: f64) {
         let l = self.cell_grid();
         let col = ((x * self.shared.scale - l.origin.0 as f64) / l.cell.0 as f64).floor().max(0.0) as usize;
-        let grid = self.full_grid();
+        let grid = self.page_grid();
         let Some(page) = &mut self.page else { return };
         if let Some(choice) = page.drag_bar(bar, col, grid.cols, grid.rows) {
             self.choose(choice);

@@ -85,6 +85,7 @@ pub(crate) struct Room {
     pub(crate) area: Rect,
     pub(crate) cell: (f32, f32),
     pub(crate) pad: f32,
+    pub(crate) header: f32,
 }
 
 crate::choice::choice! {

@@ -147,6 +147,7 @@ impl View {
             self.sidebar.list.simple = config.simple;
         }
         if let Some(page) = &mut self.page {
+            page.style = config.style;
             page.set_keymap(&config.keys);
         }
         self.shared.config = config;

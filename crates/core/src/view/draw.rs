@@ -10,14 +10,15 @@ impl View {
             return None;
         }
         let text = lang::t().new_output.to_owned();
-        let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
+        let ui = self.ui();
+        let (cw, ch) = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height));
         let (w, h) = (unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 * cw + 2.0 * cw, ch * 1.6);
         let tile = a.tile(id);
         let body = tile.body;
         let margin = 2.0 * self.pad();
         let above = a.lines.over(id, tile).map_or(0.0, |(_, r)| body.bottom() - r.y);
         let rect = Rect::new(body.right() - w - margin, body.bottom() - h - margin - above, w, h);
-        Some(Label { text, rect, bg: self.shared.palette.cursor, fg: self.shared.palette.background, bold: true, alpha: 1.0 })
+        Some(Label { lettering: ui.text(14.0, false), text, rect, bg: self.shared.palette.cursor, fg: self.shared.palette.background, bold: true, alpha: 1.0 })
     }
 
     /// The pane whose badge is at a surface point.
@@ -29,7 +30,21 @@ impl View {
     pub(super) fn labels(&self, a: &Arrangement) -> Vec<Label> {
         let bar = self.topbar().into_iter().flat_map(|t| t.words.into_iter().chain(t.buttons.into_iter().map(|(_, l)| l)));
         let ids: Vec<PaneId> = a.tiles.tiles.iter().filter(|(_, t)| !t.folded).map(|(id, _)| *id).collect();
-        bar.chain(ids.iter().flat_map(|&id| self.scrollbar_labels(a, id)))
+        let preview = self.settings_preview().map(|area| {
+            let ui = self.ui();
+            let y = self.bar_height();
+            Label {
+                lettering: ui.text(12.0, true),
+                text: format!("{} · {}", lang::t().preview, ui.style.name()),
+                rect: Rect::new(area.x, y, area.w, area.y - y),
+                bg: ui.surface,
+                fg: ui.accent,
+                bold: true,
+                alpha: 1.0,
+            }
+        });
+        bar.chain(preview)
+            .chain(ids.iter().flat_map(|&id| self.scrollbar_labels(a, id)))
             .chain(ids.iter().filter_map(|&id| self.badge(a, id)))
             .chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l))
             .chain(ids.iter().flat_map(|&id| self.history_body(a, id).into_iter().chain(self.history_rows(a, id).into_iter().flatten().flat_map(|r| r.labels))))
@@ -41,12 +56,18 @@ impl View {
 
     fn menu_labels(&self) -> Vec<Label> {
         let p = &self.shared.palette;
-        self.pointer
-            .menu
-            .iter()
-            .flat_map(|m| &m.items)
-            .map(|(item, rect)| Label { text: item.words().into(), rect: *rect, bg: p.mix(0.16), fg: p.foreground, bold: false, alpha: 0.97 })
-            .collect()
+        let ui = self.ui();
+        let mut labels = Vec::new();
+        for (item, rect) in self.pointer.menu.iter().flat_map(|m| &m.items) {
+            let bg = if self.styled() { ui.surface } else { p.mix(0.16) };
+            labels.push(Label { lettering: ui.text(14.0, false), text: item.words().into(), rect: *rect, bg, fg: p.foreground, bold: false, alpha: 0.97 });
+            if self.styled() {
+                let unit = ui.px(2.0);
+                let line = if ui.style == config::Style::Editorial { Rect { y: rect.bottom() - unit, h: unit, ..*rect } } else { Rect { w: unit, ..*rect } };
+                labels.push(Label::patch(line, ui.accent, 1.0));
+            }
+        }
+        labels
     }
 
     /// Over the panes when there are more than one: each one's header, the borders between
@@ -60,16 +81,17 @@ impl View {
             return self.dock_label().into_iter().collect();
         }
         let p = &self.shared.palette;
-        let patch = |rect: Rect, bg, alpha| Label { text: String::new(), rect, bg, fg: bg, bold: false, alpha };
+        let patch = Label::patch;
         let headers = a.tiles.tiles.iter().filter_map(|(id, tile)| tile.header.map(|rect| self.header(*id, rect, rect.x + self.pad())));
-        let borders = a.tiles.borders.iter().map(|b| patch(b.line, p.mix(0.25), 1.0));
+        let rule = if self.styled() { self.ui().rule } else { p.mix(0.25) };
+        let borders = a.tiles.borders.iter().map(|b| patch(b.line, rule, 1.0));
         // Between the headers of a window too narrow for its panes, which have no borders.
         let area = self.area();
         let titles: Vec<Rect> = if self.alone() { a.tiles.tiles.iter().filter_map(|(_, t)| t.header).collect() } else { Vec::new() };
         let between = titles.into_iter().flat_map(|r| {
             let under = Rect { y: r.bottom(), h: 1.0, ..r };
             let left = Rect { w: 1.0, ..r };
-            [Some(under), (r.x > area.x).then_some(left)].into_iter().flatten().map(|r| patch(r, p.mix(0.25), 1.0))
+            [Some(under), (r.x > area.x).then_some(left)].into_iter().flatten().map(|r| patch(r, rule, 1.0))
         });
         let dim = self.shared.config.dim;
         let dimmed = a.tiles.tiles.iter().filter(|(id, _)| *id != self.panes.focus && dim > 0.0).map(|(_, tile)| patch(tile.body, p.background, dim));
@@ -91,14 +113,41 @@ impl View {
     fn header(&self, id: PaneId, rect: Rect, x: f32) -> Vec<Label> {
         let pane = &self.panes.all[&id];
         let p = &self.shared.palette;
-        let cw = self.shared.fonts.cell_width;
+        let ui = self.ui();
+        let cw = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height)).0;
         let (bg, fg, dim) = if id == self.panes.focus { (p.mix(0.16), p.foreground, p.mix(0.6)) } else { (p.mix(0.06), p.mix(0.6), p.mix(0.4)) };
         let close = drag::close_button(rect);
-        let mut out = vec![Label { text: String::new(), rect, bg, fg, bold: false, alpha: 1.0 }];
+        let active = id == self.panes.focus;
+        let machine = ui.style == config::Style::Workstation;
+        let (bg, fg, dim) = if self.styled() {
+            let paper = if active { ui.surface } else { p.mix(0.02) };
+            (paper, if active { ui.accent } else { p.foreground }, ui.muted)
+        } else {
+            (bg, fg, dim)
+        };
+        let mut out = vec![Label::patch(rect, bg, 1.0)];
+        let unit = ui.px(1.0).min(rect.h);
+        let mut x = if self.styled() { rect.x + ui.px(if machine { 8.0 } else { 14.0 }) } else { x };
+        if self.styled() {
+            out.push(Label::patch(Rect::new(rect.x, rect.bottom() - unit, rect.w, unit), ui.rule, 1.0));
+            if machine {
+                out.push(Label::patch(Rect { w: unit.min(close.w), ..close }, ui.rule, 1.0));
+            } else if active {
+                out.push(Label::patch(Rect { w: ui.px(3.0).min(rect.w), ..rect }, ui.accent, 1.0));
+            }
+        }
         let mut right = close.x;
-        if pane.alerted {
+        if pane.alerted && right - x >= 2.0 * cw {
             right -= 2.0 * cw;
-            out.push(Label { text: "!".into(), rect: Rect::new(right, rect.y, 2.0 * cw, rect.h), bg, fg: p.rgb(tui::YELLOW), bold: true, alpha: 0.0 });
+            out.push(Label {
+                lettering: ui.title(),
+                text: "!".into(),
+                rect: Rect::new(right, rect.y, 2.0 * cw, rect.h),
+                bg,
+                fg: p.rgb(tui::YELLOW),
+                bold: true,
+                alpha: 0.0,
+            });
         }
         let info = self.info_of(id);
         let doing = info.and_then(crate::activity::shown);
@@ -112,8 +161,18 @@ impl View {
             };
             (mark, p.rgb(colour), true)
         });
+        let mark = if machine {
+            let side = ui.px(8.0).min(rect.h);
+            if right - x > side + cw {
+                let lamp = Rect::new(x, (rect.y + (rect.h - side) / 2.0).round(), side, side);
+                out.push(Label::patch(lamp, mark.map_or(if active { ui.accent } else { ui.rule }, |m| m.1), 1.0));
+                x += side + cw;
+            }
+            None
+        } else {
+            mark
+        };
         let words = [mark, Some((pane.name.as_str(), fg, true)), Some((note.unwrap_or(&pane.title), dim, false))];
-        let mut x = x;
         for (text, fg, bold) in words.into_iter().flatten().filter(|(text, ..)| !text.is_empty()) {
             let room = ((right - cw - x) / cw).floor().max(0.0) as usize;
             if room < 2 {
@@ -121,10 +180,18 @@ impl View {
             }
             let text = tui::fit(text, room);
             let w = tui::width(&text) as f32 * cw;
-            out.push(Label { text, rect: Rect::new(x, rect.y, w, rect.h), bg, fg, bold, alpha: 0.0 });
+            out.push(Label {
+                lettering: if bold { ui.title() } else { ui.text(12.0, true) },
+                text,
+                rect: Rect::new(x, rect.y, w, rect.h),
+                bg,
+                fg,
+                bold,
+                alpha: 0.0,
+            });
             x += w + cw;
         }
-        out.push(Label { text: crate::boxes::CLOSE.into(), rect: close, bg, fg: dim, bold: true, alpha: 0.0 });
+        out.push(Label { lettering: Lettering::Icon(ui.style), text: crate::boxes::CLOSE.into(), rect: close, bg, fg: dim, bold: true, alpha: 0.0 });
         out
     }
 
@@ -169,9 +236,17 @@ impl View {
             .collect();
         let side = over.side.as_ref().map(|screen| scene::Sidebar {
             screen,
-            grid: self.window_cell_grid(),
+            grid: {
+                let mut grid = self.window_cell_grid();
+                if let Some(area) = self.settings_preview() {
+                    grid.origin.0 += area.x;
+                    grid.origin.1 = area.y + grid.pad;
+                    grid.top = area.y;
+                }
+                grid
+            },
             preedit: composed(TypingAt::List),
-            over: self.side_cols() == 0,
+            over: !paged && self.side_cols() == 0,
             headings: &over.headings,
         });
         let content = scene::Content { size: self.buffer_size(), panes, chrome: &chrome, labels: &labels, side, panel: over.panel.as_ref() };
@@ -202,16 +277,26 @@ impl View {
         if let Some(page) = &mut self.page {
             page.lit = in_page;
         }
-        let grid = self.full_grid();
+        let grid = self.page_grid();
         let page = self.page.as_ref().map(|p| self.surfaced(p.screen(grid.cols, grid.rows)));
-        let cols = self.side_shown();
+        let preview = self.settings_preview();
+        let cols = match (preview, self.styled(), page.is_some()) {
+            (Some(_), false, _) => self.shared.config.sidebar_width as usize,
+            (_, _, true) => 0,
+            _ => self.side_shown(),
+        };
         let mut headings = Vec::new();
-        let side = (cols > 0 && page.is_none()).then(|| {
-            let (screen, titles) = self.sidebar.list.side_layout(cols as u16, grid.rows, self.sidebar.focused, self.shared.fonts.has_ui());
+        let side = (cols > 0).then(|| {
+            let rows = preview.map_or(grid.rows, |area| ((area.h - 2.0 * self.pad()) / self.shared.fonts.cell_height).floor() as u16);
+            let (screen, titles) = self.sidebar.list.side_layout(cols as u16, rows, self.sidebar.focused, self.shared.fonts.has_ui());
             headings = titles;
             self.surfaced(screen)
         });
-        let mut panel = self.panel();
+        let mut panel = if let Some(area) = preview.filter(|_| self.styled()) {
+            Some(self.sidebar.list.panel(area, self.shared.scale as f32, &self.shared.config, &self.shared.palette, false, ""))
+        } else {
+            self.panel()
+        };
         if let Some(p) = &mut panel {
             p.place_query(&mut self.shared.fonts, self.shared.palette.foreground, self.shared.scale as f32);
         }

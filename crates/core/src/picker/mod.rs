@@ -112,6 +112,7 @@ pub(crate) struct Picker {
     /// A rename sent, to come back to as it was typed if the daemon refuses it.
     sent_rename: Option<(String, String)>,
     pub(crate) tab: Tab,
+    pub(crate) style: crate::config::Style,
     settings: Option<Settings>,
     /// The help page's first row shown, and how far it could go when last drawn.
     help_top: usize,

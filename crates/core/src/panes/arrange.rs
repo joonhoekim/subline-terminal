@@ -88,7 +88,7 @@ impl<T: Copy + PartialEq> Arranged<T> {
 impl<T: Copy + PartialEq> Layout<T> {
     /// The panes in the room: each pane's length along a split is its share of the split's,
     /// rounded down so that whole cells fill it inside its margins and header; the last child
-    /// takes what is left. Panes have a header a row high when there is more than one.
+    /// takes what is left. Panes have a header when there is more than one.
     pub(crate) fn arrange(&self, room: Room) -> Arranged<T> {
         arranged(&self.root, &self.shut(), room)
     }
@@ -107,7 +107,7 @@ impl<T: Copy + PartialEq> Layout<T> {
     /// as `arrange_alone` has them.
     pub(crate) fn arrange_titled(&self, pane: T, room: Room) -> Option<Arranged<T>> {
         let panes = self.panes();
-        let (area, header) = (room.area, room.cell.1);
+        let (area, header) = (room.area, room.header);
         let most = (area.w / (f32::from(FOLDED_COLS) * room.cell.0 + 2.0 * room.pad)).floor().max(1.0) as usize;
         let rows = |columns: usize| panes.len().div_ceil(columns);
         let columns = (1..most).find(|c| rows(*c) as f32 * header <= area.h / 4.0).unwrap_or(most);
@@ -132,8 +132,8 @@ impl<T: Copy + PartialEq> Layout<T> {
 
     /// The least the panes take across and down, buffer pixels: `MIN_COLS` × `MIN_ROWS` in
     /// each, inside its margins and under its header; a folded one its header.
-    pub(crate) fn least(&self, cell: (f32, f32), pad: f32) -> (f32, f32) {
-        let header = if self.root.count() > 1 { cell.1 } else { 0.0 };
+    pub(crate) fn least(&self, cell: (f32, f32), pad: f32, header: f32) -> (f32, f32) {
+        let header = if self.root.count() > 1 { header } else { 0.0 };
         let m = Metrics { cell, pad, header, shut: &self.shut() };
         self.root.least((MIN_COLS, MIN_ROWS), &m)
     }
@@ -141,13 +141,13 @@ impl<T: Copy + PartialEq> Layout<T> {
     /// Whether the area holds the least the panes take (`least`): the shares are not looked at,
     /// so a pane may still be smaller than `MIN_COLS` × `MIN_ROWS` where its share is.
     pub(crate) fn fits(&self, room: Room) -> bool {
-        let (w, h) = self.least(room.cell, room.pad);
+        let (w, h) = self.least(room.cell, room.pad, room.header);
         room.area.w + 0.01 >= w && room.area.h + 0.01 >= h
     }
 
     /// The room, its area grown to the least the panes take where it is smaller.
     pub(crate) fn least_room(&self, room: Room) -> Room {
-        let (w, h) = self.least(room.cell, room.pad);
+        let (w, h) = self.least(room.cell, room.pad, room.header);
         Room { area: Rect { w: room.area.w.max(w), h: room.area.h.max(h), ..room.area }, ..room }
     }
 
@@ -288,7 +288,7 @@ pub(super) struct Metrics<'a, T> {
 
 impl<'a, T: Copy + PartialEq> Metrics<'a, T> {
     pub(super) fn of(root: &Node<T>, shut: &'a [T], room: Room) -> Self {
-        let header = if root.count() > 1 { room.cell.1 } else { 0.0 };
+        let header = if root.count() > 1 { room.header } else { 0.0 };
         Self { cell: room.cell, pad: room.pad, header, shut }
     }
 

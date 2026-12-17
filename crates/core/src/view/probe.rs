@@ -154,7 +154,7 @@ impl View {
     /// The view's state for the window tests; the window fills in the textures it holds.
     pub(crate) fn probe_state(&self) -> State {
         let grid = self.grid_of(self.panes.focus);
-        let full = self.full_grid();
+        let full = self.page_grid();
         let pane = self.pane();
         let a = self.arrangement();
         let place = self.place_in(&a, self.panes.focus);

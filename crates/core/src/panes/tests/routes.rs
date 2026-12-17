@@ -165,7 +165,7 @@ fn halved() -> Vec<Node<u32>> {
 #[test]
 fn every_way_keeps_to_the_lines_in_halves_and_with_a_stack_at_either_side() {
     // Whole pixels, and the cells and the area of a fractional scale.
-    let rooms = [ROOM, Room { area: Rect { x: 210.0, y: 45.0, w: 1137.0, h: 1642.5 }, cell: (12.6, 25.5), pad: 12.0 }];
+    let rooms = [ROOM, Room { area: Rect { x: 210.0, y: 45.0, w: 1137.0, h: 1642.5 }, cell: (12.6, 25.5), pad: 12.0, header: 25.5 }];
     for room in rooms {
         let stacks = [MASTER, BELOW].into_iter().flat_map(|master| (2..=5).map(move |count| stacked_as(master, count)));
         let layouts = halved().into_iter().map(|root| Layout::with_root(Mode::Bsp, root)).chain(stacks);

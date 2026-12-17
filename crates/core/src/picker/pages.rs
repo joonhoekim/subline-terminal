@@ -176,24 +176,41 @@ impl Picker {
         let mut c = Canvas::new(cols, rows);
         let bottom = rows - 2;
         let line = |n: usize| "─".repeat(n);
-        c.put(0, 0..cols, &format!("╭{}╮", line(cols - 2)), DIM, Color::Background, 0);
+        use crate::config::Style;
+        let (corners, accent) = match self.style {
+            Style::Classic => (['╭', '╮', '╰', '╯'], ACCENT),
+            Style::Editorial => ([' ', ' ', ' ', ' '], RED),
+            Style::Workstation => (['┌', '┐', '└', '┘'], ACCENT),
+        };
+        let [tl, tr, bl, br] = corners;
+        c.put(0, 0..cols, &format!("{tl}{}{tr}", line(cols - 2)), DIM, Color::Background, 0);
         // The pages as tabs on the frame's top.
         let mut col = 2;
         for (tab, name) in [(Tab::Sessions, t().tab_sessions), (Tab::Settings, t().tab_settings), (Tab::Help, t().tab_help)] {
             let start = col;
-            col = if tab == self.tab {
-                c.put(0, col..cols, name, Color::Background, ACCENT, flags::BOLD)
+            let label = match self.style {
+                Style::Workstation => format!("[{}]", name.trim().to_uppercase()),
+                Style::Editorial => format!(" {} ", name.trim()),
+                Style::Classic => name.to_owned(),
+            };
+            let name = label.as_str();
+            col = if tab == self.tab && self.style == Style::Editorial {
+                c.put(0, col..cols, name, accent, Color::Background, flags::BOLD)
+            } else if tab == self.tab {
+                c.put(0, col..cols, name, Color::Background, accent, flags::BOLD)
             } else {
                 c.put(0, col..cols, name, DIM, Color::Background, 0)
             };
             c.hit(0, start..col, Hit::Tab(tab));
             col += 1;
         }
-        for r in 1..bottom {
-            c.put(r, 0..cols, "│", DIM, Color::Background, 0);
-            c.put(r, cols - 1..cols, "│", DIM, Color::Background, 0);
+        if self.style != Style::Editorial {
+            for r in 1..bottom {
+                c.put(r, 0..cols, "│", DIM, Color::Background, 0);
+                c.put(r, cols - 1..cols, "│", DIM, Color::Background, 0);
+            }
         }
-        c.put(bottom, 0..cols, &format!("╰{}╯", line(cols - 2)), DIM, Color::Background, 0);
+        c.put(bottom, 0..cols, &format!("{bl}{}{br}", line(cols - 2)), DIM, Color::Background, 0);
         if let Some(page) = self.settings.as_ref().filter(|_| self.tab == Tab::Settings) {
             page.draw(&mut c, 3);
         }

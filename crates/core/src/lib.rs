@@ -49,4 +49,5 @@ mod scroll;
 mod scrollbar;
 mod selection;
 mod settings;
+mod style;
 mod tui;

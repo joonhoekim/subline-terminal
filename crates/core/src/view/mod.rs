@@ -22,6 +22,7 @@ use crate::{
     scene::{self, CellGrid, Label},
     scroll, scrollbar, selection,
     start::Start,
+    style::{Lettering, Ui},
     tui,
 };
 
@@ -153,7 +154,11 @@ impl Shared {
     /// the title bar.
     fn bar_height(&self) -> f32 {
         if self.config.topbar || self.config.decorations == config::Decorations::Client {
-            (BAR * self.scale as f32).max(self.fonts.cell_height * 1.4).round()
+            match self.config.style {
+                config::Style::Classic => (BAR * self.scale as f32).max(self.fonts.cell_height * 1.4).round(),
+                config::Style::Editorial => (42.0 * self.scale as f32).round(),
+                config::Style::Workstation => (34.0 * self.scale as f32).round(),
+            }
         } else {
             0.0
         }
