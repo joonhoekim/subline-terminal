@@ -12,10 +12,13 @@ fn from_palette(rig: &mut Rig, text: &str) {
 
 /// What the machine being reached comes to, read as the window reads a connection.
 fn reach_comes(rig: &mut Rig) {
-    let (id, mut stream) =
+    let (id, stream) =
         rig.view.effects().into_iter().find_map(|e| if let Effect::Listen(id, s) = e { Some((id, s)) } else { None }).expect("the machine reached");
-    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    while let Ok(Some(notice)) = proto::read::<Notice>(&mut stream) {
+    let (sender, incoming) = std::sync::mpsc::channel();
+    crate::window::listen(id, stream, move |_, event| {
+        let _ = sender.send(event);
+    });
+    while let Some(notice) = incoming.recv_timeout(Duration::from_secs(10)).unwrap() {
         rig.view.heard(id, Some(notice));
     }
     rig.view.heard(id, None);
