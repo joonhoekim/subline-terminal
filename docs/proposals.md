@@ -7,6 +7,7 @@ This collects the proposals not yet decided on, from use in other repositories a
 | # | Proposal | From | Gain | Size (guess) |
 |---|---|---|---|---|
 | 1 | Confirming that the program took what `send` typed | met | medium | medium |
+| 2 | Lock names that do not meet between repositories | met | medium | small |
 
 ## What a change keeps
 
@@ -25,6 +26,12 @@ These are where this terminal differs from other tools. A new feature that weake
 - **Met**: `send manager '/goal clear' --enter` ended with 0, which only says the text was typed. A member sent the same report twice because "the first may not have gone" (both had).
 - **Proposal**: confirm "taken" by the time `hook claude`'s `UserPromptSubmit` came (`wait --taken --since MARK`). **Slash commands may not fire that hook**; check first.
 - **Now**: `send --enter` says on stderr how it found the session when it typed (`typed`, `typed-busy`, `waited-draft`), and whether the same text was already in its input. There is no confirmation that the program took it.
+
+## 2. Lock names that do not meet between repositories
+
+- **Met**: members of two repositories both ran `lock build -- …`, as the skill's example does. The builds of one waited more than 10 minutes behind the checks of the other, though nothing was shared but the processor. The members only saw "waiting".
+- **Proposal**: the skill names the lock after the repository (`myrepo-build`) and says that a name is shared by the whole machine, so that only what is really shared (a device, a timing run) gets a common name. While waiting, `lock` could also say the holder's folder when it is another repository.
+- **Now**: a name is one lock for every session. `locks` shows who holds it and who waits.
 
 ## To look at (not proposals yet)
 
