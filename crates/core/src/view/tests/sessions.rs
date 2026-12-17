@@ -58,6 +58,19 @@ fn a_session_another_took_off_the_list_gives_its_place_to_the_one_that_was_next(
 }
 
 #[test]
+fn removing_the_last_pane_shares_a_running_session_before_starting_a_shell() {
+    let mut rig = beside_sidebar(&["other"]);
+    let other = proto::SessionInfo { id: SessionId(7), attached: 1, ..info("other") };
+    rig.window(Notice::Sessions(vec![info("s"), other.clone()]));
+    rig.requests();
+    rig.window(Notice::Sessions(vec![other]));
+    rig.notice(Notice::Exited(Exit { code: None }));
+    let requests = rig.requests();
+    assert_eq!(attach_asked(&requests).as_deref(), Some("other"));
+    assert!(!requests.iter().any(|r| matches!(r, Request::New { .. })));
+}
+
+#[test]
 fn a_key_goes_to_the_session_that_waits() {
     let mut rig = beside_sidebar(&["b", "c"]);
     rig.hold(ctrl_shift());

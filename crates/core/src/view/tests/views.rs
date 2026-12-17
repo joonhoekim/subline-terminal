@@ -68,10 +68,11 @@ fn a_session_of_the_tree_that_another_window_shows_is_asked_of_that_window() {
     assert_eq!(rig.view.panes.all.len(), 1, "no pane opened here");
     assert!(rig.requests().is_empty());
 
-    rig.view.shown_elsewhere();
-    assert_eq!(rig.view.shared.told.as_ref().map(|t| t.words.as_str()), Some(lang::t().shown_elsewhere));
     assert!(rig.view.reveal("s"), "this window shows s");
     assert!(!rig.view.reveal("b"));
+    rig.view.open_in_this_window("b".into());
+    assert_eq!(attach_asked(&rig.requests_on(focused_conn(&rig))).as_deref(), Some("b"));
+    assert_eq!(rig.view.pane().name, "b");
 }
 
 #[test]

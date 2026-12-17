@@ -24,7 +24,6 @@ pub(crate) static KO: Words = Words {
     close_pane: "pane 닫기",
     open_beside: "옆에 열기",
     show_here: "여기에 보이기",
-    shown_elsewhere: "다른 창에 보인다",
     no_room: "자리가 모자라 열지 않았다",
     no_room_kept: "자리가 모자라 열지 않았다. 세션은 목록에 있다",
     beside_gone: "옆에 열 pane이 없다. 세션은 목록에 있다",

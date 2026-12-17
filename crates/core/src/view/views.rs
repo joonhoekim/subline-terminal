@@ -47,22 +47,19 @@ impl View {
         self.show_here(name);
     }
 
-    /// Session `name`, of a tree the view shown has, in a new pane of it where the mode puts
-    /// one; shown in another window, that window is brought to the front instead, or this one
-    /// says so.
+    /// Give the window showing this session the first chance to focus it.
     fn open_in_view(&mut self, name: String) {
         if self.sidebar.list.by_name(&name).is_some_and(|s| s.attached > 0) {
             return self.shared.out.push(Effect::Raise(name));
         }
+        self.open_in_this_window(name);
+    }
+
+    /// Open a session of this tree here when no other window can take focus.
+    pub fn open_in_this_window(&mut self, name: String) {
         if !self.refused_narrow() {
             let _ = self.open_pane(self.panes.focus, Placement::Mode, split::Shows::Attach(name), true);
         }
-    }
-
-    /// The session to go to is shown in another window, which was not brought to the front:
-    /// the window's line says so.
-    pub fn shown_elsewhere(&mut self) {
-        self.tell(lang::t().shown_elsewhere.to_owned(), Tone::Look, TOLD_FOR);
     }
 
     /// Session `name`'s pane, when this window shows it, takes the keys: true then.

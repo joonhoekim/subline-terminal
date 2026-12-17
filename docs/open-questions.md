@@ -107,7 +107,7 @@ This document collects what is not decided yet. Until it is decided, the "Now" w
 
 ### Bringing another process's window to the front
 
-- **Now**: when another window shows a session of the same tree, macOS brings that window of the same process to the front. On Linux and Windows, and on macOS when that window is another process's, this window's context line shows "Shown in another window" and nothing changes.
+- **Now**: when another window shows a session of the same tree, macOS brings that window of the same process to the front. On Linux and Windows, and on macOS when that window is another process's, the session opens in a new pane of this window.
 - **Known**: bringing another process's window needs telling that window through the daemon (a request and a notice added to the protocol). Wayland needs the activation token of the window pressed passed on (xdg-activation), and on Windows the process pressed must allow it with `AllowSetForegroundWindow`.
 - **Documents**: [Panes inside a window](design/panes.md#a-view-for-each-tree)
 

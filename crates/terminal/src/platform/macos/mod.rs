@@ -237,7 +237,7 @@ impl App {
                     }
                     None => {
                         if let Some(w) = self.windows.get_mut(&id) {
-                            w.view.shown_elsewhere();
+                            w.view.open_in_this_window(name);
                         }
                     }
                 }

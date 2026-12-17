@@ -450,7 +450,7 @@ Going to a session:
   | The session to go to | What is done |
   | --- | --- |
   | A pane of the view shown shows it | The focus moves to that pane |
-  | It is in the same tree as the session of a pane of the view shown, and another window shows it | That window is brought to the front, and the focus moves to that session's pane there. When it cannot be brought, this window's context line shows "Shown in another window" and nothing changes |
+  | It is in the same tree as the session of a pane of the view shown, and another window shows it | That window is brought to the front, and the focus moves to that session's pane there. When it cannot be brought, the session opens in a new pane of this window |
   | It is in the same tree as the session of a pane of the view shown | It opens in a new pane of the view shown. The place is [where a new pane goes](#where-a-new-pane-goes), and the new pane takes the focus. When there is not enough room it is not opened, and the window's context line shows why |
   | Another tree, which has a view left | The window switches to that view, and the focus moves to that session's pane. When that view has no pane of that session, it is done as in the two rows above |
   | Another tree, with no view left | The window switches to a new view of one pane showing that session alone. Its layout mode is the setting `panes.layout`'s |
@@ -495,7 +495,7 @@ Views left and changes to the sessions:
 - Clearing it away removes the session from the list.
   - With several panes, that pane is closed.
   - With a single pane, it shows the session nearest to that session in the list: the next session below, or when there is none the session just above (among those that are running and that no window shows).
-  - When there is no such session, a new session is opened.
+  - If every running session is shown elsewhere, the same order applies to those sessions. A new session opens only when none is running.
   - Only when the session cleared away is not in the list does the pane go to the most recently used session.
 - When the session is removed from the list in any other way (ended in this window or another, `kill`, [Clear away] in another window, ended by itself and not staying), the pane that showed it does the same as when it is cleared away: with several panes it is closed, and a single pane shows the nearest session. A single pane does so after it gets the notice that the session ended.
 

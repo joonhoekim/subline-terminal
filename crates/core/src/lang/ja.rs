@@ -24,7 +24,6 @@ pub(crate) static JA: Words = Words {
     close_pane: "ペインを閉じる",
     open_beside: "横に開く",
     show_here: "ここに表示",
-    shown_elsewhere: "別のウィンドウに表示中",
     no_room: "場所が足りず開かなかった",
     no_room_kept: "場所が足りず開かなかった。セッションは一覧にある",
     beside_gone: "隣に開くpaneがない。セッションは一覧にある",

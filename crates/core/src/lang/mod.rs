@@ -91,8 +91,6 @@ pub struct Words {
     pub(crate) open_beside: &'static str,
     /// The session menu's item that shows the session in the focused pane.
     pub(crate) show_here: &'static str,
-    /// A session to go to is shown in another window, which was not brought to the front.
-    pub(crate) shown_elsewhere: &'static str,
     /// Why a pane was not opened, or the panes not changed.
     pub(crate) no_room: &'static str,
     pub(crate) no_room_kept: &'static str,

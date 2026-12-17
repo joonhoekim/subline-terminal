@@ -102,8 +102,7 @@ pub enum Effect {
     /// The pointer's shape over the window from now on.
     Pointer(PointerShape),
     /// Session `name`, which the view goes to, is shown in another window: that window, when this
-    /// process has it (`View::reveal`), is brought to the front; else `View::shown_elsewhere`.
-    /// Nothing else changed.
+    /// process has it (`View::reveal`), is brought to the front; else `View::open_in_this_window`.
     Raise(String),
     /// `View::hold_elapsed(id, hold)` after this long: a finger resting, the pointer on a topbar
     /// button, or the keys sizing the panes resting.

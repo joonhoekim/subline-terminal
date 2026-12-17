@@ -24,7 +24,6 @@ pub(crate) static EN: Words = Words {
     close_pane: "Close pane",
     open_beside: "Open beside",
     show_here: "Show here",
-    shown_elsewhere: "Shown in another window",
     no_room: "No room: not opened",
     no_room_kept: "No room: not opened. The session is in the list",
     beside_gone: "The pane to open it beside is gone. The session is in the list",

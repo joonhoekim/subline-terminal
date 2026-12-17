@@ -361,19 +361,21 @@ impl View {
         self.changed();
     }
 
-    /// The session to start on: the one used last that no window shows, else a new one. When
-    /// `gone` is cleared away, the one to go to is the nearest to it on the list that no
-    /// window shows, the next before the one above; when it is off the list already, the
-    /// nearest to where it was.
+    /// Startup needs an unattached session. After removal, prefer one but share a
+    /// session already on screen before starting another shell.
     pub(super) fn go_recent(&mut self, gone: Option<&str>) {
         let sessions = &self.sidebar.list.sessions;
-        let free = |s: &&proto::SessionInfo| s.ended.is_none() && s.attached == 0 && !self.shows(&s.name) && Some(s.name.as_str()) != gone;
-        let was = |name: &str| self.went.iter().find(|(n, _)| n == name).map(|(_, at)| *at);
-        let near = gone.and_then(|name| sessions.iter().position(|s| s.name == name).or_else(|| was(name))).and_then(|at| {
-            let (before, after) = sessions.split_at(at.min(sessions.len()));
-            after.iter().find(free).or_else(|| before.iter().rev().find(free))
-        });
-        let recent = near.or_else(|| sessions.iter().filter(free).max_by_key(|s| s.used_ms)).map(|s| s.name.clone());
+        let at = gone.and_then(|name| sessions.iter().position(|s| s.name == name).or_else(|| self.went.iter().find(|(n, _)| n == name).map(|(_, at)| *at)));
+        let pick = |shared: bool| {
+            let eligible = |s: &&proto::SessionInfo| s.ended.is_none() && (shared || s.attached == 0) && !self.shows(&s.name) && Some(s.name.as_str()) != gone;
+            if let Some(at) = at {
+                let (before, after) = sessions.split_at(at.min(sessions.len()));
+                after.iter().chain(before.iter().rev()).find(eligible)
+            } else {
+                sessions.iter().filter(eligible).max_by_key(|s| s.used_ms)
+            }
+        };
+        let recent = pick(false).or_else(|| gone.and_then(|_| pick(true))).map(|s| s.name.clone());
         self.page = None;
         match recent {
             Some(name) => self.show_here(name),
