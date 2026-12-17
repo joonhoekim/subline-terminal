@@ -159,6 +159,7 @@ subline이 없는 macOS에서는:
 macOS와 Windows에서는:
 
 - probe를 준 창은 다른 창 뒤에 뜨고 키보드를 가져가지 않는다.
+- macOS에서 `SUBLINE_TERMINAL_PROBE_FIXED_SIZE=1`을 주면 probe 창의 크기가 고정된다. 분할한 pane의 정확한 셀 수를 확인할 때 데스크톱이 창 크기를 바꾸지 않도록 쓴다.
 - 연결에 `png PATH`를 먼저 쓰면 프레임을 화면 밖에서 그려 그 파일에 쓰고 `ok`로 답한다. 화면 기록 권한이 필요 없다. 그리지 못하면 이유를 답한다. Linux의 창은 PNG를 그리지 않는다([스크린샷](#스크린샷)).
 - `flow FRACTION`(0~1)을 쓰면 pane 사이를 가는 표시([세션 사이의 메시지](design/flow.ko.md))의 시간을 멈추고, 표시마다 그만큼 간 자리에 그리고 `ok`로 답한다. 그 뒤 `png PATH`로 도중의 그림을 찍는다. `flow off`는 시간을 다시 가게 한다. 표시는 상태의 `flows`에 있다. Linux의 창도 이 한 줄을 받는다.
 - macOS와 Windows의 창은 창 테스트 대신 이 방법으로 본다. 창의 동작은 core 테스트가 덮는다. macOS에서는 probe만 쓰는 창 테스트도 돈다([창 테스트](#창-테스트)).

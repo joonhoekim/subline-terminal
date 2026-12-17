@@ -358,16 +358,12 @@ impl App {
         let id = self.next;
         self.next += 1;
         let frame = NSRect::new(NSPoint::new(200.0, 200.0), NSSize::new(DEFAULT_SIZE.0 as f64, DEFAULT_SIZE.1 as f64));
+        let mut style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Miniaturizable;
+        if !probe::probed() || std::env::var("SUBLINE_TERMINAL_PROBE_FIXED_SIZE").as_deref() != Ok("1") {
+            style |= NSWindowStyleMask::Resizable;
+        }
         // Safety: a new window, kept by the app.
-        let ns = unsafe {
-            NSWindow::initWithContentRect_styleMask_backing_defer(
-                NSWindow::alloc(mtm),
-                frame,
-                NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Resizable | NSWindowStyleMask::Miniaturizable,
-                NSBackingStoreType::Buffered,
-                false,
-            )
-        };
+        let ns = unsafe { NSWindow::initWithContentRect_styleMask_backing_defer(NSWindow::alloc(mtm), frame, style, NSBackingStoreType::Buffered, false) };
         // Safety: the app keeps the window; closing it only orders it out.
         unsafe { ns.setReleasedWhenClosed(false) };
         ns.setTitle(&NSString::from_str("subline-terminal"));

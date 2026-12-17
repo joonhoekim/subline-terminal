@@ -159,6 +159,7 @@ Input is put in with a line, on every platform. It goes to the view past the win
 On macOS and Windows:
 
 - A window given a probe opens behind the other windows and does not take the keyboard.
+- On macOS, `SUBLINE_TERMINAL_PROBE_FIXED_SIZE=1` makes a probe window non-resizable. Use it to check an exact cell count before the desktop can change the size of the split.
 - When `png PATH` is written to a connection first, it draws the frame off screen, writes it to that file and answers `ok`. This needs no screen recording permission. When it cannot draw, it answers with the reason. The Linux window does not draw a PNG ([Screenshots](#screenshots)).
 - When `flow FRACTION` (0 to 1) is written, it holds the time of the marks that pass between panes ([Messages between sessions](design/flow.md)), draws each that far along its way and answers `ok`: a picture of a mark on its way is taken with `png PATH` after it. `flow off` lets the time go on. The marks are `flows` in the state. The Linux window takes this line too.
 - The macOS and Windows windows are checked this way in place of window tests. The window's behaviour is covered by the core tests. On macOS the window tests that need only the probe run too ([Window tests](#window-tests)).

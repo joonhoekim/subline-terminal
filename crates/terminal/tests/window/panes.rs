@@ -77,9 +77,16 @@ fn a_window_whose_panes_print_without_end_still_answers() {
 
 #[test]
 fn run_beside_at_a_side_splits_the_shells_pane_and_layout_tells_where_it_went() {
-    let Some((rig, win)) = shell_anywhere("lead") else { return };
+    let Some(mut rig) = Rig::anywhere("lead") else { return };
+    let program = std::path::Path::new(env!("CARGO_BIN_EXE_subline-terminal"));
+    let win = rig.open_in(program, &["new", "lead"], &[("SUBLINE_TERMINAL_PROBE_FIXED_SIZE", "1")]);
+    let before = win.until("the prompt", Win::at_prompt);
     rig.type_text("subline-terminal run --beside --side above --size 6r --name log -- sh\n");
     let s = win.until("the log's pane above, the keys left", |s| pane_names(s) == ["log", "lead"] && s["focus"] == 1 && Win::at_prompt(s));
+    if rig.through_probe() {
+        assert_eq!(s["size"], before["size"], "the split keeps a ratio if the desktop resizes the window");
+        rig.shot("six-rows");
+    }
     assert_eq!(s["panes"][0]["rows"], 6, "{s}");
     let path = rig.dir.join("layout.json");
     rig.type_text(&format!("subline-terminal layout --json > '{}'\n", path.display()));
