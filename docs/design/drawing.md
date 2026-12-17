@@ -58,6 +58,8 @@ It is for working in small text and seeing only the part of interest larger. It 
 
 ## Fonts
 
+- The font database includes `fonts` beside the settings file. Fonts for the terminal alone need no system installation.
+- At integer multiples of 16 physical pixels, aligned NeoDunggeunmo glyphs use a 16-pixel mask enlarged by pixel replication. A mask with intermediate coverage uses the normal raster at the requested size instead. Fallback glyphs keep their own raster.
 - The terminal gets the list of fonts and the system's default font itself (the font database and fontconfig).
 - Setting the global font is the work of the desktop (subline and others). The terminal takes that result through fontconfig.
 - Whether that result is used is the terminal's setting. When `font` is empty, the system's monospace font is followed.

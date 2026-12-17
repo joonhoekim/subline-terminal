@@ -15,6 +15,22 @@ const CYAN: Color = Color::Indexed(6);
 const MUTED: Color = Color::Indexed(8);
 const PROMPT: Line = &[(CYAN, "maru-mono  "), (VIOLET, "git:spacing")];
 
+/// A running proof build and its preceding commands, newest first.
+pub(super) fn history() -> Vec<subline_terminal_proto::Command> {
+    [
+        ("git switch spacing", Some(0), Some(36)),
+        ("just proof '한글과 영문'", Some(1), Some(1230)),
+        ("git diff -U1 -- font/metrics.toml", Some(0), Some(15)),
+        ("just test spacing", Some(0), Some(935)),
+        ("just build variable", None, None),
+    ]
+    .into_iter()
+    .rev()
+    .enumerate()
+    .map(|(line, (text, status, ms))| subline_terminal_proto::Command { line, text: text.into(), status, ms, done: status.is_some(), n: None })
+    .collect()
+}
+
 const STUDIO: &[Line] = &[
     PROMPT,
     &[(GREEN, "❯ "), (TEXT, "git diff -U1 -- font/metrics.toml")],

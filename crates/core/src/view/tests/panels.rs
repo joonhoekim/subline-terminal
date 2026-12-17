@@ -57,13 +57,18 @@ fn copied(rig: &mut Rig) -> Option<String> {
     rig.view.effects().into_iter().find_map(|e| if let Effect::Clipboard(text) = e { Some(text) } else { None })
 }
 
-/// The history of `cargo test` and `ls` open on a shell, with Ctrl held.
-fn history_open() -> Rig {
-    let mut rig = Rig::with(Start::New(None), alone());
+fn history_in(style: config::Style) -> Rig {
+    let mut rig = Rig::with(Start::New(None), config::Config { style, ..alone() });
     rig.attached(&["$ "], Modes::default());
     rig.view.open_history();
     rig.notice(Notice::History(vec![command(2, "cargo test"), command(9, "ls")]));
     rig.drain();
+    rig
+}
+
+/// The history of `cargo test` and `ls` open on a shell, with Ctrl held.
+fn history_open() -> Rig {
+    let mut rig = history_in(config::Style::Classic);
     rig.hold(Modifiers { ctrl: true, ..Modifiers::default() });
     rig
 }
@@ -206,6 +211,145 @@ fn an_empty_history_says_why_once_the_daemon_has_answered() {
     rig.notice(Notice::History(vec![]));
     let said = rig.view.history_body(&rig.view.arrangement(), rig.view.panes.focus).unwrap().text;
     assert!(!said.is_empty() && lang::t().history_empty.starts_with(&said), "{said:?}");
+}
+
+#[test]
+fn history_uses_the_editions_lettering_and_row_density_independently_of_terminal_zoom() {
+    let sample = |rig: &Rig| {
+        let a = rig.view.arrangement();
+        let id = rig.view.panes.focus;
+        let panel = rig.view.history_body(&a, id).unwrap();
+        let labels = rig.view.history_rows(&a, id).unwrap().remove(0).labels;
+        let Lettering::Text { size, mono: false } = labels[1].lettering else { panic!("not UI lettering") };
+        (panel.rect.w, labels[1].rect.h, labels[3].rect.w, size)
+    };
+    let mut heights = Vec::new();
+    for style in [config::Style::Editorial, config::Style::Workstation] {
+        let mut rig = history_in(style);
+        rig.view.set_scale(1.25);
+        let before = sample(&rig);
+        rig.view.set_font_size(32.0);
+        assert_eq!(sample(&rig), before);
+        let expected = if style == config::Style::Editorial { 16.0 } else { 14.0 };
+        assert_eq!(before.3, expected * 1.25);
+        heights.push(before.1);
+    }
+    assert!(heights[0] > heights[1], "Workstation fits more commands in the same space");
+}
+
+#[test]
+fn classic_history_keeps_its_cell_lettering_and_row_height() {
+    let mut rig = history_in(config::Style::Classic);
+    for size in [12.0, 24.0] {
+        rig.view.set_font_size(size);
+        let row = rig.view.history_rows(&rig.view.arrangement(), rig.view.panes.focus).unwrap().remove(0);
+        assert!(row.labels.iter().all(|l| matches!(l.lettering, Lettering::Cell)));
+        assert_eq!(row.labels[1].rect.h, (rig.view.shared.fonts.cell_height * 1.5).round());
+    }
+}
+
+#[test]
+fn the_copy_edge_in_styled_history_separates_copying_from_going_to_a_command() {
+    for style in [config::Style::Editorial, config::Style::Workstation] {
+        let mut rig = history_in(style);
+        rig.view.set_scale(1.25);
+        rig.notice(Notice::Screen(Screen { history: 100, ..screen(&["$ "], Modes::default()) }));
+        rig.drain();
+        let labels = rig.view.history_rows(&rig.view.arrangement(), rig.view.panes.focus).unwrap().remove(1).labels;
+        let copy = labels[3].rect;
+        let edge = (copy.x as f64 / rig.view.shared.scale, middle(&rig, copy).1);
+        let before = (edge.0 - 0.25, edge.1);
+        assert_eq!(rig.view.history_hit(before), Some((1, false)));
+        assert_eq!(rig.view.history_hit(edge), Some((1, true)));
+        assert_eq!(rig.view.history_hit((copy.right() as f64 / rig.view.shared.scale, edge.1)), None);
+        left_press(&mut rig, edge);
+        left_release(&mut rig, edge);
+        assert_eq!(rig.requests(), [Request::CommandOutput { below: 9 }]);
+        assert_eq!(rig.view.pane().command_history.as_ref().unwrap().selected, 0);
+        left_press(&mut rig, before);
+        assert!(rig.view.pane().command_history.is_none());
+        assert_eq!(rig.view.pane().offset, 9);
+    }
+}
+
+#[test]
+fn hover_and_press_light_the_history_row_or_its_copy_button_without_moving_the_selection() {
+    for style in [config::Style::Editorial, config::Style::Workstation] {
+        let mut rig = history_in(style);
+        let row = |rig: &Rig| rig.view.history_rows(&rig.view.arrangement(), rig.view.panes.focus).unwrap().remove(1).labels;
+        let plain = row(&rig);
+        let command = middle(&rig, plain[1].rect);
+        let copy = middle(&rig, plain[3].rect);
+        rig.pointer(command, Pointer::Motion);
+        assert_eq!(rig.view.pointer.hover, Some(Target::History(1, false)));
+        assert_ne!(row(&rig)[1].bg, plain[1].bg);
+        assert_eq!(row(&rig)[3].bg, plain[3].bg);
+        rig.pointer(copy, Pointer::Motion);
+        assert_eq!(rig.view.pointer.hover, Some(Target::History(1, true)));
+        let over = row(&rig)[3].bg;
+        assert_ne!(over, plain[3].bg);
+        left_press(&mut rig, copy);
+        assert_ne!(row(&rig)[3].bg, over);
+        left_release(&mut rig, copy);
+        rig.pointer(copy, Pointer::Leave);
+        assert_eq!(row(&rig)[1].bg, plain[1].bg);
+        assert_eq!(row(&rig)[3].bg, plain[3].bg);
+        assert_eq!(rig.view.pane().command_history.as_ref().unwrap().selected, 0);
+    }
+}
+
+#[test]
+fn a_small_history_never_paints_or_takes_a_row_outside_its_panel() {
+    for style in [config::Style::Editorial, config::Style::Workstation] {
+        let mut rig = history_in(style);
+        rig.view.set_scale(1.25);
+        for (width, height) in [(72, 160), (200, 1)] {
+            rig.view.set_size((width, height));
+            let a = rig.view.arrangement();
+            let id = rig.view.panes.focus;
+            let panel = rig.view.history_body(&a, id).unwrap().rect;
+            let rows = rig.view.history_rows(&a, id).unwrap();
+            assert_eq!(rows.is_empty(), height == 1);
+            for row in rows {
+                for label in row.labels {
+                    let r = label.rect;
+                    assert!(r.w >= 0.0 && r.h >= 0.0 && r.x >= panel.x && r.y >= panel.y);
+                    assert!(r.right() <= panel.right() + 0.001 && r.bottom() <= panel.bottom() + 0.001);
+                }
+            }
+            assert_eq!(rig.view.history_hit((panel.x as f64 / 1.25, panel.bottom() as f64 / 1.25)), None);
+        }
+    }
+}
+
+#[test]
+fn a_short_styled_history_leaves_the_output_above_it_visible() {
+    for style in [config::Style::Editorial, config::Style::Workstation] {
+        let mut rig = history_in(style);
+        let a = rig.view.arrangement();
+        let id = rig.view.panes.focus;
+        let panel = rig.view.history_body(&a, id).unwrap().rect;
+        let rows = rig.view.history_rows(&a, id).unwrap();
+        assert_eq!(panel.y, rows.last().unwrap().labels[1].rect.y);
+        assert_eq!(panel.bottom(), rows[0].labels[1].rect.bottom());
+        let outside = (middle(&rig, panel).0, panel.y as f64 / rig.view.shared.scale - 1.0);
+        left_press(&mut rig, outside);
+        assert!(rig.view.pane().command_history.is_none());
+    }
+}
+
+#[test]
+fn a_history_too_short_to_draw_still_takes_its_keys() {
+    for style in [config::Style::Editorial, config::Style::Workstation] {
+        let mut rig = history_in(style);
+        rig.view.set_size((240, 1));
+        press_key(&mut rig, Keysym::Up);
+        rig.hold(Modifiers { ctrl: true, ..Modifiers::default() });
+        rig.key(&key('y'));
+        assert_eq!(copied(&mut rig).as_deref(), Some("ls"));
+        press_key(&mut rig, Keysym::Escape);
+        assert!(rig.view.pane().command_history.is_none());
+    }
 }
 
 #[test]

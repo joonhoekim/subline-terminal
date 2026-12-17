@@ -15,7 +15,7 @@ use subline_terminal_core::{
     bindings::Action,
     config::{Appearance, Config},
     start::Start,
-    view::{Abilities, ConnKind, Connector, Effect, View},
+    view::{Abilities, ConnId, ConnKind, Connector, Effect, View},
 };
 use subline_terminal_proto::{self as proto, Notice, Request, env::SessionEnv};
 
@@ -48,12 +48,13 @@ impl Connector for Workspace {
     }
 }
 
-fn window(start: Start, config: Config, size: (u32, u32), scale: f64) -> Result<View> {
+fn window(start: Start, config: Config, size: (u32, u32), scale: f64) -> Result<(View, ConnId)> {
     let workspace = Workspace::default();
     let mut view = View::new(start, config, Box::new(workspace.clone()), Abilities::default(), size)?;
     view.set_scale(scale);
     view.set_size(size);
     view.focus(true);
+    let mut studio = None;
     let mut index = 0;
     loop {
         let effects = view.effects();
@@ -85,6 +86,9 @@ fn window(start: Start, config: Config, size: (u32, u32), scale: f64) -> Result<
             };
             drop(connections);
             if let Some((name, size)) = attachment {
+                if name == "studio" {
+                    studio = Some(id);
+                }
                 let screen = content::screen(&name, size);
                 view.heard(id, Some(Notice::Attached { name }));
                 view.heard(id, Some(Notice::Screen(screen)));
@@ -93,7 +97,7 @@ fn window(start: Start, config: Config, size: (u32, u32), scale: f64) -> Result<
             }
         }
     }
-    Ok(view)
+    Ok((view, studio.ok_or("studio was not attached")?))
 }
 
 fn split() -> Start {
@@ -127,14 +131,18 @@ pub(super) fn run() -> Result<()> {
         _ => return Err("unknown appearance".into()),
     });
     let mut renderer = Renderer::new()?;
-    let mut single = window(Start::Attach("studio".into()), config.clone(), size, scale)?;
+    let (mut single, studio) = window(Start::Attach("studio".into()), config.clone(), size, scale)?;
     save(&mut single, &mut renderer, &out.join("sessions.png"))?;
     single.act(Action::Palette);
     save(&mut single, &mut renderer, &out.join("commands.png"))?;
-    let mut panes = window(split(), config, size, scale)?;
+    single.act(Action::History);
+    single.heard(studio, Some(Notice::History(content::history())));
+    save(&mut single, &mut renderer, &out.join("history.png"))?;
+    let search = if config.text_of("ui.edition").as_deref() == Some("custom") { "ui.style" } else { "ui.edition" };
+    let (mut panes, _) = window(split(), config, size, scale)?;
     save(&mut panes, &mut renderer, &out.join("panes.png"))?;
     panes.act(Action::OpenConfig);
-    panes.input_method(String::new(), Some("ui.style".into()));
+    panes.input_method(String::new(), Some(search.into()));
     save(&mut panes, &mut renderer, &out.join("settings.png"))
 }
 
@@ -153,7 +161,7 @@ mod tests {
     #[test]
     fn the_split_scene_draws_three_distinct_pane_grids_at_either_scale() {
         for scale in [1, 2] {
-            let mut view = window(split(), Config::default(), (1024, 594), f64::from(scale)).unwrap();
+            let (mut view, _) = window(split(), Config::default(), (1024, 594), f64::from(scale)).unwrap();
             assert_eq!(view.buffer_size(), (1024 * scale, 594 * scale));
             let frame = view.frame(&mut Atlas::default(), &mut Offscreen);
             let grids = frame.passes().filter_map(|p| p.clip).collect::<HashSet<_>>();

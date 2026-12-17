@@ -35,6 +35,7 @@ mod choice;
 mod color_themes;
 mod command_palette;
 mod context_menu;
+mod edition;
 mod find;
 mod font;
 mod help;

@@ -35,7 +35,14 @@ impl View {
             let y = self.bar_height();
             Label {
                 lettering: ui.text(12.0, true),
-                text: format!("{} · {}", lang::t().preview, ui.style.name()),
+                text: format!(
+                    "{} · {}",
+                    lang::t().preview,
+                    match self.shared.config.edition {
+                        crate::edition::Edition::Custom => ui.style.name(),
+                        edition => edition.name(),
+                    }
+                ),
                 rect: Rect::new(area.x, y, area.w, area.y - y),
                 bg: ui.surface,
                 fg: ui.accent,

@@ -134,128 +134,214 @@ impl View {
     fn history_rect(&self, a: &Arrangement, id: PaneId) -> Option<Rect> {
         self.panes.all[&id].command_history.as_ref()?;
         let tile = a.tile(id);
-        let (pad, cw) = (self.pad(), self.shared.fonts.cell_width);
-        let top = tile.body.y + pad;
+        let (cw, _) = self.ui().unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height));
+        let pad = self.pad();
+        let top = (tile.body.y + pad).min(tile.body.bottom());
         let bottom = a.lines.over(id, tile).map_or(tile.body.bottom() - pad, |(_, r)| r.y);
         let least = 24.0 * cw;
-        let (right, room) = if tile.text.w >= least {
-            (tile.body.right(), tile.text.w)
-        } else {
-            let area = self.area();
-            (area.right(), area.w - 2.0 * pad)
-        };
+        let area = if tile.cols >= 24 { tile.body } else { self.area() };
+        let inset = pad.min(area.w / 2.0);
+        let room = area.w - 2.0 * inset;
         let w = (48.0 * cw).min(room * 0.6).max(room.min(least));
-        Some(Rect::new(right - pad - w, top, w, (bottom - top).max(0.0)))
+        Some(Rect::new(area.right() - inset - w, top, w, (bottom - top).max(0.0)))
+    }
+
+    fn history_layout(&self, a: &Arrangement, id: PaneId) -> Option<HistoryLayout> {
+        let h = self.panes.all[&id].command_history.as_ref()?;
+        let mut body = self.history_rect(a, id)?;
+        let ui = self.ui();
+        let (cw, ch) = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height));
+        let spacing = match ui.style {
+            config::Style::Classic => 1.5,
+            config::Style::Editorial => 1.85,
+            config::Style::Workstation => 1.2,
+        };
+        let height = (ch * spacing).round().min(body.h);
+        let fit = if body.w >= cw && body.h >= ch { (body.h / height).floor() as usize } else { 0 };
+        let first = h.selected.saturating_sub(fit.saturating_sub(1));
+        let count = h.commands.len().saturating_sub(first).min(fit);
+        let copy = ((unicode_width::UnicodeWidthStr::width(lang::t().copy) + 2) as f32 * cw).min(body.w / 3.0);
+        if self.styled() {
+            let drawn = (height * count.max(1) as f32).min(body.h);
+            body.y = body.bottom() - drawn;
+            body.h = drawn;
+        }
+        Some(HistoryLayout { body, height, first, count, copy })
     }
 
     /// Pane `id`'s history's rows, the newest lowest, those that fit around the chosen one.
     pub(super) fn history_rows(&self, a: &Arrangement, id: PaneId) -> Option<Vec<HistoryRow>> {
         let h = self.panes.all[&id].command_history.as_ref()?;
-        let rect = self.history_rect(a, id)?;
-        let (cw, ch) = (self.shared.fonts.cell_width, self.shared.fonts.cell_height);
-        let row_h = (ch * 1.5).round();
-        let fit = ((rect.h / row_h).floor() as usize).max(1);
-        let first = h.selected.saturating_sub(fit - 1);
-        let p = &self.shared.palette;
-        let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
-        let rows = h
-            .commands
-            .iter()
-            .enumerate()
-            .skip(first)
-            .take(fit)
-            .enumerate()
-            .map(|(k, (i, c))| {
-                let chosen = i == h.selected;
-                let bg = if chosen { p.mix(0.24) } else { p.mix(0.1) };
-                let y = rect.y + rect.h - row_h * (k + 1) as f32;
-                let (mark, colour) = match (c.done, c.status) {
-                    (false, _) => ("…".to_owned(), p.rgb(proto::Color::Indexed(3))),
-                    (true, Some(0)) => ("✓".to_owned(), p.rgb(proto::Color::Indexed(2))),
-                    (true, Some(s)) => (format!("✗{s}"), p.rgb(proto::Color::Indexed(1))),
-                    (true, None) => ("·".to_owned(), p.mix(0.55)),
-                };
-                let time = match (c.done, c.ms) {
-                    (false, _) => lang::t().running.to_owned(),
-                    (true, Some(ms)) => took(ms),
-                    (true, None) => String::new(),
-                };
-                let copy = lang::t().copy.to_owned();
-                let copy_w = width(&copy) + 2.0 * cw;
-                let time_w = if time.is_empty() { 0.0 } else { width(&time) + cw };
-                let mark_w = 5.0 * cw;
-                let text_w = (rect.w - mark_w - time_w - copy_w).max(0.0);
-                let room = (text_w / cw).floor().max(1.0) as usize - 1;
-                let text = crate::tui::fit(&c.text, room);
-                let text = format!("{text}{}", " ".repeat(room.saturating_sub(unicode_width::UnicodeWidthStr::width(text.as_str()))));
-                HistoryRow {
+        let layout = self.history_layout(a, id)?;
+        let ui = self.ui();
+        let target = |target| match target {
+            Some(Target::History(row, copy)) if id == self.panes.focus => Some((row, copy)),
+            _ => None,
+        };
+        let pressed = target(self.pointer.pressed);
+        let hovered = target(self.pointer.hover).filter(|_| self.pointer.pressed.is_none());
+        let rows = (0..layout.count)
+            .map(|k| {
+                let i = layout.first + k;
+                let rect = layout.row(k);
+                let state = HistoryEntry {
                     index: i,
-                    labels: [
-                        Label { lettering: Lettering::Cell, text: mark, rect: Rect::new(rect.x, y, mark_w, row_h), bg, fg: colour, bold: true, alpha: 0.97 },
-                        // Labels centre their words: each is as wide as its words, the row's
-                        // background drawn under the words'.
-                        Label {
-                            lettering: Lettering::Cell,
-                            text: text.clone(),
-                            rect: Rect::new(rect.x + mark_w, y, rect.w - mark_w - copy_w, row_h),
-                            bg,
-                            fg: p.foreground,
-                            bold: chosen,
-                            alpha: 0.97,
-                        },
-                        Label {
-                            lettering: Lettering::Cell,
-                            text: time,
-                            rect: Rect::new(rect.x + rect.w - copy_w - time_w, y, time_w, row_h),
-                            bg,
-                            fg: p.mix(0.55),
-                            bold: false,
-                            alpha: 0.0,
-                        },
-                        Label {
-                            lettering: Lettering::Cell,
-                            text: copy,
-                            rect: Rect::new(rect.x + rect.w - copy_w, y, copy_w, row_h),
-                            bg: p.mix(0.18),
-                            fg: p.foreground,
-                            bold: false,
-                            alpha: 0.97,
-                        },
-                    ],
-                }
+                    chosen: i == h.selected,
+                    held: pressed.filter(|(row, _)| *row == i).map(|(_, copy)| copy),
+                    over: hovered.filter(|(row, _)| *row == i).map(|(_, copy)| copy),
+                };
+                self.history_row(&ui, rect, layout.button(rect), &h.commands[i], state)
             })
             .collect();
         Some(rows)
     }
 
+    fn history_row(&self, ui: &Ui<'_>, rect: Rect, copy: Rect, c: &proto::Command, entry: HistoryEntry) -> HistoryRow {
+        let (cw, _) = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height));
+        let classic = ui.style == config::Style::Classic;
+        let book = ui.style == config::Style::Editorial;
+        let p = &self.shared.palette;
+        let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
+        let tint = |colour: Rgb, weight: f32| std::array::from_fn(|j| ui.surface[j] + weight * (colour[j] - ui.surface[j]));
+        let bg = match (classic, entry.held == Some(false), entry.chosen, entry.over == Some(false)) {
+            (true, true, _, _) => p.mix(0.32),
+            (true, _, true, true) => p.mix(0.28),
+            (true, _, true, _) => p.mix(0.24),
+            (true, _, _, true) => p.mix(0.16),
+            (true, _, _, _) => p.mix(0.1),
+            (_, true, _, _) => tint(ui.accent, 0.24),
+            (_, _, true, true) => tint(ui.accent, 0.19),
+            (_, _, true, _) => tint(ui.accent, 0.13),
+            (_, _, _, true) => tint(p.foreground, 0.08),
+            _ => ui.surface,
+        };
+        let copy_over = entry.over == Some(true);
+        let copy_held = entry.held == Some(true);
+        let weight = match (copy_held, copy_over, classic) {
+            (true, _, _) => 0.36,
+            (_, true, _) => 0.28,
+            (_, _, true) => 0.18,
+            _ => 0.09,
+        };
+        let copy_bg = if classic { p.mix(weight) } else { tint(ui.accent, weight) };
+        let muted = if classic { p.mix(0.55) } else { ui.muted };
+        let (mark, colour) = match (c.done, c.status) {
+            (false, _) => ("…".to_owned(), p.rgb(proto::Color::Indexed(3))),
+            (true, Some(0)) => ("✓".to_owned(), p.rgb(proto::Color::Indexed(2))),
+            (true, Some(s)) => (format!("✗{s}"), p.rgb(proto::Color::Indexed(1))),
+            (true, None) => ("·".to_owned(), muted),
+        };
+        let time = match (c.done, c.ms) {
+            (false, _) => lang::t().running.to_owned(),
+            (true, Some(ms)) => took(ms),
+            (true, None) => String::new(),
+        };
+        let room = rect.w - copy.w;
+        let unit = ui.px(1.0).min(rect.h / 2.0).min(rect.w / 2.0);
+        let gutter = if classic || room < 15.0 * cw {
+            0.0
+        } else if book {
+            3.5 * cw
+        } else {
+            1.4 * cw
+        };
+        let mark_w = (if classic { 5.0 * cw } else { width(&mark) + cw }).min(room * 0.28);
+        let time_w = if time.is_empty() { 0.0 } else { (width(&time) + cw).min(room * 0.28) };
+        let words = Rect::new(rect.x + gutter + mark_w, rect.y, (room - gutter - mark_w - time_w).max(0.0), rect.h);
+        let cells = (words.w / cw).floor() as usize;
+        let mut text = tui::fit(&c.text, cells.saturating_sub(1));
+        let word_w = if classic {
+            text.push_str(&" ".repeat(cells.saturating_sub(1).saturating_sub(unicode_width::UnicodeWidthStr::width(text.as_str()))));
+            words.w
+        } else {
+            (width(&text) + cw).min(words.w)
+        };
+        let alpha = if classic { 0.97 } else { 1.0 };
+        let mut labels = vec![
+            Label { lettering: ui.text(12.0, true), text: mark, rect: Rect::new(rect.x + gutter, rect.y, mark_w, rect.h), bg, fg: colour, bold: true, alpha },
+            Label {
+                lettering: ui.text(if book { 16.0 } else { 14.0 }, false),
+                text,
+                rect: Rect { w: word_w, ..words },
+                bg,
+                fg: p.foreground,
+                bold: entry.chosen,
+                alpha,
+            },
+            Label { lettering: ui.text(12.0, true), text: time, rect: Rect::new(copy.x - time_w, rect.y, time_w, rect.h), bg, fg: muted, bold: false, alpha },
+            Label {
+                lettering: ui.text(12.0, true),
+                text: lang::t().copy.to_owned(),
+                rect: copy,
+                bg: copy_bg,
+                fg: if classic { p.foreground } else { ui.accent },
+                bold: copy_over || copy_held,
+                alpha,
+            },
+        ];
+        if !classic {
+            labels.push(Label::patch(Rect::new(words.x + word_w, rect.y, words.w - word_w, rect.h), bg, 1.0));
+            if gutter > 0.0 {
+                let rect = Rect { w: gutter, ..rect };
+                if book {
+                    labels.push(Label {
+                        lettering: ui.text(12.0, true),
+                        text: format!("{:02}", entry.index + 1),
+                        rect,
+                        bg,
+                        fg: if entry.chosen { ui.accent } else { muted },
+                        bold: false,
+                        alpha,
+                    });
+                } else {
+                    labels.push(Label::patch(rect, bg, 1.0));
+                    let lamp = (unit * 4.0).min(rect.h / 2.0).min(rect.w / 2.0);
+                    labels.push(Label::patch(Rect::new(rect.x + (gutter - lamp) / 2.0, rect.y + (rect.h - lamp) / 2.0, lamp, lamp), colour, 1.0));
+                }
+            }
+            let rule = if entry.chosen || entry.held.is_some() { ui.accent } else { ui.rule };
+            labels.push(Label::patch(Rect { w: unit, ..rect }, rule, 1.0));
+            if book {
+                let pad = cw.min(rect.w / 8.0);
+                labels.push(Label::patch(Rect::new(rect.x + pad, rect.bottom() - unit, rect.w - 2.0 * pad, unit), ui.rule, 1.0));
+            } else {
+                labels.push(Label::patch(Rect { h: unit, ..rect }, rule, 1.0));
+                labels.push(Label::patch(Rect { w: unit.min(copy.w), ..copy }, ui.rule, 1.0));
+                labels.push(Label::patch(Rect::new(rect.right() - unit, rect.y, unit, rect.h), rule, 1.0));
+            }
+        }
+        HistoryRow { labels }
+    }
+
     /// Pane `id`'s history's ground, under its rows: with nothing in it, why.
     pub(super) fn history_body(&self, a: &Arrangement, id: PaneId) -> Option<Label> {
-        let rect = self.history_rect(a, id)?;
+        let rect = self.history_layout(a, id)?.body;
         let empty = self.panes.all[&id].command_history.as_ref().is_some_and(|h| h.heard && h.commands.is_empty());
         let mut text = if empty { lang::t().history_empty } else { "" };
-        if unicode_width::UnicodeWidthStr::width(text) as f32 * self.shared.fonts.cell_width > rect.w {
+        let ui = self.ui();
+        let (cw, _) = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height));
+        if unicode_width::UnicodeWidthStr::width(text) as f32 * cw > rect.w {
             text = text.split(" · ").next().unwrap_or_default();
         }
         let p = &self.shared.palette;
-        let (text, fg) = (text.to_owned(), p.mix(0.55));
-        Some(Label { lettering: Lettering::Cell, text, rect, bg: p.mix(0.06), fg, bold: false, alpha: 0.97 })
+        let (bg, fg, alpha) = if ui.style == config::Style::Classic { (p.mix(0.06), p.mix(0.55), 0.97) } else { (ui.surface, ui.muted, 1.0) };
+        Some(Label { lettering: ui.text(14.0, false), text: text.to_owned(), rect, bg, fg, bold: false, alpha })
+    }
+
+    /// The command under a surface point and whether the point is on its Copy button.
+    pub(super) fn history_hit(&self, at: (f64, f64)) -> Option<(usize, bool)> {
+        self.history_layout(&self.arrangement(), self.panes.focus)?.hit(at, self.shared.scale)
     }
 
     /// A press while the focused pane's history is shown: a row goes to its command, its button
     /// copies the output, the line keeps it, elsewhere puts it away.
     pub(super) fn history_press(&mut self, at: (f64, f64)) {
-        let a = self.arrangement();
-        let rows = self.history_rows(&a, self.panes.focus).unwrap_or_default();
-        if let Some(row) = rows.iter().find(|r| {
-            let (first, last) = (r.labels[0].rect, r.labels[3].rect);
-            self.inside(at, Rect { w: last.right() - first.x, ..first })
-        }) {
-            if self.inside(at, row.labels[3].rect) {
-                return self.history_copy(Some(row.index));
-            }
-            return self.history_go(Some(row.index));
+        if let Some((i, copy)) = self.history_hit(at) {
+            return if copy { self.history_copy(Some(i)) } else { self.history_go(Some(i)) };
         }
-        if self.history_rect(&a, self.panes.focus).is_some_and(|r| self.inside(at, r)) || self.context_line().is_some_and(|l| self.inside(at, l[0].rect)) {
+        let a = self.arrangement();
+        if self.history_layout(&a, self.panes.focus).is_some_and(|l| self.inside(at, l.body)) || self.context_line().is_some_and(|l| self.inside(at, l[0].rect))
+        {
             return;
         }
         self.pane_mut().command_history = None;
@@ -322,6 +408,7 @@ impl View {
                             page.typed(key);
                         }
                     }
+                    Entry::Edition(edition) => self.shared.write_setting("ui.edition", edition.name()),
                     Entry::Theme(name) => {
                         let key = self.shared.config.theme_key();
                         self.shared.write_setting(key, name.as_str());
@@ -520,11 +607,44 @@ impl View {
     }
 }
 
-/// A row of the history: which command, its labels (the row, its words, its time and the copy
-/// button).
+/// The probe reads the status, command and time from the first three labels.
 pub(super) struct HistoryRow {
+    pub(super) labels: Vec<Label>,
+}
+
+/// The keyboard selection and pointer state are independent. A true pointer flag names Copy.
+struct HistoryEntry {
     index: usize,
-    pub(super) labels: [Label; 4],
+    chosen: bool,
+    held: Option<bool>,
+    over: Option<bool>,
+}
+
+/// Rows grow upwards from the context line. Hits use the same rectangles as drawing.
+struct HistoryLayout {
+    body: Rect,
+    height: f32,
+    first: usize,
+    count: usize,
+    copy: f32,
+}
+
+impl HistoryLayout {
+    fn row(&self, k: usize) -> Rect {
+        Rect { y: self.body.bottom() - self.height * (k + 1) as f32, h: self.height, ..self.body }
+    }
+
+    fn button(&self, row: Rect) -> Rect {
+        Rect { x: row.right() - self.copy, w: self.copy, ..row }
+    }
+
+    fn hit(&self, (x, y): (f64, f64), scale: f64) -> Option<(usize, bool)> {
+        let (x, y) = ((x * scale) as f32, (y * scale) as f32);
+        (0..self.count).find_map(|k| {
+            let row = self.row(k);
+            (x >= row.x && x < row.right() && y >= row.y && y < row.bottom()).then(|| (self.first + k, x >= self.button(row).x))
+        })
+    }
 }
 
 /// The styled panel shares the prompt's left edge but only uses the width its entries need.

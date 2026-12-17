@@ -35,14 +35,13 @@ def draw(binary, config, folder, args):
             config = config.read_text(encoding='utf-8')
         settings.write_text(config, encoding='utf-8')
         env = dict(os.environ, XDG_CONFIG_HOME=home, LC_ALL='C')
+        installed = Path.home() / 'Library/Fonts'
+        if installed.is_dir():
+            (Path(home) / 'Library').mkdir()
+            (Path(home) / 'Library/Fonts').symlink_to(installed, target_is_directory=True)
+        env['HOME'] = home
         if args.fonts:
-            library = Path(home) / 'Library/Fonts'
-            library.mkdir(parents=True)
-            installed = Path.home() / 'Library/Fonts'
-            if installed.is_dir():
-                (library / 'installed').symlink_to(installed, target_is_directory=True)
-            (library / 'samples').symlink_to(args.fonts.resolve(), target_is_directory=True)
-            env['HOME'] = home
+            settings.with_name('fonts').symlink_to(args.fonts.resolve(), target_is_directory=True)
         folder.mkdir(parents=True, exist_ok=True)
         subprocess.run([binary, folder, str(args.width), str(args.height), str(args.scale), args.appearance], env=env, check=True)
 

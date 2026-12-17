@@ -126,7 +126,7 @@ impl View {
             self.shared.fonts = Fonts::new(config.font.as_deref(), self.font_size * self.shared.scale as f32, config.line_height);
             self.shared.out.push(Effect::ForgetGlyphs);
         }
-        let size = if config.size != old.size { config.size } else { self.font_size };
+        let size = if config.edition != old.edition || config.size != old.size { config.size } else { self.font_size };
         let wrap = (config.wrap != old.wrap).then_some(!config.wrap);
         if self.pointer.grab == Some(Grab::Edge) {
             config.sidebar_width = old.sidebar_width;
@@ -147,6 +147,7 @@ impl View {
             self.sidebar.list.simple = config.simple;
         }
         if let Some(page) = &mut self.page {
+            page.sync_edition(config.edition);
             page.style = config.style;
             page.set_keymap(&config.keys);
         }

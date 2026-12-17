@@ -5,6 +5,7 @@
 use crate::{
     bindings::{self, Action},
     config,
+    edition::Edition,
     keys::{self, Key, Keysym, Modifiers},
     lang::t,
     tui::{self, fuzzy},
@@ -20,6 +21,7 @@ pub(crate) enum Entry {
     Beside(String),
     Setting(&'static str),
     Theme(String),
+    Edition(Edition),
     /// A window on this machine's daemon, the window being on another's.
     Local,
     /// A window on another machine's daemon: an ssh destination.
@@ -95,11 +97,18 @@ impl Commands {
         });
         let settings =
             config::KNOBS.iter().map(|k| Item { entry: Entry::Setting(k.key), words: k.key.to_owned(), side: t().kind_setting.into(), also: "", alarm: false });
+        let editions = Edition::ALL.iter().copied().map(|edition| Item {
+            entry: Entry::Edition(edition),
+            words: edition.name().to_owned(),
+            side: (t().setting)("ui.edition").into(),
+            also: "edition",
+            alarm: false,
+        });
         let themes =
             themes.into_iter().map(|name| Item { entry: Entry::Theme(name.clone()), words: name, side: t().kind_theme.into(), also: "", alarm: false });
         let this = remote.then(|| Item { entry: Entry::Local, words: t().open_local.into(), side: t().kind_remote.into(), also: "", alarm: false });
         let machines = machines.iter().map(|host| machine(host));
-        let items = actions.chain(layouts).chain(sessions).chain(this).chain(machines).chain(settings).chain(themes).collect();
+        let items = actions.chain(layouts).chain(sessions).chain(this).chain(machines).chain(settings).chain(editions).chain(themes).collect();
         Self { kind: Kind::All, query: String::new(), items, selected: 0, reach: None }
     }
 

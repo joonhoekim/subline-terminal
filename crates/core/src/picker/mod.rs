@@ -218,6 +218,12 @@ impl Picker {
         }
     }
 
+    pub(crate) fn sync_edition(&mut self, edition: crate::edition::Edition) {
+        if let Some(page) = &mut self.settings {
+            page.sync_edition(edition);
+        }
+    }
+
     /// The OS's mode from now on.
     pub(crate) fn set_appearance(&mut self, appearance: crate::config::Appearance) {
         self.appearance = appearance;

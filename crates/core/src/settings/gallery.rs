@@ -7,6 +7,7 @@ use super::{Done, Settings, Turned};
 use crate::{
     bindings::{Local, Place},
     config::{Config, FlowPreset, Kind},
+    edition::Edition,
     keys::{self, Key, Keysym, Modifiers},
     lang::{self, t},
     tui::{self, Edit, fuzzy},
@@ -62,8 +63,8 @@ impl Listed {
     }
 
     /// What a name of the list is written as: none for the fonts' first, which leaves it unset.
-    pub(super) fn value(self, name: &str) -> Option<Value> {
-        (self.font_default() != Some(name)).then(|| Value::from(name))
+    pub(super) fn value(self, name: &str, edition: Edition) -> Option<Value> {
+        if self.font_default() == Some(name) { (edition != Edition::Custom).then(|| Value::from("")) } else { Some(Value::from(name)) }
     }
 
     /// A card in the list: what it is, then how it looks, a line each.
@@ -73,6 +74,11 @@ impl Listed {
             Self::Choice(names) if names == lang::Choice::NAMES => lang::Choice::named(name).map(lang::card).unwrap_or_default(),
             // The marks' presets each with its look.
             Self::Choice(names) if names == FlowPreset::NAMES => FlowPreset::named(name).map(preset_card).unwrap_or_default(),
+            Self::Choice(choices) if choices == Edition::NAMES => {
+                let Some(edition) = Edition::named(name).filter(|e| *e != Edition::Custom) else { return (t().custom.into(), Vec::new()) };
+                let c = edition.defaults();
+                (format!("{} · {} px · {}", c.font.unwrap_or_default(), c.size, c.ui_font.unwrap_or_default()), vec![c.color_theme])
+            }
             Self::Choice(_) | Self::UiFonts => (String::new(), Vec::new()),
             Self::Fonts => {
                 let about = match crate::font::installed().iter().find(|f| f.name == name) {
@@ -193,7 +199,7 @@ impl Settings {
     /// The value chosen in the list, written.
     pub(super) fn pick(&mut self) -> Option<Done> {
         let g = self.gallery.as_ref()?;
-        let value = g.what.value(&g.chosen()?);
+        let value = g.what.value(&g.chosen()?, self.config.edition);
         let key = self.chosen()?.key.clone();
         let done = self.set(&key, value);
         if done.is_some() {

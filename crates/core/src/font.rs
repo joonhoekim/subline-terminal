@@ -3,7 +3,9 @@
 
 use std::{collections::HashMap, rc::Rc, sync::OnceLock};
 
-use cosmic_text::{Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent, SwashImage, Weight, fontdb};
+use cosmic_text::{
+    Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FontSystem, Metrics, Shaping, Style, SubpixelBin, SwashCache, SwashContent, SwashImage, Weight, fontdb,
+};
 
 /// Families tried in order when none is asked for and the system names none.
 const FAMILIES: &[&str] = &["JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "SF Mono", "Menlo", "Cascadia Mono", "Consolas"];
@@ -21,6 +23,7 @@ pub(crate) fn installed() -> &'static [Installed] {
     ALL.get_or_init(|| {
         let mut db = fontdb::Database::new();
         db.load_system_fonts();
+        db.load_fonts_dir(crate::config::path().with_file_name("fonts"));
         let mut all: Vec<Installed> = Vec::new();
         for face in db.faces() {
             let Some((name, _)) = face.families.first() else { continue };
@@ -70,6 +73,25 @@ pub(crate) struct Placed {
     /// From the cell's top left to the glyph's origin, in pixels.
     pub(crate) x: i32,
     pub(crate) y: i32,
+}
+
+/// NeoDunggeunmo Regular has square outline pixels, 64 design units each in a 1024-unit em.
+const NEODGM_PPEM: f32 = 16.0;
+
+/// Flag the raster key, not the shaping attributes: a fallback in the same run keeps its own raster.
+fn pixel_key(mut key: CacheKey, postscript: &str) -> CacheKey {
+    let size = f32::from_bits(key.font_size_bits);
+    if postscript == "NeoDunggeunmo-Regular"
+        && size >= NEODGM_PPEM
+        && size % NEODGM_PPEM == 0.0
+        && key.glyph_id != 0
+        && !key.flags.contains(CacheKeyFlags::FAKE_ITALIC)
+        && key.x_bin == SubpixelBin::Zero
+        && key.y_bin == SubpixelBin::Zero
+    {
+        key.flags.insert(CacheKeyFlags::PIXEL_FONT);
+    }
+    key
 }
 
 /// A cell's width to the size in the core's tests, DejaVu Sans Mono's: what fits in a window is
@@ -131,7 +153,8 @@ fn have(name: &str, system: &FontSystem) -> bool {
 
 impl Fonts {
     pub(crate) fn new(family: Option<&str>, size: f32, line: f32) -> Self {
-        let system = FontSystem::new();
+        let mut system = FontSystem::new();
+        system.db_mut().load_fonts_dir(crate::config::path().with_file_name("fonts"));
         let family = family
             .filter(|f| have(f, &system))
             .or_else(|| system_monospace().filter(|f| have(f, &system)))
@@ -260,7 +283,8 @@ impl Fonts {
 
     fn layout(system: &mut FontSystem, text: &str, face: Face, family: Family<'_>, size: f32, line: f32) -> Line {
         let mut buffer = Buffer::new(system, Metrics::new(size, line));
-        let attrs = Attrs::new().family(family).weight(if face.bold { Weight::BOLD } else { Weight::NORMAL }).style(if face.italic {
+        let regular_only = matches!(system.db().family_name(&family), "NeoDunggeunmo" | "Neo둥근모" | "GalmuriMono11");
+        let attrs = Attrs::new().family(family).weight(if face.bold && !regular_only { Weight::BOLD } else { Weight::NORMAL }).style(if face.italic {
             Style::Italic
         } else {
             Style::Normal
@@ -268,16 +292,37 @@ impl Fonts {
         buffer.set_text(text, &attrs, Shaping::Advanced, None);
         buffer.shape_until_scroll(system, false);
         let wide = buffer.layout_runs().map(|run| run.line_w).fold(0.0, f32::max);
+        let db = system.db();
+        let pixel_family = matches!(db.family_name(&family), "NeoDunggeunmo" | "Neo둥근모");
         let placed = buffer
             .layout_runs()
             .flat_map(|run| {
                 run.glyphs.iter().map(move |g| {
                     let p = g.physical((0.0, run.line_y), 1.0);
-                    Placed { key: p.cache_key, x: p.x, y: p.y }
+                    let key = if pixel_family && let Some(face) = db.face(p.cache_key.font_id) {
+                        pixel_key(p.cache_key, &face.post_script_name)
+                    } else {
+                        p.cache_key
+                    };
+                    Placed { key, x: p.x, y: p.y }
                 })
             })
             .collect();
         Line { glyphs: placed, width: wide }
+    }
+
+    /// A native mask and its integer texel size, or the ordinary image at the shaped size.
+    pub(crate) fn atlas_image(&mut self, mut key: CacheKey) -> Option<(&SwashImage, i32)> {
+        if key.flags.contains(CacheKeyFlags::PIXEL_FONT) {
+            key.flags.remove(CacheKeyFlags::PIXEL_FONT);
+            let mut native = CacheKey { font_size_bits: NEODGM_PPEM.to_bits(), ..key };
+            native.flags.insert(CacheKeyFlags::DISABLE_HINTING);
+            if self.image(native).is_some_and(|i| i.content == SwashContent::Mask && i.data.iter().all(|&a| a == 0 || a == 255)) {
+                let scale = (f32::from_bits(key.font_size_bits) / NEODGM_PPEM) as i32;
+                return self.image(native).map(|i| (i, scale));
+            }
+        }
+        self.image(key).map(|i| (i, 1))
     }
 
     pub(crate) fn image(&mut self, key: CacheKey) -> Option<&SwashImage> {
@@ -303,6 +348,67 @@ pub(crate) fn rgba(image: &SwashImage) -> (Vec<u8>, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_aligned_glyphs_of_the_regular_pixel_face_use_its_native_mask() {
+        let key = |size| CacheKey::new(fontdb::ID::dummy(), 1, size, (0.0, 0.0), Weight::NORMAL, CacheKeyFlags::empty()).0;
+        let flagged = |key| pixel_key(key, "NeoDunggeunmo-Regular").flags.contains(CacheKeyFlags::PIXEL_FONT);
+        for size in [16.0, 32.0, 48.0] {
+            assert!(flagged(key(size)));
+        }
+        for size in [8.0, 16.25, 24.0, 31.999] {
+            assert!(!flagged(key(size)));
+        }
+        let key = key(32.0);
+        assert_eq!(pixel_key(key, "Other-Regular"), key);
+        assert!(!flagged(CacheKey { glyph_id: 0, ..key }));
+        assert!(!flagged(CacheKey { x_bin: SubpixelBin::Two, ..key }));
+        assert!(!flagged(CacheKey { flags: CacheKeyFlags::FAKE_ITALIC, ..key }));
+    }
+
+    #[test]
+    fn neodgm_latin_and_hangul_keep_their_native_masks_and_target_advances() {
+        let file = std::env::var_os("SUBLINE_TEST_NEODGM").map(|path| {
+            let dir = crate::config::path().with_file_name("fonts");
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = dir.join("neodgm.ttf");
+            std::fs::copy(path, &file).unwrap();
+            file
+        });
+        let mut fonts = Fonts::new(Some("NeoDunggeunmo"), 16.0, 1.25);
+        if file.is_some() {
+            assert_eq!(fonts.family, "NeoDunggeunmo");
+        } else if !have("NeoDunggeunmo", &fonts.system) {
+            eprintln!("skipped: NeoDunggeunmo is not installed and SUBLINE_TEST_NEODGM is unset");
+            return;
+        }
+        let line = |fonts: &mut Fonts, size| {
+            Fonts::layout(&mut fonts.system, "M한", Face { bold: false, italic: false }, Family::Name("NeoDunggeunmo"), size, size * 1.25)
+        };
+        let native = line(&mut fonts, 16.0);
+        let chosen = Fonts::layout(&mut fonts.system, "M한", Face { bold: true, italic: false }, Family::Monospace, 16.0, 20.0);
+        assert_eq!(chosen.glyphs[0].key.font_id, native.glyphs[0].key.font_id);
+        if let Some(path) = file {
+            std::fs::remove_file(path).unwrap();
+        }
+        assert_eq!(native.width, 24.0);
+        assert_eq!(native.glyphs.len(), 2);
+        for scale in [2, 3] {
+            let large = line(&mut fonts, 16.0 * scale as f32);
+            assert_eq!(large.width, native.width * scale as f32);
+            assert_eq!(large.glyphs.len(), native.glyphs.len());
+            for (p, n) in large.glyphs.iter().zip(&native.glyphs) {
+                assert_eq!((p.x, p.y), (n.x * scale, n.y * scale));
+                let (image, factor) = fonts.atlas_image(n.key).unwrap();
+                assert_eq!(factor, 1);
+                assert!(image.data.contains(&255));
+                let mask = image.data.clone();
+                let (image, factor) = fonts.atlas_image(p.key).unwrap();
+                assert_eq!(factor, scale);
+                assert_eq!(image.data, mask);
+            }
+        }
+    }
 
     #[test]
     fn changing_ui_scale_replaces_the_line_without_changing_cell_metrics() {

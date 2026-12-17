@@ -239,6 +239,8 @@ pub struct Words {
     pub(crate) remove: &'static str,
     pub(crate) carried_theme: &'static str,
     /// Why the settings file is not written: its line of this number is not TOML.
+    pub(crate) not_table: fn(&str) -> String,
+    pub(crate) edition_changed: &'static str,
     pub(crate) file_not_toml: fn(usize) -> String,
     pub(crate) lightness: &'static str,
     pub(crate) hue: &'static str,

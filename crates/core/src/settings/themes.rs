@@ -12,6 +12,7 @@ use super::{
 use crate::{
     color_themes::{self, ColorTheme},
     config::{self, Kind},
+    edition::Edition,
     lang::t,
 };
 
@@ -21,8 +22,12 @@ pub(super) fn theme_color(key: &str) -> bool {
 }
 
 /// The name the file has at one of `config::THEME_KEYS`.
-fn named<'a>(doc: &'a DocumentMut, key: &str) -> Option<&'a str> {
-    doc.get("colors")?.get(key.trim_start_matches("colors."))?.as_str()
+fn colors_of(doc: &DocumentMut, edition: Edition) -> Option<&Item> {
+    if edition == Edition::Custom { doc.get("colors") } else { doc.get("editions")?.get(edition.name())?.get("colors") }
+}
+
+fn named<'a>(colors: Option<&'a Item>, key: &str) -> Option<&'a str> {
+    colors?.get(key.trim_start_matches("colors."))?.as_str()
 }
 
 /// What a settings file has in `[colors]` over the theme: the page moves them into the theme.
@@ -42,9 +47,10 @@ pub(super) struct Theme {
 impl Theme {
     /// The theme in use in the OS's mode `appearance`, as the file `doc` names it.
     pub(super) fn of(doc: &DocumentMut, appearance: config::Appearance) -> Result<Self, String> {
-        let colors = doc.get("colors");
-        let key = appearance.theme_key(|key| named(doc, key).is_some_and(|n| color_themes::load(n).is_ok()));
-        let name = named(doc, key).unwrap_or(color_themes::DEFAULT).to_owned();
+        let edition = doc.get("ui").and_then(|ui| ui.get("edition")).and_then(Item::as_str).and_then(Edition::named).unwrap_or_default();
+        let colors = colors_of(doc, edition);
+        let key = appearance.theme_key(|key| named(colors, key).is_some_and(|n| color_themes::load(n).is_ok()));
+        let name = named(colors, key).map_or_else(|| edition.defaults().color_theme, str::to_owned);
         let mut color_theme = color_themes::load(&name)?;
         let base = if color_themes::carried(&name) { Some(color_theme.clone()) } else { color_theme.base.as_deref().and_then(|b| color_themes::load(b).ok()) };
         let mut over = |key: String, value: Option<&str>| {
@@ -102,20 +108,20 @@ impl Settings {
         color_theme.set(key, value);
         let mut doc = self.doc.clone();
         for over in OVER {
-            put(&mut doc, over, None);
+            put(&mut doc, &self.config.edition.path(over), None).map_err(|why| self.line_error = Some(why)).ok()?;
         }
         let carried = color_themes::carried(&theme.name);
         if !(carried && theme.base.as_ref().is_some_and(|base| color_theme.same_colors(base))) {
             let name = if carried { color_themes::free_name(&theme.name) } else { theme.name.clone() };
             if carried {
-                put(&mut doc, theme.key, Some(Value::from(name.as_str())));
+                put(&mut doc, &self.config.edition.path(theme.key), Some(Value::from(name.as_str()))).map_err(|why| self.line_error = Some(why)).ok()?;
             }
             if let Err(err) = color_themes::write(&name, &color_theme.made_from(&theme.name)) {
                 self.line_error = Some(err.to_string());
                 return None;
             }
         }
-        self.store(doc, theme.key)?;
+        self.store(doc, &self.config.edition.path(theme.key))?;
         Some(Done::Written)
     }
 
@@ -193,16 +199,20 @@ impl Settings {
     /// is the default). A theme is renamed or removed only after [`Self::reread`], so the file
     /// is known to name it or not.
     fn theme_gone(&mut self, name: &str, kept: bool, now: Option<&str>) -> Option<Done> {
-        let keys: Vec<&str> = config::THEME_KEYS.into_iter().filter(|key| named(&self.doc, key) == Some(name)).collect();
+        let mut keys = Vec::new();
+        for &edition in Edition::ALL {
+            let colors = colors_of(&self.doc, edition);
+            keys.extend(config::THEME_KEYS.into_iter().filter(|key| named(colors, key) == Some(name)).map(|key| edition.path(key)));
+        }
         if kept || keys.is_empty() {
             self.theme = Theme::of(&self.doc, self.appearance);
             return None;
         }
         let mut doc = self.doc.clone();
         for key in &keys {
-            put(&mut doc, key, now.map(Value::from));
+            put(&mut doc, key, now.map(Value::from)).map_err(|why| self.line_error = Some(why)).ok()?;
         }
-        self.store(doc, keys[0])?;
+        self.store(doc, &keys[0])?;
         Some(Done::Written)
     }
 

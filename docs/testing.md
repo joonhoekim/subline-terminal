@@ -192,7 +192,7 @@ tools/design-lab.py tools/designs/editorial.toml tools/designs/workstation.toml 
 
 Choose the logical window size and scale (1 or 2). The default uses `colors.theme`. Use `--appearance light` or `--appearance dark` for the theme of that mode. Put custom themes in `colors/` beside the settings file.
 
-`--out` sets the folder for the gallery and PNGs. Select panes, sessions, commands or settings with `1`–`4`. Settings opens on `ui.style`. To compare just the interface, give files that differ only in that key. Show one variant with `A` or `B` and both with Space. `Actual pixels` maps each PNG pixel to one display pixel and `2×` doubles it. Scroll either image to move both together. Open an image to see the original.
+`--out` sets the folder for the gallery and PNGs. Select panes, sessions, commands, settings or command history with `1`–`5`. Settings opens on `ui.edition` for a named edition and `ui.style` otherwise. To compare just the interface, give files that differ only in that key. Show one variant with `A` or `B` and both with Space. `Actual pixels` maps each PNG pixel to one display pixel and `2×` doubles it. Scroll either image to move both together. Open an image to see the original.
 
 Each variant runs in a separate process and draws the same sample sessions with the window's Metal renderer. It neither connects to a daemon nor runs the commands in the pictures. `--fonts DIR` adds fonts from a folder for that run only. Compare on the same machine as the renderer also uses installed fonts.
 

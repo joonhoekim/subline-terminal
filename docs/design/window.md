@@ -10,6 +10,8 @@ There are three criteria.
 - A panel kept open for a long time pushes the PTY aside (the session's size changes), and a panel looked at for a moment covers it (the size stays).
 - Only two places hold the keys for a long time, the terminal and the sidebar at the left. The others have them for a moment.
 
+`ui.edition` groups window design, typography and colours. To compare designs without losing settings, `custom` uses the ordinary settings and each edition uses its own defaults and adjustments under `[editions.NAME]`. This includes the colour themes for the OS modes. All other settings are shared.
+
 `ui.style` sets the layout and lettering of the window controls independently of the colour theme. Editorial uses fine rules and numbered entries. Workstation uses square buttons, pixel icons and status lights. Both size the topbar and pane headers in logical pixels so zooming the terminal leaves the controls in place.
 
 ## The topbar
@@ -111,6 +113,7 @@ At the right is this session's command history, as a panel that covers (the PTY'
 - For each command it shows the text, the exit code and the time it took. A command still running has `…`, one that ended with 0 has `✓`, one that ended with another code `✗N`, and one that ended with an unknown code `·`.
 - Pressing a command, or pressing Enter, scrolls to that command and closes the panel. Each line has a button that copies the output.
 - The newest command is at the very bottom. ↑ goes to the older command.
+- Editorial and Workstation measure the cells below in interface units rather than terminal cells. A short history covers only the displayed rows so the output above stays visible.
 - The panel covers up to 60% of the pane's width, and 48 cells at most. When that is narrower than 24 cells the panel is 24 cells (the whole pane when the pane is narrower than that).
 - An empty Enter is not in the history.
 - There is no find inside the panel.

@@ -55,6 +55,7 @@ pub(super) enum Grab {
 pub(super) enum Target {
     Top(TopButton),
     Palette(usize),
+    History(usize, bool),
     Side(picker::Hit),
     Picker(picker::Hit),
 }
@@ -120,7 +121,7 @@ impl View {
             return self.palette_rows()?.into_iter().find(|(_, l)| self.inside(at, l[0].rect)).map(|(i, _)| Target::Palette(i));
         }
         if self.pane().command_history.is_some() {
-            return None;
+            return self.history_hit(at).map(|(row, copy)| Target::History(row, copy));
         }
         if let Some(point) = self.side_point(at) {
             return self.side_hit(point).map(Target::Side);

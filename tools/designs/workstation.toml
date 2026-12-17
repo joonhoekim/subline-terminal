@@ -1,11 +1,2 @@
-font = "NeoDunggeunmo"
-size = 16
-line_height = 1.25
-
 [ui]
-style = "workstation"
-font = "NeoDunggeunmo"
-sidebar_width = 252
-
-[colors]
-theme = "gruvbox-dark"
+edition = "workstation"

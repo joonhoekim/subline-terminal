@@ -162,3 +162,33 @@ fn the_settings_keep_the_whole_width_when_the_preview_would_cover_the_descriptio
     assert!(rig.view.settings_preview().is_none());
     assert_eq!(rig.view.page_grid(), rig.view.full_grid());
 }
+
+#[test]
+fn editions_change_type_style_and_colours_together_while_settings_stay_open() {
+    let mut rig = beside_sidebar(&["review"]);
+    rig.view.set_size((1560, 880));
+    rig.view.open_settings();
+    rig.view.input_method(String::new(), Some("ui.edition".into()));
+    for &edition in crate::edition::Edition::ALL.iter().cycle().skip(1).take(crate::edition::Edition::ALL.len()) {
+        press_key(&mut rig, Keysym::Right);
+        let expected = edition.defaults();
+        assert_eq!(rig.view.shared.config.edition, edition);
+        assert_eq!(rig.view.shared.config.font, expected.font);
+        assert_eq!(rig.view.font_size, expected.size);
+        assert_eq!(rig.view.shared.config.theme_in_use(), expected.color_theme);
+        assert_eq!(rig.view.page.as_ref().unwrap().style, expected.style);
+        assert!(rig.view.settings_preview().is_some());
+        rig.frame();
+    }
+}
+
+#[test]
+fn the_palette_applies_an_edition_by_name() {
+    let mut rig = beside_sidebar(&[]);
+    rig.view.open_palette();
+    rig.view.input_method(String::new(), Some("workstation-day".into()));
+    press_key(&mut rig, Keysym::Return);
+    assert!(rig.view.palette.is_none());
+    rig.view.reload();
+    assert_eq!(rig.view.shared.config.edition, crate::edition::Edition::WorkstationDay);
+}

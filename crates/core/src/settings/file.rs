@@ -25,19 +25,19 @@ pub(super) fn read(path: &std::path::Path) -> Result<DocumentMut, String> {
 
 /// `key` set in `doc` (none: taken out), tables made as needed. A value there already is
 /// changed in place, with the comments round it.
-pub(super) fn put(doc: &mut DocumentMut, key: &str, value: Option<Value>) {
+pub(super) fn put(doc: &mut DocumentMut, key: &str, value: Option<Value>) -> Result<(), String> {
     let parts: Vec<&str> = key.split('.').collect();
     let (last, tables) = parts.split_last().expect("a key");
     let mut table = doc.as_table_mut() as &mut dyn toml_edit::TableLike;
-    for t in tables {
-        if value.is_none() && !table.contains_key(t) {
-            return;
+    for part in tables {
+        if value.is_none() && !table.contains_key(part) {
+            return Ok(());
         }
-        let entry = table.entry(t).or_insert(toml_edit::table());
+        let entry = table.entry(part).or_insert(toml_edit::table());
         if let Some(inner) = entry.as_table_mut() {
             inner.set_implicit(false);
         }
-        table = entry.as_table_like_mut().expect("a table");
+        table = entry.as_table_like_mut().ok_or_else(|| (t().not_table)(key))?;
     }
     match value {
         Some(mut v) => {
@@ -58,9 +58,16 @@ pub(super) fn put(doc: &mut DocumentMut, key: &str, value: Option<Value>) {
             table.remove(last);
         }
     }
+    Ok(())
 }
 
 impl Settings {
+    /// A different edition can arrive from another window while an editor is open.
+    pub(crate) fn sync_edition(&mut self, edition: crate::edition::Edition) {
+        if self.config.edition != edition {
+            self.reread();
+        }
+    }
     /// The file read again, so that a change is made to what it has now and not to what it had
     /// when the page opened. A file that cannot be read as settings is left alone: why is said
     /// and nothing is changed.
@@ -68,7 +75,16 @@ impl Settings {
         match read(&self.path) {
             Ok(doc) => {
                 let config = config::Config::parse(&doc.to_string()).0;
+                let switched = self.config.edition != config.edition;
                 self.hold(doc, config);
+                if switched {
+                    self.editing = None;
+                    self.recording = false;
+                    self.bars = None;
+                    self.gallery = None;
+                    self.line_error = Some(t().edition_changed.into());
+                    return None;
+                }
                 Some(())
             }
             Err(why) => {
@@ -86,14 +102,15 @@ impl Settings {
             return self.set_color(key, value.as_ref().and_then(Value::as_str));
         }
         let mut doc = self.doc.clone();
-        put(&mut doc, key, value);
+        let path = self.config.edition.path(key);
+        put(&mut doc, &path, value).map_err(|why| self.line_error = Some(why)).ok()?;
         // A preset chosen is the look as it is, the keys that would go over it taken out.
         if key == super::FLOW_PRESET {
             for look in config::FLOW_LOOK {
-                put(&mut doc, look, None);
+                put(&mut doc, look, None).map_err(|why| self.line_error = Some(why)).ok()?;
             }
         }
-        self.store(doc, key)?;
+        self.store(doc, &path)?;
         if key == "prompt.theme" {
             self.redrawn = None;
             return Some(Done::Prompt);
@@ -150,6 +167,86 @@ mod tests {
     };
 
     #[test]
+    fn two_pages_cannot_edit_a_new_edition_with_an_old_value() {
+        let (mut a, path) = page("size = 21");
+        let mut b = Settings::open(path.clone(), config::Appearance::Unknown);
+        choose(&mut a, "size");
+        assert_eq!(b.set("ui.edition", Some(Value::from("editorial"))), Some(Done::Written));
+        assert_eq!(a.nudge(1), None);
+        assert_eq!(a.config.size, 16.0);
+        assert_eq!(a.nudge(1), Some(Done::Written));
+        assert_eq!(a.config.size, 17.0);
+        b.sync_edition(crate::edition::Edition::Editorial);
+        assert_eq!(b.set("ui.edition", None), Some(Done::Written));
+        a.sync_edition(crate::edition::Edition::Custom);
+        assert_eq!(a.config.size, 21.0);
+    }
+
+    #[test]
+    fn a_non_table_in_an_edition_path_leaves_the_file_untouched() {
+        let text = "ui.edition = 'editorial'\neditions.editorial = 'paper'\n";
+        let (mut s, path) = page(text);
+        assert_eq!(s.set("size", Some(Value::from(17))), None);
+        assert!(s.line_error.unwrap().contains("editions.editorial.size"));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), text);
+    }
+
+    #[test]
+    fn the_font_lists_first_entry_and_reset_have_distinct_meanings_in_an_edition() {
+        for key in ["font", "ui.font"] {
+            let (mut s, _) = page("ui.edition = 'editorial'");
+            choose(&mut s, key);
+            let expected = s.config.text_of(key).unwrap();
+            assert!(!expected.is_empty());
+            s.edit();
+            s.gallery.as_mut().unwrap().selected = 0;
+            assert_eq!(s.pick(), Some(Done::Written));
+            assert_eq!(s.config.text_of(key).unwrap(), "");
+            assert!(!s.shown(s.chosen().unwrap()).0.is_empty());
+            assert_eq!(s.default(), Some(Done::Written));
+            assert_eq!(s.config.text_of(key).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn adjusting_one_edition_keeps_the_others_and_the_users_values() {
+        let (mut s, path) = page("font = 'Unifont'\nsize = 15 # my size\n[colors]\ntheme = 'nord'\n[ui]\nstyle = 'classic'\n");
+        let set = |s: &mut Settings, name: &str| assert_eq!(s.set("ui.edition", Some(Value::from(name))), Some(Done::Written));
+        set(&mut s, "editorial");
+        choose(&mut s, "size");
+        assert_eq!(s.shown(s.chosen().unwrap()), ("16".into(), false));
+        assert_eq!(s.nudge(1), Some(Done::Written));
+        assert_eq!(s.config.size, 17.0);
+        assert_eq!(s.set("ui.sidebar_width", Some(Value::from(300))), Some(Done::Written));
+        set(&mut s, "workstation");
+        assert_eq!(s.config.size, 16.0);
+        assert_eq!(s.config.ui_sidebar_width, 252.0);
+        set(&mut s, "editorial");
+        assert_eq!(s.config.ui_sidebar_width, 300.0);
+        assert_eq!(s.config.size, 17.0);
+        assert_eq!(s.set("size", None), Some(Done::Written));
+        assert_eq!(s.config.size, 16.0);
+        set(&mut s, "custom");
+        assert_eq!(s.config.font.as_deref(), Some("Unifont"));
+        assert_eq!(s.config.size, 15.0);
+        assert_eq!(s.config.color_theme, "nord");
+        assert!(std::fs::read_to_string(path).unwrap().contains("size = 15 # my size"));
+    }
+
+    #[test]
+    fn editing_a_colour_in_an_edition_uses_its_theme_and_keeps_the_original_colours() {
+        let (mut s, _) = page("[colors]\nbackground = '#abcdef'\n[ui]\nedition = 'editorial'\n");
+        assert_eq!(s.theme.as_ref().unwrap().name, "paper");
+        assert_eq!(recolor(&mut s, "colors.cursor", "#ef2310"), Some(Done::Written));
+        let name = s.config.color_theme.clone();
+        assert!(name.starts_with("paper-custom"), "{name}");
+        assert_eq!(s.config.text_of("colors.cursor").unwrap().to_lowercase(), "#ef2310");
+        assert_eq!(s.set("ui.edition", None), Some(Done::Written));
+        assert_eq!(s.config.text_of("colors.background").unwrap().to_lowercase(), "#abcdef");
+        assert_ne!(s.theme.as_ref().unwrap().name, name);
+    }
+
+    #[test]
     fn a_file_that_is_not_toml_is_never_written_over() {
         let was = "# mine\nsize = 14\nwrap = false\n[window\nopacity = 0.9\n[keys]\ncopy = \"Ctrl+Shift+Y\"\n";
         let why = (t().file_not_toml)(4);
@@ -182,11 +279,11 @@ mod tests {
             for value in config::other_values(knob) {
                 let written: Value = value.to_string().parse().expect("a value");
                 let mut doc: DocumentMut = "# mine\n[keys]\ncopy = \"Ctrl+Shift+Y\" # as before\n".parse().unwrap();
-                put(&mut doc, knob.key, Some(written.clone()));
+                put(&mut doc, knob.key, Some(written.clone())).unwrap();
                 let (c, warnings) = config::Config::parse(&doc.to_string());
                 assert!(warnings.is_empty(), "{} = {value}: {warnings:?}", knob.key);
                 assert_eq!(knob.value(&c), Some(value.clone()), "{}", knob.key);
-                put(&mut doc, knob.key, None);
+                put(&mut doc, knob.key, None).unwrap();
                 let text = doc.to_string();
                 assert_eq!(knob.value(&config::Config::parse(&text).0), knob.value(&defaults), "{} taken out", knob.key);
                 assert!(text.starts_with("# mine\n") && text.contains("copy = \"Ctrl+Shift+Y\" # as before"), "{text}");

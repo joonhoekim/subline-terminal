@@ -68,13 +68,12 @@ impl Atlas {
         if let Some(slot) = self.slots.get(&key) {
             return *slot;
         }
-        let image = fonts.image(key).filter(|i| i.placement.width > 0 && i.placement.height > 0).map(|image| {
-            let (w, h) = (image.placement.width as i32, image.placement.height as i32);
-            let (left, top) = (image.placement.left, image.placement.top);
-            let (pixels, color) = font::rgba(image);
-            (w, h, left, top, pixels, color)
+        let image = fonts.atlas_image(key).and_then(|(image, scale)| {
+            let p = image.placement;
+            let (w, h) = ((p.width as i32).saturating_mul(scale), (p.height as i32).saturating_mul(scale));
+            (w > 0 && h > 0 && w < self.side && h < self.side).then_some((image, scale, w, h))
         });
-        let Some((w, h, left, top, pixels, color)) = image.filter(|(w, h, ..)| *w < self.side && *h < self.side) else {
+        let Some((image, scale, w, h)) = image else {
             // Nothing to draw, or more than the whole atlas holds.
             self.slots.insert(key, None);
             return None;
@@ -88,6 +87,8 @@ impl Atlas {
             self.overflowed = true;
             return None;
         }
+        let (left, top) = (image.placement.left * scale, image.placement.top * scale);
+        let (pixels, color) = if scale == 1 { font::rgba(image) } else { (replicate_mask(&image.data, image.placement.width as usize, scale as usize), false) };
         texture.upload(self.x, self.y, w, h, &pixels);
         let s = self.side as f32;
         let slot = Slot { uv: [self.x as f32 / s, self.y as f32 / s, (self.x + w) as f32 / s, (self.y + h) as f32 / s], left, top, width: w, height: h, color };
@@ -95,5 +96,35 @@ impl Atlas {
         self.row = self.row.max(h);
         self.slots.insert(key, Some(slot));
         Some(slot)
+    }
+}
+
+/// Expand a native mask before upload so clipping and filtering still use one texel per buffer pixel.
+fn replicate_mask(mask: &[u8], width: usize, scale: usize) -> Vec<u8> {
+    let stride = width * scale * 4;
+    let mut pixels = Vec::with_capacity(mask.len() * scale * scale * 4);
+    for row in mask.chunks_exact(width) {
+        let start = pixels.len();
+        for &alpha in row {
+            for _ in 0..scale {
+                pixels.extend_from_slice(&[255, 255, 255, alpha]);
+            }
+        }
+        for _ in 1..scale {
+            pixels.extend_from_within(start..start + stride);
+        }
+    }
+    pixels
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_native_texel_becomes_a_square_of_the_same_alpha() {
+        let pixels = replicate_mask(&[255, 0, 0, 0, 255, 255], 3, 2);
+        let alpha = [255, 255, 0, 0, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 255, 255, 255, 255];
+        assert_eq!(pixels, alpha.into_iter().flat_map(|a| [255, 255, 255, a]).collect::<Vec<_>>());
     }
 }

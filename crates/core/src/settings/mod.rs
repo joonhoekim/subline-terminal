@@ -36,6 +36,7 @@ use crate::{
     bindings::{self, Category, Local, Place, combo_text},
     color_themes::ColorTheme,
     config::{self, FlowPreset, Kind},
+    edition::Edition,
     keys::{self, Key, Keysym, Modifiers},
     lang::t,
     palette::ThemeColor,
@@ -84,7 +85,7 @@ impl Group {
 
     /// The group the setting at `key` is listed in, by the table it is in.
     fn of(key: &str) -> Self {
-        if matches!(key, "ui.style" | "ui.sidebar_width") {
+        if matches!(key, "ui.edition" | "ui.style" | "ui.sidebar_width") {
             return Self::Window;
         }
         match key.split('.').next() {
@@ -395,10 +396,10 @@ impl Settings {
     /// The file's item at a dotted key (a palette colour within its list).
     fn item(&self, key: &str) -> Option<Item> {
         if let Some(i) = key.strip_prefix("colors.palette.").and_then(|i| i.parse::<usize>().ok()) {
-            return self.doc.get("colors")?.get("palette")?.as_array()?.get(i).cloned().map(Item::Value);
+            return self.item("colors.palette")?.as_array()?.get(i).cloned().map(Item::Value);
         }
         let mut item = self.doc.as_item();
-        for part in key.split('.') {
+        for part in self.config.edition.path(key).split('.') {
             item = item.get(part)?;
         }
         Some(item.clone())
@@ -413,7 +414,7 @@ impl Settings {
         // The theme of one mode, not written, is the one for any.
         if config::THEME_KEYS[1..].contains(&e.key.as_str()) && self.item(&e.key).is_none() {
             let any = self.item(config::THEME_KEYS[0]).and_then(|i| i.as_str().map(str::to_owned));
-            return (any.unwrap_or_else(|| crate::color_themes::DEFAULT.into()), false);
+            return (any.unwrap_or_else(|| self.config.edition.defaults().color_theme), false);
         }
         // The preset whose look the file makes, or none's.
         if e.key == FLOW_PRESET {
@@ -433,6 +434,9 @@ impl Settings {
             v => v.to_string().trim().to_owned(),
         };
         match self.item(&e.key).as_ref().and_then(Item::as_value) {
+            Some(v) if v.as_str() == Some("") && matches!(e.kind, Kind::Font { .. }) => {
+                (Listed::of(e.kind).and_then(Listed::font_default).unwrap_or_default().into(), true)
+            }
             Some(v) => (text(v), true),
             None => {
                 let v: Option<Value> = self.default_of(e).parse().ok();
@@ -445,6 +449,9 @@ impl Settings {
     /// the preset's the file chose.
     fn default_of(&self, e: &Entry) -> String {
         match config::KNOBS.iter().find(|k| k.key == e.key) {
+            Some(knob) if self.config.edition != Edition::Custom && Edition::owns(&e.key) => {
+                knob.value(&self.config.edition.defaults()).map(|v| v.to_string()).unwrap_or_default()
+            }
             Some(knob) if config::FLOW_LOOK.contains(&knob.key) => {
                 let preset = self.config.flow_preset.applied(&config::Config::default());
                 knob.value(&preset).map(|v| v.to_string()).unwrap_or_default()
@@ -495,7 +502,7 @@ impl Settings {
                 let names = list.names();
                 let i = names.iter().position(|c| *c == now).unwrap_or(0) as i32;
                 let name = &names[(i + by).rem_euclid(names.len() as i32) as usize];
-                return self.set(&key, list.value(name));
+                return self.set(&key, list.value(name, self.config.edition));
             }
             Kind::Bool { .. } => Value::from(now != "true"),
             _ => return None,
@@ -506,7 +513,7 @@ impl Settings {
     /// The name in its list of what `e` is now: the fonts' first when no font is set.
     fn now(&self, e: &Entry) -> String {
         let (now, written) = self.shown(e);
-        if (!written || now.trim().is_empty())
+        if ((!written && self.config.edition == Edition::Custom) || now.trim().is_empty() || now == t().automatic)
             && let Some(unset) = Listed::of(e.kind).and_then(Listed::font_default)
         {
             return unset.into();

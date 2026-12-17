@@ -28,6 +28,7 @@ use toml::Value;
 use crate::{
     bindings::{self, Combo, Keymap},
     choice::choice,
+    edition::Edition,
     hints, lang,
     palette::{Palette, Rgb, ThemeColor},
     panes::{Line, Mode, Small, Stack, Tiling},
@@ -291,6 +292,12 @@ pub(crate) const KNOBS: &[Knob] = &[
         "A multiplier for interface titles and the text of Editorial and Workstation, limited by the available height",
     ),
     knob(
+        "ui.edition",
+        field!(Choice Edition: edition),
+        "",
+        "A complete interface, fonts and colours. Each edition remembers its adjustments. Choose custom to return to your own settings",
+    ),
+    knob(
         "ui.style",
         field!(Choice Style: style),
         "",
@@ -537,6 +544,7 @@ pub struct Config {
     pub(crate) ui_font: Option<String>,
     /// The scale of UI labels and styled sidebar text.
     pub(crate) ui_scale: f32,
+    pub(crate) edition: Edition,
     pub(crate) style: Style,
     /// Sidebar width in logical pixels for Editorial and Workstation.
     pub(crate) ui_sidebar_width: f32,
@@ -613,6 +621,7 @@ impl Default for Config {
             font: None,
             ui_font: None,
             ui_scale: 1.0,
+            edition: Edition::Custom,
             style: Style::default(),
             ui_sidebar_width: 256.0,
             size: 14.0,
@@ -751,6 +760,21 @@ fn combos(value: &Value) -> Result<Vec<Combo>, String> {
     }
 }
 
+/// Settings are either bare names or a section and a name. Editions are read separately.
+fn fields(table: &toml::Table) -> Vec<(String, &Value)> {
+    let mut fields = Vec::new();
+    for (key, value) in table {
+        if key != "editions"
+            && let Some(inner) = value.as_table()
+        {
+            fields.extend(inner.iter().map(|(part, value)| (format!("{key}.{part}"), value)));
+        } else {
+            fields.push((key.clone(), value));
+        }
+    }
+    fields
+}
+
 impl Config {
     /// What the sessions started with these settings take from them: the shell, and whether
     /// its integration goes along over ssh. Their variables are the process's own.
@@ -823,51 +847,70 @@ impl Config {
 
     /// The text of a settings file read with the colours of the OS's `appearance`.
     pub(crate) fn parse_in(text: &str, appearance: Appearance) -> (Self, Vec<String>) {
-        let mut config = Self { appearance, ..Self::default() };
         let mut warnings = Vec::new();
         let table = match text.parse::<toml::Table>() {
             Ok(table) => table,
-            Err(err) => return (config, vec![err.to_string()]),
+            Err(err) => return (Self { appearance, ..Self::default() }, vec![err.to_string()]),
         };
+        let edition = table.get("ui").and_then(|ui| ui.get("edition")).and_then(Value::as_str).and_then(Edition::named).unwrap_or_default();
+        let mut config = Self { appearance, ..edition.defaults() };
         let mut seen = Vec::new();
-        for (key, value) in &table {
-            match (key.as_str(), value) {
-                ("keys", Value::Table(keys)) => {
-                    for (name, value) in keys {
-                        let action = bindings::ACTIONS.iter().find(|b| b.name == name).map(|b| b.action);
-                        let local = bindings::LOCALS.iter().find(|b| b.name == name).map(|b| b.action);
-                        match (action, local, combos(value)) {
-                            (None, None, _) => warnings.push(format!("keys.{name}: no such action")),
-                            (_, _, Err(err)) => warnings.push(format!("keys.{name}: {err}")),
-                            (Some(action), _, Ok(combos)) => config.keys.set(action, combos),
-                            (None, Some(local), Ok(combos)) => config.keys.set_local(local, combos),
-                        }
-                    }
+        let mut layers = vec![(Edition::Custom, &table)];
+        if let Some(editions) = table.get("editions").and_then(Value::as_table) {
+            for (name, item) in editions {
+                match (Edition::named(name), item.as_table()) {
+                    (None | Some(Edition::Custom), _) => warnings.push(format!("editions.{name}: no such edition")),
+                    (Some(_), None) => warnings.push(format!("editions.{name}: expected a table")),
+                    (Some(which), Some(values)) => layers.push((which, values)),
                 }
-                (section, Value::Table(inner)) => {
-                    for (name, value) in inner {
-                        seen.push((format!("{section}.{name}"), value.clone()));
-                    }
+            }
+        }
+        for (layer, values) in layers {
+            let mut inactive = Self::default();
+            for (key, value) in fields(values) {
+                if layer == Edition::Custom && key == "editions" && value.is_table() {
+                    continue;
                 }
-                (key, value) => seen.push((key.to_owned(), value.clone())),
+                if layer == Edition::Custom
+                    && let Some(name) = key.strip_prefix("keys.")
+                {
+                    let action = bindings::ACTIONS.iter().find(|b| b.name == name).map(|b| b.action);
+                    let local = bindings::LOCALS.iter().find(|b| b.name == name).map(|b| b.action);
+                    match (action, local, combos(value)) {
+                        (None, None, _) => warnings.push(format!("{key}: no such action")),
+                        (_, _, Err(err)) => warnings.push(format!("{key}: {err}")),
+                        (Some(action), _, Ok(combos)) => config.keys.set(action, combos),
+                        (None, Some(local), Ok(combos)) => config.keys.set_local(local, combos),
+                    }
+                    continue;
+                }
+                let Some(knob) = KNOBS.iter().find(|k| k.key == key) else {
+                    warnings.push(format!("{}: no such setting", layer.path(&key)));
+                    continue;
+                };
+                if layer != Edition::Custom && !Edition::owns(&key) {
+                    warnings.push(format!("editions.{}.{key}: not an edition setting", layer.name()));
+                } else if edition != layer && Edition::owns(&key) {
+                    if let Err(why) = inactive.set(knob, value) {
+                        warnings.push(format!("{}: {why}", layer.path(&key)));
+                    }
+                } else {
+                    seen.push((knob, value));
+                }
             }
         }
         // The colour themes and the marks' preset first: the keys whose defaults they set go over
         // them. The palette is the theme in use's once all three are read.
         let theme = |key: &str| THEME_KEYS.contains(&key);
-        seen.sort_by_key(|(key, _)| (!theme(key), key != "panes.flow_preset"));
-        let mut painted = !seen.iter().any(|(key, _)| theme(key));
-        for (key, value) in seen {
-            if !painted && !theme(&key) {
+        seen.sort_by_key(|(knob, _)| (!theme(knob.key), knob.key != "panes.flow_preset"));
+        let mut painted = edition == Edition::Custom && !seen.iter().any(|(knob, _)| theme(knob.key));
+        for (knob, value) in seen {
+            if !painted && !theme(knob.key) {
                 painted = true;
                 config.paint();
             }
-            let Some(knob) = KNOBS.iter().find(|k| k.key == key) else {
-                warnings.push(format!("{key}: no such setting"));
-                continue;
-            };
-            if let Err(err) = config.set(knob, &value) {
-                warnings.push(format!("{key}: {err}"));
+            if let Err(err) = config.set(knob, value) {
+                warnings.push(format!("{}: {err}", edition.path(knob.key)));
             }
         }
         if !painted {
@@ -1251,10 +1294,12 @@ mod tests {
                 // A colour theme is its colours too, and a preset its look.
                 let theme = matches!(knob.kind, Kind::ColorTheme { .. });
                 let preset = knob.key == "panes.flow_preset";
-                for other in KNOBS
-                    .iter()
-                    .filter(|other| other.key != knob.key && !(theme && other.key.starts_with("colors.")) && !(preset && FLOW_LOOK.contains(&other.key)))
-                {
+                for other in KNOBS.iter().filter(|other| {
+                    other.key != knob.key
+                        && !(theme && other.key.starts_with("colors."))
+                        && !(preset && FLOW_LOOK.contains(&other.key))
+                        && !(knob.key == "ui.edition" && Edition::owns(other.key))
+                }) {
                     assert_eq!(other.value(&c), other.value(&defaults), "{} with {} = {value}", other.key, knob.key);
                 }
             }
