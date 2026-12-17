@@ -572,6 +572,14 @@ examples/harness/orchestrator.sh --keep
 - In the layout auto the members are in a grid at the orchestrator's right, and in master stack one above another. [Turn the layout the other way] in the command palette (`transpose-panes`) puts them side by side below it, and `stack = "below"` in `[panes]` makes that the layout of a window in master stack when it is first split.
 - `HARNESS_MEMBER='PROGRAM ARGS'` starts another program as the member, such as an agent's command line. What the orchestrator expects of that program is in the example's README.
 
+### Continuing towards a goal
+
+In a trusted clone, ask the agent, for example: “Set the goal to making the unsaved changes dialogue easy to understand. Use the slt-goal skill. Stop after two consecutive refusals.” No goal file is needed. `freehand skills` lists `slt-goal` when Freehand can see it. Start a new conversation if the agent has not seen the skill yet.
+
+- The agent in the current conversation does the work. Before it stops, the skill asks a fresh Freehand conversation in a separate subline-terminal session for an assessment and a useful next step. It supplies the goal and selected evidence, not the conversation, checkout or earlier opinions. Only include material you can send to the configured provider. Freehand runs with your permissions.
+- The working agent decides whether to continue. Continuing resets the count. A refusal to do more after advice counts once. Another refusal needs another consultation. Errors do not count. The defaults are two consecutive refusals and at most eight consultations. Give different limits in the request. Neither limit means the goal is proved complete.
+- This skill works on macOS and Linux with Python 3, subline-terminal and a configured Freehand. The goal, evidence, advice and decisions stay in the private temporary folder the helper creates. It does not change the permissions of the working agent or make a copy of the work. To use it in another trusted project, copy the entire `.agents/skills/slt-goal/` folder to the same place in that project. `subline-terminal skill install` installs the terminal skill, not this one.
+
 ### Finding the next task with Freehand
 
 In a trusted clone of subline-terminal on macOS or Linux, `tools/autonomy.py` looks for small fixes and missing tests in the terminal core. It uses Freehand with the account and model already set up. It needs Python 3.11 or later, Git, tar, rustfmt and the Cargo dependencies for `subline-terminal-core` cached for offline use.

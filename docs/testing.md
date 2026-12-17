@@ -107,6 +107,8 @@ The example harness (`examples/harness/`, [its README](../examples/harness/READM
 
 ## The autonomous runner
 
+`python3 tools/goal-test.py` checks [slt-goal](guide.md#continuing-towards-a-goal) with scripted replies and a stand-in for the terminal. A live check on a test socket uses a short writing goal: check that consecutive refusals have different Freehand session IDs and leave no consultant running.
+
 `python3 tools/autonomy-test.py` exercises [the runner](guide.md#finding-the-next-task-with-freehand) with scripted replies in temporary Git repositories. It needs no account, daemon or network. For a live check run `tools/autonomy.py --tasks 2` in a trusted clone and compare `report` and `diff` with the check logs.
 
 ## The examples for Orca

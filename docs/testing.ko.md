@@ -107,6 +107,8 @@ nextest 없이 NixOS에서 돌릴 때는 `nix develop -c cargo test`다. 개발 
 
 ## 자율 작업 실행 도구
 
+`python3 tools/goal-test.py`는 미리 정한 답변과 터미널 대역으로 [slt-goal](guide.ko.md#목표를-정하고-작업-이어가기)을 검사한다. 실제 동작은 테스트 소켓에서 짧은 글쓰기 목표로 실행해 연속 거절마다 Freehand 세션 ID가 다르고 자문 세션이 남지 않는지 확인한다.
+
 `python3 tools/autonomy-test.py`는 임시 Git 레포에서 미리 정한 답변으로 [실행 도구](guide.ko.md#freehand가-다음-작업-찾기)를 테스트한다. 계정, 데몬, 네트워크는 필요 없다. 실제 동작은 신뢰하는 clone에서 `tools/autonomy.py --tasks 2`를 실행하고 `report`와 `diff`를 검사 로그와 비교한다.
 
 ## Orca 예제

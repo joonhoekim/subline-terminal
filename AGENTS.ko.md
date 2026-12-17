@@ -66,6 +66,8 @@
 
 `skills/`는 크레이트가 아니다. 에이전트에게 명령을 가르치는 skill(`skills/subline-terminal/SKILL.md`)이 있고, 바이너리가 그것을 품어 `subline-terminal skill`이 출력하고 설치한다([에이전트에게 제공하는 것](docs/design/agents.ko.md)).
 
+`.agents/skills/slt-goal/`은 현재 대화에서 목표를 정하고 작업을 이어가는 프로젝트 skill이다. Python 실행 도구가 subline-terminal 세션에 새 자문을 구하고 작업 에이전트의 결정을 센다([사용 안내](docs/guide.ko.md#목표를-정하고-작업-이어가기)). `python3 tools/goal-test.py`로 테스트한다.
+
 `examples/`는 크레이트가 아니다. 명령을 쓰는 프로그램으로, 그대로 실행해 보고 고쳐 쓰는 예제가 있다. `examples/harness/`는 멤버들을 옆 pane에 띄우는 오케스트레이터이고([`examples/harness/README.md`](examples/harness/README.md)), CLI 테스트가 실행한다. `examples/orca/`는 Orca의 에이전트를 보이는 세션과 워크스페이스의 세션을 끝내는 Orca archive script이고([`examples/orca/README.md`](examples/orca/README.md)), CLI 테스트가 실행한다.
 
 표는 맡는 일을 기준으로 적는다. 구조를 바꾸면 이 표도 고친다.

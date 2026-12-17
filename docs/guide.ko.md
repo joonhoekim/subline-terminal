@@ -572,6 +572,14 @@ examples/harness/orchestrator.sh --keep
 - 배치가 auto면 멤버들은 오케스트레이터의 오른쪽에 격자로, master stack이면 위아래로 놓인다. `transpose-panes`(command palette의 [pane 배치의 가로세로 바꾸기])는 멤버들을 오케스트레이터 아래에 옆으로 나란히 놓고, `[panes]`의 `stack = "below"`는 master stack인 창을 처음 나눌 때의 배치를 그렇게 한다.
 - `HARNESS_MEMBER='PROGRAM ARGS'`는 다른 프로그램을 멤버로 띄운다. 에이전트의 명령 줄이 그 예다. 오케스트레이터가 그 프로그램에 기대하는 것은 예제의 README에 있다.
 
+### 목표를 정하고 작업 이어가기
+
+신뢰하는 clone에서 에이전트에게 “저장하지 않은 변경 사항이 있을 때 닫기 대화상자를 쉽게 이해할 수 있게 만드는 걸 목표로 설정하고 slt-goal 스킬을 써서 진행해 줘. 추가 작업을 두 번 연속 거절하면 멈춰 줘.”처럼 요청한다. 목표 파일을 만들 필요는 없다. Freehand가 skill을 찾으면 `freehand skills`에 `slt-goal`이 보인다. 에이전트가 아직 skill을 읽지 못했다면 새 대화에서 시작한다.
+
+- 현재 대화의 에이전트가 작업한다. 멈추려 할 때마다 별도 subline-terminal 세션에 새 Freehand 대화를 열어 결과를 검토하고 다음 작업을 제안해 달라고 한다. 목표와 선별한 근거만 전달한다. 대화 기록, 작업 트리, 앞선 자문은 전달하지 않는다. 설정한 제공자에게 보낼 수 있는 자료만 포함한다. Freehand는 사용자 권한으로 실행한다.
+- 작업을 계속할지는 작업한 에이전트가 결정한다. 계속하면 거절 횟수는 0으로 돌아간다. 자문을 받은 뒤 추가 작업을 거절해야 한 번으로 센다. 다음 거절에는 새 자문이 필요하다. 오류는 세지 않는다. 기본 한도는 연속 거절 2회, 총 자문 8회다. 요청할 때 두 한도를 바꿀 수 있다. 어느 한도도 목표 달성을 증명하지는 않는다.
+- macOS와 Linux에서 Python 3, subline-terminal과 계정 설정을 마친 Freehand가 필요하다. 목표와 근거, 자문과 결정은 실행 도구가 만든 사용자 전용 임시 폴더에 남는다. 작업 에이전트의 권한을 바꾸거나 작업을 복사하지 않는다. 다른 신뢰하는 프로젝트에서도 쓰려면 `.agents/skills/slt-goal/` 폴더 전체를 그 프로젝트의 같은 위치에 복사한다. `subline-terminal skill install`은 이 skill이 아닌 터미널 skill을 설치한다.
+
 ### Freehand가 다음 작업 찾기
 
 macOS나 Linux에서 신뢰할 수 있는 subline-terminal clone으로 `tools/autonomy.py`를 실행하면 터미널 core에서 작은 수정과 빠진 테스트를 찾는다. Freehand에 설정한 계정과 모델을 쓴다. Python 3.11 이상, Git, tar, rustfmt와 오프라인에서 `subline-terminal-core`를 테스트할 수 있게 캐시된 Cargo 의존성이 필요하다.

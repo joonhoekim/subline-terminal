@@ -66,6 +66,8 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 
 `skills/` is not a crate. It holds the skill that teaches an agent the commands (`skills/subline-terminal/SKILL.md`), which the binary embeds and `subline-terminal skill` prints and installs ([What an agent is given](docs/design/agents.md)).
 
+`.agents/skills/slt-goal/` is the project skill for pursuing a goal in the current conversation. Its Python helper asks for fresh advice in a subline-terminal session and counts the worker's decisions ([Guide](docs/guide.md#continuing-towards-a-goal)). Test it with `python3 tools/goal-test.py`.
+
 `examples/` is not a crate. It holds programs that use the commands, to run and to start from. `examples/harness/` is an orchestrator that starts members in the panes beside it ([`examples/harness/README.md`](examples/harness/README.md)), and a CLI test runs it. `examples/orca/` is a session that shows Orca's agents and Orca's archive script that ends a workspace's sessions ([`examples/orca/README.md`](examples/orca/README.md)), and CLI tests run them.
 
 The tables are written by what each part does. Change them when the structure changes.
