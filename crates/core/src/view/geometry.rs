@@ -300,7 +300,13 @@ impl View {
         let (w, h) = self.buffer_size();
         let top = self.bar_height() + self.ui().px(26.0);
         let cw = self.shared.fonts.cell_width;
-        let width = if self.styled() { self.ui().px(self.shared.config.ui_sidebar_width) } else { self.pad() + cw * self.shared.config.sidebar_width.floor() };
+        let width = if self.page.as_ref()?.edition_preview().is_some() {
+            self.ui().px(256.0)
+        } else if self.styled() {
+            self.ui().px(self.shared.config.ui_sidebar_width)
+        } else {
+            self.pad() + cw * self.shared.config.sidebar_width.floor()
+        };
         let left = w as f32 - width;
         (left >= 2.0 * self.pad() + crate::settings::PANE_COLS as f32 * cw
             && h as f32 - top >= (9.0 * self.shared.fonts.cell_height + 2.0 * self.pad()).max(self.ui().px(220.0)))

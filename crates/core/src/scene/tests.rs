@@ -120,8 +120,10 @@ fn the_sidebars_lines_go_on_to_the_windows_edges() {
         scrolled: 0,
         images: vec![],
     };
-    let content =
-        Content { side: Some(Sidebar { screen: &side, grid, preedit: "", over: false, headings: &[] }), ..window(vec![shown(None, grid, &none)], &[]) };
+    let content = Content {
+        side: Some(Sidebar { screen: &side, palette: None, grid, preedit: "", over: false, headings: &[] }),
+        ..window(vec![shown(None, grid, &none)], &[])
+    };
     let frame = build(&mut atlas, &mut texture, &mut fonts, &palette, &content);
     let quads: Vec<(f32, f32, f32, f32)> = frame.labels.chunks(6 * FLOATS).map(|q| (q[0], q[1], q[4 * FLOATS], q[4 * FLOATS + 1])).collect();
     assert!(quads.iter().any(|q| q.0 == 0.0), "from the left edge: {quads:?}");

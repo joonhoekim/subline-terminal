@@ -113,7 +113,7 @@ struct Typography {
 #[derive(PartialEq, Eq, Hash)]
 enum LineKind {
     Label { width: u32 },
-    Panel { mono: bool, size: u32 },
+    Panel { mono: bool, size: u32, preview: Option<String> },
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -263,8 +263,19 @@ impl Fonts {
 
     /// Shape at the given physical size and line height. The caller clips the line to its panel.
     pub(crate) fn panel_line(&mut self, text: &str, bold: bool, mono: bool, size: f32, height: f32) -> Rc<Line> {
-        let key = LineKey { text: text.to_owned(), bold, height: height.to_bits(), kind: LineKind::Panel { mono, size: size.to_bits() } };
-        let family = if mono { Family::Monospace } else { self.ui.as_ref().map_or(Family::SansSerif, |ui| Family::Name(&ui.family)) };
+        self.panel_family(text, bold, mono, size, height, None)
+    }
+
+    pub(crate) fn panel_family(&mut self, text: &str, bold: bool, mono: bool, size: f32, height: f32, preview: Option<&str>) -> Rc<Line> {
+        let kind = LineKind::Panel { mono, size: size.to_bits(), preview: preview.map(str::to_owned) };
+        let key = LineKey { text: text.to_owned(), bold, height: height.to_bits(), kind };
+        let family = match preview {
+            Some("") if !mono => Family::SansSerif,
+            Some("") => default_family().map_or(Family::Monospace, Family::Name),
+            Some(name) => Family::Name(name),
+            None if mono => Family::Monospace,
+            None => self.ui.as_ref().map_or(Family::SansSerif, |ui| Family::Name(&ui.family)),
+        };
         let system = &mut self.system;
         Self::cached_line(&mut self.lines, key, || Self::layout(system, text, Face { bold, italic: false }, family, size, height))
     }

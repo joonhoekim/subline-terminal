@@ -74,11 +74,6 @@ impl Listed {
             Self::Choice(names) if names == lang::Choice::NAMES => lang::Choice::named(name).map(lang::card).unwrap_or_default(),
             // The marks' presets each with its look.
             Self::Choice(names) if names == FlowPreset::NAMES => FlowPreset::named(name).map(preset_card).unwrap_or_default(),
-            Self::Choice(choices) if choices == Edition::NAMES => {
-                let Some(edition) = Edition::named(name).filter(|e| *e != Edition::Custom) else { return (t().custom.into(), Vec::new()) };
-                let c = edition.defaults();
-                (format!("{} · {} px · {}", c.font.unwrap_or_default(), c.size, c.ui_font.unwrap_or_default()), vec![c.color_theme])
-            }
             Self::Choice(_) | Self::UiFonts => (String::new(), Vec::new()),
             Self::Fonts => {
                 let about = match crate::font::installed().iter().find(|f| f.name == name) {
@@ -125,6 +120,8 @@ fn font_names(unset: &str, all: bool) -> Vec<String> {
 }
 
 pub(super) struct Gallery {
+    /// Effective settings for the edition cards, read once rather than on every hit test.
+    editions: Vec<Config>,
     pub(super) what: Listed,
     pub(super) query: String,
     /// Into the names found.
@@ -153,9 +150,47 @@ impl Gallery {
     pub(super) fn of(what: Listed, now: &str) -> Self {
         let font = what == Listed::Fonts;
         let all = font && !what.names().iter().any(|n| n == now) && font_names(t().font_default, true).iter().any(|n| n == now);
-        let mut list = Self { what, query: String::new(), selected: 0, preview: font, all, turned: Turned::default(), naming: None, removing: None };
+        let mut list =
+            Self { editions: Vec::new(), what, query: String::new(), selected: 0, preview: font, all, turned: Turned::default(), naming: None, removing: None };
         list.selected = list.names().iter().position(|n| n == now).unwrap_or(0);
         list
+    }
+
+    pub(super) fn load_editions(&mut self, doc: &toml_edit::DocumentMut, appearance: crate::config::Appearance) {
+        if self.what != Listed::Choice(Edition::NAMES) {
+            return;
+        }
+        let mut copy = doc.clone();
+        self.editions = Edition::ALL
+            .iter()
+            .filter_map(|edition| {
+                super::file::put(&mut copy, "ui.edition", Some(Value::from(edition.name()))).ok()?;
+                Some(Config::parse_in(&copy.to_string(), appearance).0)
+            })
+            .collect();
+    }
+
+    fn edition(&self, name: &str) -> Option<&Config> {
+        self.editions.iter().find(|c| c.edition.name() == name)
+    }
+
+    fn about(&self, name: &str) -> String {
+        let Some(c) = self.edition(name) else { return self.what.card(name).0 };
+        let body = c.font.as_deref().unwrap_or(t().font_default);
+        let title = c.ui_font.as_deref().unwrap_or(t().ui_font_default);
+        format!("{body} · {} px · {title}", c.size)
+    }
+
+    pub(super) fn card(&self, name: &str) -> (String, Vec<String>) {
+        let Some(c) = self.edition(name) else { return self.what.card(name) };
+        let colour = |rgb: [f32; 3]| {
+            let [r, g, b] = rgb.map(|v| (v * 255.0).round() as u8);
+            format!("\x1b[48;2;{r};{g};{b}m  ")
+        };
+        let p = &c.palette;
+        let swatches: String =
+            [p.background, p.foreground, p.rgb(tui::ACCENT), p.rgb(tui::GREEN), p.rgb(tui::YELLOW), p.rgb(tui::RED)].into_iter().map(colour).collect();
+        (self.about(name), vec![format!("{swatches}\x1b[0m  {} · {}", c.style.name(), c.theme_in_use())])
     }
 
     fn names(&self) -> Vec<String> {
@@ -169,7 +204,7 @@ impl Gallery {
             .into_iter()
             .enumerate()
             .filter_map(|(i, n)| {
-                let about = self.what.card(&n).0;
+                let about = self.about(&n);
                 let s = fuzzy(&q, &n).map(|(s, _)| s + 10).max(fuzzy(&q, &about).map(|(s, _)| s))?;
                 Some((s, i, n))
             })
@@ -196,6 +231,11 @@ impl Gallery {
 }
 
 impl Settings {
+    pub(crate) fn edition_preview(&self) -> Option<&Config> {
+        let list = self.gallery.as_ref().filter(|g| !g.editions.is_empty())?;
+        list.edition(&list.chosen()?)
+    }
+
     /// The value chosen in the list, written.
     pub(super) fn pick(&mut self) -> Option<Done> {
         let g = self.gallery.as_ref()?;
@@ -311,6 +351,22 @@ mod tests {
     use crate::settings::tests::{choose, key, page, typing};
     use crate::{settings::Hit, tui::Canvas};
     use subline_terminal_proto::Color;
+
+    #[test]
+    fn edition_cards_show_saved_fonts_and_the_theme_for_the_current_os_mode() {
+        let (mut s, _) = page("[editions.editorial]\nfont = 'Mine'\nsize = 19\n[editions.editorial.colors]\ntheme_dark = 'nord'\n");
+        choose(&mut s, "ui.edition");
+        s.edit();
+        let g = s.gallery.as_mut().unwrap();
+        g.query = "Mine".into();
+        assert_eq!(g.chosen().as_deref(), Some("editorial"));
+        let (about, lines) = g.card("editorial");
+        assert!(about.contains("Mine · 19 px"));
+        assert!(lines[0].ends_with("paper"));
+        s.set_appearance(crate::config::Appearance::Dark);
+        assert_eq!(s.edition_preview().unwrap().theme_in_use(), "nord");
+        assert!(s.gallery.as_ref().unwrap().card("editorial").1[0].ends_with("nord"));
+    }
 
     #[test]
     fn up_and_down_and_left_and_right_go_round_the_themes_and_the_page_keys_stop_at_their_ends() {

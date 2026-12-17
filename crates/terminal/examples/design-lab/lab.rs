@@ -14,6 +14,7 @@ use std::{
 use subline_terminal_core::{
     bindings::Action,
     config::{Appearance, Config},
+    keys::{Key, Keysym},
     start::Start,
     view::{Abilities, ConnId, ConnKind, Connector, Effect, View},
 };
@@ -143,7 +144,15 @@ pub(super) fn run() -> Result<()> {
     save(&mut panes, &mut renderer, &out.join("panes.png"))?;
     panes.act(Action::OpenConfig);
     panes.input_method(String::new(), Some(search.into()));
-    save(&mut panes, &mut renderer, &out.join("settings.png"))
+    save(&mut panes, &mut renderer, &out.join("settings.png"))?;
+    if search != "ui.edition" {
+        for _ in search.chars() {
+            panes.key(&Key { keysym: Keysym::BackSpace, utf8: None }, Default::default());
+        }
+        panes.input_method(String::new(), Some("ui.edition".into()));
+    }
+    panes.key(&Key { keysym: Keysym::Return, utf8: None }, Default::default());
+    save(&mut panes, &mut renderer, &out.join("editions.png"))
 }
 
 #[cfg(test)]

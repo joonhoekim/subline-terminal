@@ -133,6 +133,10 @@ impl Picker {
         self.draw(cols, rows).at(row, col)
     }
 
+    pub(crate) fn edition_preview(&self) -> Option<&crate::config::Config> {
+        self.settings.as_ref().filter(|_| self.tab == Tab::Settings)?.edition_preview()
+    }
+
     /// The window shows a colour theme it has not written yet.
     pub(crate) fn previewing(&self) -> bool {
         self.tab == Tab::Settings && self.settings.as_ref().is_some_and(Settings::previewing)

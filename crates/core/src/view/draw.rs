@@ -31,16 +31,20 @@ impl View {
         let bar = self.topbar().into_iter().flat_map(|t| t.words.into_iter().chain(t.buttons.into_iter().map(|(_, l)| l)));
         let ids: Vec<PaneId> = a.tiles.tiles.iter().filter(|(_, t)| !t.folded).map(|(id, _)| *id).collect();
         let preview = self.settings_preview().map(|area| {
-            let ui = self.ui();
+            let candidate = self.page.as_ref().and_then(picker::Picker::edition_preview);
+            let ui = candidate.map_or_else(|| self.ui(), |c| Ui::new(c, &c.palette, self.shared.scale as f32));
             let y = self.bar_height();
             Label {
                 lettering: ui.text(12.0, true),
                 text: format!(
                     "{} · {}",
                     lang::t().preview,
-                    match self.shared.config.edition {
-                        crate::edition::Edition::Custom => ui.style.name(),
-                        edition => edition.name(),
+                    match candidate.map(|c| c.edition.name()) {
+                        Some(name) => name,
+                        None => match self.shared.config.edition {
+                            crate::edition::Edition::Custom => ui.style.name(),
+                            edition => edition.name(),
+                        },
                     }
                 ),
                 rect: Rect::new(area.x, y, area.w, area.y - y),
@@ -248,8 +252,10 @@ impl View {
                 }
             })
             .collect();
+        let preview_palette = self.page.as_ref().and_then(picker::Picker::edition_preview).map(|c| &c.palette);
         let side = over.side.as_ref().map(|screen| scene::Sidebar {
             screen,
+            palette: preview_palette,
             grid: {
                 let mut grid = self.window_cell_grid();
                 if let Some(area) = self.settings_preview() {
@@ -292,10 +298,15 @@ impl View {
             page.lit = in_page;
         }
         let grid = self.page_grid();
-        let page = self.page.as_ref().map(|p| self.surfaced(p.screen(grid.cols, grid.rows)));
+        let page = self.page.as_ref().map(|p| Self::surfaced(p.screen(grid.cols, grid.rows), &self.shared.palette));
         let preview = self.settings_preview();
-        let cols = match (preview, self.styled(), page.is_some()) {
-            (Some(_), false, _) => self.shared.config.sidebar_width as usize,
+        let candidate = self.page.as_ref().and_then(picker::Picker::edition_preview);
+        let config = candidate.unwrap_or(&self.shared.config);
+        let palette = candidate.map_or(&self.shared.palette, |c| &c.palette);
+        let styled = config.style != config::Style::Classic;
+        let cols = match (preview, styled, page.is_some()) {
+            (Some(area), false, _) if candidate.is_some() => ((area.w - self.pad()) / self.shared.fonts.cell_width).floor() as usize,
+            (Some(_), false, _) => config.sidebar_width as usize,
             (_, _, true) => 0,
             _ => self.side_shown(),
         };
@@ -304,10 +315,12 @@ impl View {
             let rows = preview.map_or(grid.rows, |area| ((area.h - 2.0 * self.pad()) / self.shared.fonts.cell_height).floor() as u16);
             let (screen, titles) = self.sidebar.list.side_layout(cols as u16, rows, self.sidebar.focused, self.shared.fonts.has_ui());
             headings = titles;
-            self.surfaced(screen)
+            Self::surfaced(screen, palette)
         });
-        let mut panel = if let Some(area) = preview.filter(|_| self.styled()) {
-            Some(self.sidebar.list.panel(area, self.shared.scale as f32, &self.shared.config, &self.shared.palette, false, ""))
+        let mut panel = if let Some(area) = preview.filter(|_| styled) {
+            let mut panel = self.sidebar.list.panel(area, self.shared.scale as f32, config, palette, false, "");
+            panel.preview_fonts = candidate.map(|c| [c.ui_font.clone(), c.font.clone()]);
+            Some(panel)
         } else {
             self.panel()
         };
@@ -319,9 +332,9 @@ impl View {
 
     /// `screen` with the colours its surfaces are named by (`tui::SURFACE` and the two raised
     /// from it) as the palette has them.
-    fn surfaced(&self, mut screen: Screen) -> Screen {
+    fn surfaced(mut screen: Screen, palette: &Palette) -> Screen {
         let mix = |by: f32| {
-            let [r, g, bl] = self.shared.palette.mix(by).map(|v| (v * 255.0).round() as u8);
+            let [r, g, bl] = palette.mix(by).map(|v| (v * 255.0).round() as u8);
             proto::Color::Rgb(r, g, bl)
         };
         let (plain, raised, pressed) = (mix(0.12), mix(0.2), mix(0.28));

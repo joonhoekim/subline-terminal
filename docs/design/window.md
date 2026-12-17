@@ -12,6 +12,8 @@ There are three criteria.
 
 `ui.edition` groups window design, typography and colours. To compare designs without losing settings, `custom` uses the ordinary settings and each edition uses its own defaults and adjustments under `[editions.NAME]`. This includes the colour themes for the OS modes. All other settings are shared.
 
+Previewing an edition leaves the settings and the PTY size alone until the choice is saved. The preview keeps a fixed width so the list stays still. Classic uses the current window’s cell size.
+
 `ui.style` sets the layout and lettering of the window controls independently of the colour theme. Editorial uses fine rules and numbered entries. Workstation uses square buttons, pixel icons and status lights. Both size the topbar and pane headers in logical pixels so zooming the terminal leaves the controls in place.
 
 Editorial places the folder and status after the shaped advances of the topbar and pane titles. The rule under the session name spans only the name.

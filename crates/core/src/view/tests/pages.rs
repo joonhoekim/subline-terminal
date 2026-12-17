@@ -192,3 +192,33 @@ fn the_palette_applies_an_edition_by_name() {
     rig.view.reload();
     assert_eq!(rig.view.shared.config.edition, crate::edition::Edition::WorkstationDay);
 }
+
+#[test]
+fn the_edition_list_changes_only_the_preview_until_enter() {
+    let mut rig = beside_sidebar(&["proof"]);
+    rig.view.set_size((1520, 860));
+    rig.view.open_settings();
+    rig.view.input_method(String::new(), Some("ui.edition".into()));
+    let original = rig.view.grid_of(rig.view.panes.focus);
+    let original_file = std::fs::read(config::path()).ok();
+    press_key(&mut rig, Keysym::Return);
+    let area = rig.view.settings_preview().unwrap();
+    for edition in &crate::edition::Edition::ALL[1..] {
+        press_key(&mut rig, Keysym::Down);
+        let c = rig.view.page.as_ref().unwrap().edition_preview().unwrap();
+        assert_eq!(c.edition, *edition);
+        assert_eq!(rig.view.settings_preview().unwrap().tuple(), area.tuple());
+        assert_eq!(rig.view.shared.config.edition, crate::edition::Edition::Custom);
+        assert_eq!(rig.view.grid_of(rig.view.panes.focus), original);
+        assert_eq!(std::fs::read(config::path()).ok(), original_file);
+        assert!(rig.view.labels(&rig.view.arrangement()).iter().any(|l| l.text.ends_with(edition.name()) && l.bg == Ui::new(c, &c.palette, 1.0).surface));
+        rig.frame();
+    }
+    press_key(&mut rig, Keysym::Escape);
+    assert!(rig.view.page.as_ref().unwrap().edition_preview().is_none());
+    assert_eq!(std::fs::read(config::path()).ok(), original_file);
+    press_key(&mut rig, Keysym::Return);
+    press_key(&mut rig, Keysym::Down);
+    press_key(&mut rig, Keysym::Return);
+    assert_eq!(rig.view.shared.config.edition, crate::edition::Edition::Editorial);
+}

@@ -306,7 +306,8 @@ impl Builder<'_> {
                     if text.is_empty() {
                         continue;
                     }
-                    let line = fonts.panel_line(text, *bold, *mono, *size, rect.h);
+                    let preview = panel.preview_fonts.as_ref().map(|pair| pair[usize::from(*mono)].as_deref().unwrap_or_default());
+                    let line = fonts.panel_family(text, *bold, *mono, *size, rect.h, preview);
                     let x = if *right { rect.right() - line.width } else { rect.x };
                     self.placed(fonts, &line.glyphs, (x.round(), rect.y), *fg, Some(*rect));
                 }

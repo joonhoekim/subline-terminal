@@ -516,7 +516,7 @@ impl Settings {
         let found = g.found();
         let selected = g.selected.min(found.len().saturating_sub(1));
         let now = self.chosen().map(|e| self.now(e)).unwrap_or_default();
-        let cards: Vec<(String, Vec<String>)> = found.iter().map(|n| g.what.card(n)).collect();
+        let cards: Vec<(String, Vec<String>)> = found.iter().map(|n| g.card(n)).collect();
         // Fonts are many and a line each; a theme has its sample under it and a line between.
         let font = matches!(g.what, Listed::Fonts | Listed::UiFonts);
         let height = |k: usize| if font { 2 } else { 2 + cards[k].1.len().max(1) };

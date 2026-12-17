@@ -78,6 +78,7 @@ pub(crate) struct Content<'a> {
 }
 
 pub(crate) struct Sidebar<'a> {
+    pub(crate) palette: Option<&'a Palette>,
     pub(crate) screen: &'a Screen,
     pub(crate) grid: CellGrid,
     pub(crate) preedit: &'a str,
@@ -165,7 +166,14 @@ fn build_once(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, p
     let panes = content.panes.iter().map(|pane| builder.pane(fonts, palette, pane, stretch)).collect();
     fonts.draw = fonts.size;
     builder.labels(fonts, content.chrome);
-    if let Some(Sidebar { screen: side, grid, preedit, over, headings }) = content.side {
+    if let Some(Sidebar { screen: side, grid, preedit, over, headings, palette: preview }) = content.side {
+        let palette = preview.unwrap_or(palette);
+        if preview.is_some() {
+            builder.rect(
+                (grid.origin.0 - grid.pad, grid.top, content.size.0 as f32 - grid.origin.0 + grid.pad, content.size.1 as f32 - grid.top),
+                palette.background,
+            );
+        }
         let w = side.cols as f32 * grid.cell.0;
         if over {
             builder.rect((0.0, grid.top, grid.origin.0 + w, content.size.1 as f32 - grid.top), palette.background);

@@ -329,6 +329,9 @@ impl Settings {
 
     /// The OS's mode from now on, and the colours of its theme.
     pub(crate) fn set_appearance(&mut self, appearance: config::Appearance) {
+        if let Some(g) = &mut self.gallery {
+            g.load_editions(&self.doc, appearance);
+        }
         self.appearance = appearance;
         self.theme = Theme::of(&self.doc, appearance);
     }
@@ -525,7 +528,9 @@ impl Settings {
     fn edit(&mut self) -> Option<Done> {
         let e = self.chosen()?;
         if let Some(what) = Listed::of(e.kind) {
-            self.gallery = Some(Gallery::of(what, &self.now(e)));
+            let mut gallery = Gallery::of(what, &self.now(e));
+            gallery.load_editions(&self.doc, self.appearance);
+            self.gallery = Some(gallery);
             return None;
         }
         match e.kind {

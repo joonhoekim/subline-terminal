@@ -14,6 +14,8 @@ pub(crate) enum Paint {
 }
 
 pub(crate) struct Panel {
+    /// Only a read-only edition preview differs from the window's title and body families.
+    pub(crate) preview_fonts: Option<[Option<String>; 2]>,
     pub(crate) paint: Vec<Paint>,
     hits: Vec<(Rect, Hit)>,
     top: f32,
@@ -171,7 +173,7 @@ impl Picker {
             width: w,
             height: h,
             lit: self.lit,
-            panel: Panel { paint: vec![], hits: vec![], top, step, caret: None, search: None },
+            panel: Panel { preview_fonts: None, paint: vec![], hits: vec![], top, step, caret: None, search: None },
         };
         l.fill(Rect::new(0.0, 0.0, w, h), p.mix(if machine { 0.045 } else { 0.017 }));
         self.panel_controls(&mut l, focused, preedit, footer);
