@@ -243,7 +243,7 @@ impl View {
             }
             Choice::Settings => self.open_settings(),
             Choice::Help => self.open_help(),
-            Choice::Machines => self.open_machines(),
+            Choice::Remote => self.open_remote(),
             c => self.choose(c),
         }
         self.follow_browse();

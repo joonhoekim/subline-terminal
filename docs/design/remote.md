@@ -40,13 +40,13 @@ Why this way and not socket forwarding (`ssh -L`):
 
 A window attaches to another machine without typing a command too.
 
-- **Where**: the topbar's machines button, [⇄ Machines] at the bottom of the sidebar (that machine's name on a window on another machine) and `machines` bring up the [Choosing a machine](window.md#choosing-a-machine) dialog. The command palette has an entry for each machine too.
+- **Where**: the topbar's remote button, [⇄ Remote] at the bottom of the sidebar (that host's name on a window on another machine) and `remote` bring up the [Opening a remote window](window.md#opening-a-remote-window) dialog. The command palette has an entry for each host too.
 - **The machines listed**: each machine has "Open a window on HOST". The machines attached to before (the last first) and the `Host` names of `~/.ssh/config` (and the files it `Include`s) are listed. Names that are patterns (`*`, `?`, `!`) and this window's machine are left out. A machine attached to is kept as a `host` file in the relay's folder.
 - **A destination typed**: when what is typed is an ssh destination not listed, "Open a window on" it comes last. So that it does not come with any word, it comes only when the text has `@`, `.` or `:`, or nothing else is found.
 - **Reached first**: when one is chosen, the window reaches that machine with ssh on a thread and says it is connecting meanwhile (on the row, in the dialog; on the context line, from the command palette). Once reached, it starts that machine's window (`remote HOST`) apart. When it cannot be reached, the last line ssh said is shown in the same place and no window is started, as a window started with no terminal has nowhere to show a failure.
 - **Passwords**: a window has no terminal, so ssh attaches with a key or an agent, or asks for a password only when it has an askpass program to ask with. An ssh connection to that machine already up (ControlMaster) is used.
 - **Which machine**: a window on another machine puts `HOST: ` before the name in the topbar and before the window's title.
-- **Back to this machine**: the command palette of a window on another machine has "Open a window on this machine". It starts a window without the remote variable.
+- **Back to local**: the remote dialog and the command palette of a window on another machine have "Open a local window". It starts a window without the remote variable.
 
 ### The client in remote mode
 

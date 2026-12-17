@@ -231,9 +231,9 @@ impl View {
             picker::Choice::OpenConfig => self.open_config_file(),
             picker::Choice::Settings => self.open_settings(),
             picker::Choice::Help => self.open_help(),
-            picker::Choice::Machines => {
+            picker::Choice::Remote => {
                 self.page = None;
-                self.open_machines();
+                self.open_remote();
             }
             picker::Choice::Find => self.side_focus(),
             picker::Choice::Close if current.is_some() => self.page = None,
@@ -318,7 +318,7 @@ impl View {
     pub(super) fn open_machine(&mut self, host: String) {
         match self.conns.reach(&host, &mut self.shared.out) {
             Ok(id) => {
-                match self.machines_dialog() {
+                match self.remote_dialog() {
                     Some(dialog) => dialog.reach = Some(Reach::Going(host.clone())),
                     None => self.tell((lang::t().reaching)(&host), Tone::Look, REACHING_FOR),
                 }
@@ -329,12 +329,12 @@ impl View {
         self.changed();
     }
 
-    /// What the machine being reached said: why it could not be, on its row of the machines'
+    /// What the machine being reached said: why it could not be, on its row of the remote
     /// dialog while that is up, else on the window's line.
     fn reach_failed(&mut self, notice: Notice) {
         let Notice::Error(why) = notice else { return };
         let Some((_, host)) = self.reaching.take() else { return };
-        match self.machines_dialog() {
+        match self.remote_dialog() {
             Some(dialog) => {
                 eprintln!("subline-terminal: {}", (lang::t().machine_failed)(&host, &why));
                 dialog.reach = Some(Reach::Failed(host, why));
@@ -345,22 +345,22 @@ impl View {
     }
 
     /// The machine being reached was, saying nothing: the window on it is opened, and the
-    /// machines' dialog goes.
+    /// remote dialog goes.
     fn reached(&mut self) {
         let Some((_, host)) = self.reaching.take() else { return };
         if self.shared.told.as_ref().is_some_and(|t| t.words == (lang::t().reaching)(&host)) {
             self.shared.told = None;
         }
-        if self.machines_dialog().is_some() {
+        if self.remote_dialog().is_some() {
             self.palette = None;
         }
         self.changed();
         self.shared.out.push(Effect::OpenMachine(Some(host)));
     }
 
-    /// The machines' dialog, when it is up.
-    fn machines_dialog(&mut self) -> Option<&mut crate::command_palette::Commands> {
-        self.palette.as_mut().filter(|c| c.kind == crate::command_palette::Kind::Machines)
+    /// The remote dialog, when it is up.
+    fn remote_dialog(&mut self) -> Option<&mut crate::command_palette::Commands> {
+        self.palette.as_mut().filter(|c| c.kind == crate::command_palette::Kind::Remote)
     }
 
     pub(super) fn cwd(&self) -> Option<std::path::PathBuf> {

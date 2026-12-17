@@ -67,7 +67,7 @@
 | 선택과 복사 | `copy`, `paste`, `select-all`, `select-mode` |
 | 명령 기록 | `history`, `previous-command`, `next-command`, `copy-output`, `open-output`, 명령 기록의 키(`history-…`) |
 | 줄 편집 | 셸에 줄 편집 키를 보내는 것(`line-start`, `line-end`, `word-back`, `word-forward`, `delete-…`) |
-| 창 | `new-window`, `close-window`, `font-bigger`, `font-smaller`, `font-reset`, `palette`, `machines`, `open-config`, `help` |
+| 창 | `new-window`, `close-window`, `font-bigger`, `font-smaller`, `font-reset`, `palette`, `remote`, `open-config`, `help` |
 | 설정 페이지 | 설정의 키(`settings-…`) |
 
 - 모든 동작과 화면마다의 키는 분류 하나에만 든다. 동작을 더하면 분류를 정하기 전에는 빌드되지 않고, 테스트가 `[keys]`의 이름마다 분류가 하나인지 본다.

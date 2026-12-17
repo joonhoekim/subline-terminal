@@ -329,9 +329,9 @@ impl View {
                 self.perform(bindings::Action::Find);
             }
             Some(TopButton::More) => self.open_palette(),
-            Some(TopButton::Machines) => {
+            Some(TopButton::Remote) => {
                 if self.palette.take().is_none() {
-                    self.open_machines();
+                    self.open_remote();
                 }
             }
             Some(TopButton::History) => {

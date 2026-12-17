@@ -30,7 +30,7 @@ The folder:
 The buttons:
 
 - The button at the left end collapses the sidebar and brings it back.
-- At the right are the buttons for splitting, the command history, find, the machines (a screen: [Choosing a machine](#choosing-a-machine)) and the command palette (`>_`). When the window decorations are `client`, the close button comes to the right of them.
+- At the right are the buttons for splitting, the command history, find, remote (a screen: [Opening a remote window](#opening-a-remote-window)) and the command palette (`>_`). When the window decorations are `client`, the close button comes to the right of them.
 - When there are two panes or more, a button for folding panes and one for resizing them come to the left of the split button. Pressing them is the same as `fold-panes` and `resize-panes` with their keys. While the panes are [folded](panes.md#folded-panes) the folding button is lit and shows the icon that opens them. They come and go, so they are at the left end of the group, and the other buttons do not move.
 - The buttons are one set of single-colour icons that the window draws.
 
@@ -177,18 +177,18 @@ How the settings page writes to the file:
 - Of the sessions, only the running ones that this window does not show appear. Each has two items: showing it in this window and opening it beside.
 - A setting appears by its key's name. Choosing it opens the settings page with that name already looked for.
 - Choosing a theme writes it to `colors.theme` ([the same way the settings page writes](#the-settings-and-help-pages)).
-- Choosing a machine opens a window attached to that machine's daemon. Which machines are listed is in [Sessions on another machine](remote.md#from-a-window).
+- Choosing a host opens a window attached to that host's daemon. Which hosts are listed is in [Sessions on another machine](remote.md#from-a-window).
 - Each of the words looked for is matched separately, in any order (find in the list and in the settings does the same).
 - Tab is the same as ↓ ([The lists' keys](keys.md#hardcoded-keys)). Enter does the chosen one. Pressing a row does it too.
 - Esc first deletes the text typed, and then closes. Pressing `palette` again closes it too. A press anywhere that is not a row or the context line closes it.
 
-### Choosing a machine
+### Opening a remote window
 
-A dialog that opens a window on another machine. It is the command palette's look and keys, with the machines alone.
+A dialog that opens a window attached to another machine's daemon. It is the command palette's look and keys, with the hosts alone.
 
-- The topbar's machines button, the [⇄ Machines] button at the bottom of the sidebar, and `machines` (no key by default) bring it up. Pressing the topbar's button again puts it away.
-- The context line begins with `Machine › `. On a window on another machine, "Open a window on this machine" comes first.
-- What is typed comes last as a machine's destination, a single word too ("New machine" at its right). Unlike the palette, it comes also when other things are found.
+- The topbar's remote button, the [⇄ Remote] button at the bottom of the sidebar, and `remote` (no key by default) bring it up. Pressing the topbar's button again puts it away.
+- The context line begins with `Remote › `. On a window on another machine, "Open a local window" comes first.
+- What is typed comes last as a host, a single word too ("New host" at its right). Unlike the palette, it comes also when other things are found.
 - When one is chosen with Enter or a press, the dialog stays and the row says "Connecting…" at its right. Once attached, the dialog goes and that machine's window comes up. When it cannot attach, the row's right says the last line ssh said in red, and the dialog stays so that the destination can be changed and chosen again. Typing clears what the row said.
 - Which machines are listed and how they are attached to is in [Sessions on another machine](remote.md#from-a-window).
 

@@ -53,8 +53,8 @@ pub(crate) enum Choice {
     /// Its group folded to its row, or unfolded.
     Fold(String, bool),
     Kill(String),
-    /// The machines' dialog.
-    Machines,
+    /// The remote dialog.
+    Remote,
     /// These sessions: every one but this window's, or those that ended.
     KillAll(Vec<String>),
     Rename {
@@ -85,7 +85,7 @@ pub(crate) enum Choice {
 #[derive(Default)]
 pub(crate) struct Picker {
     pub(crate) sessions: Vec<SessionInfo>,
-    /// The machine whose sessions these are, when it is another: on the machines' button.
+    /// The machine whose sessions these are, when it is another: on the remote button.
     pub(crate) machine: Option<String>,
     /// The session this window shows, when the list is over it: the focused pane's.
     pub(crate) current: Option<String>,
@@ -155,7 +155,7 @@ pub(crate) struct SideKeys {
     pub(crate) find: Option<String>,
     pub(crate) help: Option<String>,
     pub(crate) settings: Option<String>,
-    pub(crate) machines: Option<String>,
+    pub(crate) remote: Option<String>,
 }
 
 impl SideKeys {
@@ -167,7 +167,7 @@ impl SideKeys {
             find: key(Action::Sessions),
             help: key(Action::Help),
             settings: key(Action::OpenConfig),
-            machines: key(Action::Machines),
+            remote: key(Action::Remote),
         }
     }
 }
@@ -193,7 +193,7 @@ pub(crate) enum Hit {
     Find,
     ClearEnded,
     Simple,
-    Machines,
+    Remote,
 }
 
 impl From<settings::Hit> for Hit {

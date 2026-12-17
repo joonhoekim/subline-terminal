@@ -273,7 +273,7 @@ At the very top:
 At the very bottom:
 
 - [? Help KEY], below it [⚙ Settings KEY], and beside settings [✕ Clear ended N] (only when there are ended sessions). The settings button is the one button kept always in sight.
-- Beside help is [⇄ Machines]. Pressing it brings up [Choosing a machine](window.md#choosing-a-machine). On a window on another machine it has that machine's name in place of `Machines`, so it also shows whose list it is. When it does not fit on the line, it goes on a line above the bottom ones.
+- Beside help is [⇄ Remote]. Pressing it brings up [Opening a remote window](window.md#opening-a-remote-window). On a window on another machine it has that host's name in place of `Remote`, so it also shows whose list it is. When it does not fit on the line, it goes on a line above the bottom ones.
 - When they do not fit on one line, the clear button goes on a line above help.
 - Pressing the clear button removes every ended session from the list without asking.
 

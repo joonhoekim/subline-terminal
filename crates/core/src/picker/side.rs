@@ -82,7 +82,7 @@ impl Picker {
                 None
             }
             Hit::ClearEnded => Some(Choice::KillAll(self.ended())),
-            Hit::Machines => Some(Choice::Machines),
+            Hit::Remote => Some(Choice::Remote),
             _ => None,
         }
     }
@@ -225,15 +225,15 @@ impl Picker {
             }
             None => (right, 2),
         };
-        let machines = format!("⇄ {}", self.machine.as_deref().unwrap_or(t().side_machines));
-        let machines_key = self.keys.machines.as_deref();
+        let machines = format!("⇄ {}", self.machine.as_deref().unwrap_or(t().side_remote));
+        let machines_key = self.keys.remote.as_deref();
         let help_row = last - 1;
         let help_right = if pill_width(&help, None) + 1 + pill_width(&machines, machines_key) <= right + 1 - left {
             let at = right + 1 - pill_width(&machines, machines_key);
-            pill(c, help_row, (at, right), &machines, machines_key, Hit::Machines);
+            pill(c, help_row, (at, right), &machines, machines_key, Hit::Remote);
             at - 2
         } else {
-            pill(c, last + 1 - bottom_rows - 1, (left, right), &machines, machines_key, Hit::Machines);
+            pill(c, last + 1 - bottom_rows - 1, (left, right), &machines, machines_key, Hit::Remote);
             right
         };
         let bottom_rows = if help_right == right { bottom_rows + 1 } else { bottom_rows };

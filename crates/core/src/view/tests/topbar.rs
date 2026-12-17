@@ -162,7 +162,7 @@ fn a_split_window_has_a_button_left_of_the_split_button_that_starts_resizing_the
     split_by_key(&mut rig, "t");
     let two = buttons(&rig);
     let at = |list: &[(TopButton, Rect)], which| list.iter().find(|(b, _)| *b == which).unwrap().1;
-    for which in [TopButton::Split, TopButton::History, TopButton::Find, TopButton::Machines, TopButton::More] {
+    for which in [TopButton::Split, TopButton::History, TopButton::Find, TopButton::Remote, TopButton::More] {
         assert_eq!(at(&two, which), at(&one, which), "{which:?} stays where it was");
     }
     let resize = at(&two, TopButton::Resize);

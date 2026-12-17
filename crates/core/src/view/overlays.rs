@@ -273,8 +273,8 @@ impl View {
         self.changed();
     }
 
-    /// The machines' dialog up, with the keys: the palette listing the machines alone.
-    pub(super) fn open_machines(&mut self) {
+    /// The remote dialog up, with the keys: the palette listing the machines alone.
+    pub(super) fn open_remote(&mut self) {
         self.open_palette();
         let machines: Vec<String> = self.conns.machines().into_iter().filter(|m| Some(m) != self.machine.as_ref()).collect();
         self.palette = Some(crate::command_palette::Commands::machines(&machines, self.machine.is_some()));
@@ -287,7 +287,7 @@ impl View {
             self.perform(action);
             return;
         }
-        if action == Some(Action::Palette) || action == Some(Action::Machines) {
+        if action == Some(Action::Palette) || action == Some(Action::Remote) {
             self.palette = None;
             return self.changed();
         }
@@ -301,8 +301,8 @@ impl View {
         match done {
             None => {}
             Some(Done::Close) => self.palette = None,
-            // The machines' dialog stays while its machine is reached, to say how that went.
-            Some(Done::Run(Entry::Machine(host))) if self.palette.as_ref().is_some_and(|c| c.kind == Kind::Machines) => self.open_machine(host),
+            // The remote dialog stays while its machine is reached, to say how that went.
+            Some(Done::Run(Entry::Machine(host))) if self.palette.as_ref().is_some_and(|c| c.kind == Kind::Remote) => self.open_machine(host),
             Some(Done::Run(entry)) => {
                 self.palette = None;
                 match entry {
@@ -324,7 +324,7 @@ impl View {
                         self.shared.write_setting(key, name.as_str());
                     }
                     Entry::Machine(host) => self.open_machine(host),
-                    Entry::ThisMachine => self.shared.out.push(Effect::OpenMachine(None)),
+                    Entry::Local => self.shared.out.push(Effect::OpenMachine(None)),
                 }
             }
         }

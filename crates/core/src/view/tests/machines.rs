@@ -60,13 +60,13 @@ fn a_window_on_another_machine_names_it_and_offers_one_on_this_machine() {
     assert!(found.iter().all(|(i, _)| i.entry != crate::command_palette::Entry::Machine("box".into())), "not the machine it is on");
     assert!(found.iter().any(|(i, _)| i.entry == crate::command_palette::Entry::Machine("me@lab".into())));
     rig.view.palette = None;
-    from_palette(&mut rig, lang::t().open_this_machine);
+    from_palette(&mut rig, lang::t().open_local);
     assert_eq!(opened(&mut rig), [None], "no machine reached for this one");
 }
 
-/// The machines' dialog, when it is up.
+/// The remote dialog, when it is up.
 fn dialog(rig: &Rig) -> Option<&crate::command_palette::Commands> {
-    rig.view.palette.as_ref().filter(|c| c.kind == crate::command_palette::Kind::Machines)
+    rig.view.palette.as_ref().filter(|c| c.kind == crate::command_palette::Kind::Remote)
 }
 
 /// What the dialog lists: each entry and what its right says.
@@ -75,27 +75,27 @@ fn listed(rig: &Rig) -> Vec<(crate::command_palette::Entry, String, bool)> {
 }
 
 #[test]
-fn the_topbars_machines_button_brings_up_the_machines_dialog_and_puts_it_away() {
+fn the_topbars_remote_button_brings_up_the_remote_dialog_and_puts_it_away() {
     use crate::command_palette::Entry;
     let mut rig = Rig::with(Start::New(None), config::Config { sidebar: false, ..Default::default() });
     rig.attached(&["$ "], Modes::default());
-    let button = rig.view.topbar().unwrap().buttons.into_iter().find(|(b, _)| *b == TopButton::Machines).unwrap().1.rect;
+    let button = rig.view.topbar().unwrap().buttons.into_iter().find(|(b, _)| *b == TopButton::Remote).unwrap().1.rect;
     let at = middle(&rig, button);
     left_press(&mut rig, at);
     left_release(&mut rig, at);
     let entries: Vec<Entry> = listed(&rig).into_iter().map(|(e, ..)| e).collect();
     assert_eq!(entries, [Entry::Machine("box".into()), Entry::Machine("me@lab".into())], "the machines alone");
     let line = rig.view.probe_state().context.unwrap().0;
-    assert!(line.starts_with(lang::t().machines_label), "{line:?}");
+    assert!(line.starts_with(lang::t().remote_label), "{line:?}");
     left_press(&mut rig, at);
     left_release(&mut rig, at);
     assert!(rig.view.palette.is_none(), "pressed again, it goes");
 }
 
 #[test]
-fn the_sidebars_machines_button_brings_up_the_dialog_and_names_the_machine_of_a_window_on_another() {
+fn the_sidebars_remote_button_brings_up_the_dialog_and_names_the_machine_of_a_window_on_another() {
     let mut rig = beside_sidebar(&[]);
-    let words = format!("⇄ {}", lang::t().side_machines);
+    let words = format!("⇄ {}", lang::t().side_remote);
     let row = side_row(&rig, &words);
     let line = side_text(&rig)[row].clone();
     let col = unicode_width::UnicodeWidthStr::width(&line[..line.find('⇄').unwrap()]);
@@ -112,14 +112,14 @@ fn the_sidebars_machines_button_brings_up_the_dialog_and_names_the_machine_of_a_
 }
 
 #[test]
-fn the_machines_dialog_says_on_the_row_how_the_machine_is_reached_and_stays_when_it_is_not() {
+fn the_remote_dialog_says_on_the_row_how_the_machine_is_reached_and_stays_when_it_is_not() {
     use crate::command_palette::Entry;
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());
-    rig.view.open_machines();
+    rig.view.open_remote();
     rig.view.palette.as_mut().unwrap().typed("me@unreached.lan");
     let typed = Entry::Machine("me@unreached.lan".into());
-    assert_eq!(listed(&rig).last().unwrap(), &(typed.clone(), lang::t().kind_new_machine.to_owned(), false), "a destination typed");
+    assert_eq!(listed(&rig).last().unwrap(), &(typed.clone(), lang::t().kind_new_host.to_owned(), false), "a destination typed");
     press_key(&mut rig, Keysym::Return);
     assert_eq!(listed(&rig).last().unwrap(), &(typed.clone(), lang::t().reaching_side.to_owned(), false), "being reached");
     reach_comes(&mut rig);
