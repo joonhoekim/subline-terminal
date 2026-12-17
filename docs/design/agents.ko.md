@@ -58,7 +58,7 @@
 ## skill
 
 - 레포의 `skills/subline-terminal/SKILL.md`는 Agent Skills 형식의 skill이다: skill의 이름을 가진 폴더에, frontmatter(`name`, `description`)로 시작하고 Markdown이 이어지는 `SKILL.md`가 있다.
-- 이 형식을 읽는 에이전트는 `description`을 컨텍스트에 두고, 나머지는 일에 필요할 때 읽는다. 그래서 description은 skill이 언제 쓰이는지를 적는다: 환경에 `SUBLINE_TERMINAL_ID`가 있을 때, 사용자가 세션, pane, 사이드바를 말할 때, 세션 밖의 에이전트가 사용자가 열어 볼 수 있는 세션에 프로그램을 띄울 때, 사용자가 여러 에이전트(멤버, 워커, 오케스트레이션)를 보이게 두라고 할 때.
+- 이 형식을 읽는 에이전트는 `description`을 컨텍스트에 두고, 나머지는 일에 필요할 때 읽는다. 그래서 description은 skill이 언제 쓰이는지를 적는다: 환경에 `SUBLINE_TERMINAL_ID`가 있을 때, 사용자가 subline-terminal이나 약칭 `slt`, 세션, pane, 사이드바를 말할 때, 세션 밖의 에이전트가 사용자가 열어 볼 수 있는 세션에 프로그램을 띄울 때, 사용자가 여러 에이전트(멤버, 워커, 오케스트레이션)를 보이게 두라고 할 때.
 - skill에는 usage만으로는 에이전트가 알 수 없는 것이 있다:
   - 세션 안에서 도는지 아는 방법과, 세션 밖에서 명령들이 하는 일
   - 세션 밖에서 부르는 에이전트의 규칙: 세션의 이름 앞에 작업 단위의 이름을 붙이고, 작업 단위의 세션을 창 하나에 `--beside --of`로, 사이드바에서 한 세션 아래에 `--parent`로 모으고, 띄운 세션은 끝내고 남긴 세션은 알린다([Orca와 함께 쓰기](orca.ko.md#skill))
@@ -91,9 +91,10 @@
   | 에이전트 | 쓰는 폴더 |
   | --- | --- |
   | Claude Code | `~/.claude/skills`(`CLAUDE_CONFIG_DIR`이 있으면 그 아래의 `skills`) |
+  | Microsoft FreeHand | `~/.freehand/skills` |
   | Codex, Gemini CLI, GitHub Copilot, opencode | `~/.agents/skills` |
 
-  - `~/.agents/skills`는 여러 에이전트가 함께 읽는 폴더다. Claude Code는 읽지 않아서 폴더 하나로는 모두에 닿지 않는다.
+  - `~/.agents/skills`는 여러 에이전트가 함께 읽는 폴더다. Claude Code와 FreeHand는 읽지 않아서 폴더 하나로는 모두에 닿지 않는다.
   - 찾은 에이전트가 없으면 DIR을 주라고 하고 1로 끝난다. 표에 없는 에이전트와 레포 안의 폴더에는 DIR을 준다([사용 안내](../guide.ko.md#에이전트용-skill)).
 - `skill update`는 위의 폴더와 에이전트마다의 폴더(`~/.gemini/skills`, `~/.copilot/skills`, `~/.config/opencode/skills`)에 이미 있는 이 skill의 사본만 바꿔 쓴다. 바꾼 사본의 경로를 출력하고, 바꿀 것이 없으면 0으로 끝난다.
 - `DIR/subline-terminal`에 있는 것에 따라 쓸지가 정해진다:

@@ -1,11 +1,13 @@
 ---
 name: subline-terminal
-description: Use the subline-terminal CLI from inside one of its sessions, or from outside them to run programs in sessions the user can open. Tell the user what you are doing (status, say), notice the other agents that work in the same git work tree (peers), run programs in other sessions (run --beside, run -d, wait, capture, exec, send), and run other agents as members in panes the user watches. Use it when the environment has SUBLINE_TERMINAL_ID, when the user speaks of subline-terminal, its sessions, its panes or its sidebar, or when the user asks for several agents, members, workers, bots or an orchestration the user can see.
+description: Use this skill when the user says subline-terminal (slt) or just slt. Use the subline-terminal CLI from inside one of its sessions, or from outside them to run programs in sessions the user can open. Tell the user what you are doing (status, say), notice the other agents that work in the same git work tree (peers), run programs in other sessions (run --beside, run -d, wait, capture, exec, send), and run other agents as members in panes the user watches. Use it when the environment has SUBLINE_TERMINAL_ID, when the user speaks of subline-terminal, its sessions, its panes or its sidebar, or when the user asks for several agents, members, workers, bots or an orchestration the user can see.
 license: GPL-3.0-or-later
 compatibility: Needs the subline-terminal command, and for most of it a program that runs inside a subline-terminal session.
 ---
 
 # subline-terminal
+
+When the user says `slt`, they mean `subline-terminal`. Use the full command name in the shell.
 
 subline-terminal is a terminal whose sessions outlive its windows. A session is a program and its terminal, kept by a daemon. The user sees sessions in windows and panes, and in a sidebar that shows each one's status and last lines.
 
@@ -25,7 +27,7 @@ subline-terminal is a terminal whose sessions outlive its windows. A session is 
 
 ## Tell the user what you are doing
 
-The sidebar shows what you tell. Tell it when it changes, not at every step. When your hooks tell it already (`self` has a `hook_ms` that is not `null`), leave it to them; `subline-terminal hook claude --check` says which Claude Code hooks are missing.
+In Codex and Microsoft FreeHand, use the same status commands below. The sidebar shows what you tell. Tell it when it changes, not at every step. When your hooks tell it already (`self` has a `hook_ms` that is not `null`), leave it to them; `subline-terminal hook claude --check` says which Claude Code hooks are missing.
 
 ```sh
 subline-terminal status busy 'migrating the db'

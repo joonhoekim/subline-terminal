@@ -58,7 +58,7 @@ When an agent that another agent started (a member) stops at a permission or a q
 ## The skill
 
 - `skills/subline-terminal/SKILL.md` in the repository is a skill in the Agent Skills format: a folder named as the skill, with a `SKILL.md` that begins with a frontmatter (`name`, `description`) and goes on in Markdown.
-- An agent that reads the format keeps the `description` in its context and reads the rest when the work calls for it. The description therefore says when the skill applies: the environment has `SUBLINE_TERMINAL_ID`, the user speaks of sessions, panes or the sidebar, an agent outside the sessions starts programs in sessions the user can open, or the user asks for several agents (members, workers, an orchestration) the user can see.
+- An agent that reads the format keeps the `description` in its context and reads the rest when the work calls for it. The description therefore says when the skill applies: the environment has `SUBLINE_TERMINAL_ID`, the user mentions subline-terminal, its short name `slt`, sessions, panes or the sidebar, an agent outside the sessions starts programs in sessions the user can open, or the user asks for several agents (members, workers, an orchestration) the user can see.
 - The skill has what the agent cannot know from the usage:
   - how it tells that it runs in a session, and what the commands do outside one;
   - the rules for an agent that calls from outside the sessions: the name of its unit of work in front of a session's name, the sessions of a unit of work gathered in one window with `--beside --of` and under one session with `--parent`, the sessions it started ended and those it left told ([Working with Orca](orca.md#the-skill));
@@ -91,9 +91,10 @@ When an agent that another agent started (a member) stops at a permission or a q
   | Agent | Folder written to |
   | --- | --- |
   | Claude Code | `~/.claude/skills` (with `CLAUDE_CONFIG_DIR`, the `skills` under it) |
+  | Microsoft FreeHand | `~/.freehand/skills` |
   | Codex, Gemini CLI, GitHub Copilot, opencode | `~/.agents/skills` |
 
-  - `~/.agents/skills` is the folder several agents share. Claude Code does not read it, so no one folder reaches all of them.
+  - `~/.agents/skills` is the folder several agents share. Claude Code and FreeHand do not read it, so no one folder reaches all of them.
   - When no agent is found it says to give DIR and ends with 1. DIR is given for an agent not in the table and for a folder in a repository ([Guide](../guide.md#the-skill-for-agents)).
 - `skill update` replaces only the copies of this skill that are already in the folders above and in those of one agent (`~/.gemini/skills`, `~/.copilot/skills`, `~/.config/opencode/skills`). It prints the paths of those it replaced, and ends with 0 when there are none to replace.
 - What is in `DIR/subline-terminal` decides whether it is written:

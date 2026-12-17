@@ -142,6 +142,18 @@ fn the_skill_is_installed_for_the_agents_found() {
 }
 
 #[test]
+fn freehand_reads_its_own_skill_folder_at_home() {
+    let home = Home::new("cli-skill-freehand");
+    std::fs::create_dir_all(home.0.join(".freehand")).unwrap();
+    assert!(home.skill("install", None).0);
+    assert_eq!(home.read(".freehand/skills").as_deref(), Some(SKILL));
+    assert_eq!(home.read(".agents/skills"), None);
+    put(&home.0.join(".freehand/skills"), EARLIER);
+    assert!(home.skill("update", None).0);
+    assert_eq!(home.read(".freehand/skills").as_deref(), Some(SKILL));
+}
+
+#[test]
 fn an_update_replaces_the_earlier_copies_where_they_are_and_nothing_else() {
     let home = Home::with_agents("cli-skill-update");
     for (skills, text) in [(".agents/skills", EARLIER), (".gemini/skills", EARLIER), (".claude/skills", ANOTHER)] {

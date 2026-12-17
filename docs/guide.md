@@ -516,7 +516,7 @@ subline-terminal locks --json
 
 ### The skill for agents
 
-An agent that runs in a session learns the commands above from a skill: one file, `SKILL.md`, in the Agent Skills format that several agents read. It says how the agent tells that it runs in a session, which status to tell when, how to notice the other sessions of the same tree, how to run programs in other sessions and wait for them, and which sessions it leaves alone. It names no agent, so every agent gets the same file.
+An agent that runs in a session learns the commands above from a skill: one file, `SKILL.md`, in the Agent Skills format that several agents read. It says how the agent tells that it runs in a session, which status to tell when, how to notice the other sessions of the same tree, how to run programs in other sessions and wait for them, and which sessions it leaves alone. The skill description includes the short name `slt`, so you can ask “Run the tests in a pane beside me in slt”. The shell command is `subline-terminal`.
 
 ```sh
 subline-terminal skill                             # prints the skill
@@ -527,7 +527,7 @@ subline-terminal skill install .claude/skills      # installs it in the folder g
 subline-terminal skill update                      # brings what is installed to this version
 ```
 
-- `skill install` installs it in the folders the agents found read (`~/.claude/skills` for Claude Code, `~/.agents/skills` for the rest).
+- `skill install` installs it in the folders the agents found read (`~/.claude/skills` for Claude Code, `~/.freehand/skills` for FreeHand, `~/.agents/skills` for the rest).
 - `skill install DIR` writes `DIR/subline-terminal/SKILL.md`, makes the folders that are missing and prints the path it wrote.
 - A copy of this skill that is there is replaced. The install scripts run `skill update` when a new version is installed. After the setup on Windows, and for a copy in a repository, do it yourself.
 - When `DIR/subline-terminal` holds something that is not this skill, it is left as it is and the command ends with an error.
@@ -536,13 +536,16 @@ subline-terminal skill update                      # brings what is installed to
 | Agent | For every project | For one repository |
 | --- | --- | --- |
 | Claude Code | `~/.claude/skills` | `.claude/skills` |
+| Microsoft FreeHand | `~/.freehand/skills` | `.freehand/skills`, `.agents/skills` |
 | Codex | `~/.agents/skills` | `.agents/skills` |
 | Gemini CLI | `~/.gemini/skills`, `~/.agents/skills` | `.gemini/skills`, `.agents/skills` |
 | GitHub Copilot | `~/.copilot/skills`, `~/.agents/skills` | `.github/skills`, `.claude/skills`, `.agents/skills` |
 | opencode | `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` | `.opencode/skills`, `.claude/skills`, `.agents/skills` |
 
-
-- The table has what each agent's own documentation says. `~/.agents/skills` and `~/.claude/skills` together reach all of them.
+- To share the skill between Codex and FreeHand in this repository alone, run `subline-terminal skill install .agents/skills`. FreeHand reads repository skills only in trusted folders. Check the list with `freehand skills`.
+- To start Codex beside your session with a first prompt, run `subline-terminal run --beside --name review -- codex 'Review the changes'`.
+- For FreeHand, run `subline-terminal run --beside --name review -- freehand` and enter the request at its prompt. For a session that exits after the answer, use `freehand -p 'Review the changes'` after `--`.
+- Both agents can report progress to the sidebar from their session with `subline-terminal status busy 'Reviewing'` and `subline-terminal status done 'Review complete'`.
 - The agent reads the skill when the work calls for it. A hook runs at every event without the agent choosing to, so with [`hook claude`](#session-status-and-the-other-sessions-of-the-same-tree) set the status is told by the hook, and the skill is for the rest.
 
 ### An example harness

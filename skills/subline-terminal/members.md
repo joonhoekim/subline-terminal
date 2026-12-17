@@ -2,7 +2,7 @@
 
 When the user wants several agents and wants to see them, start each as an interactive agent in a session of its own, in a pane beside you or listed under you in the sidebar. The user watches each conversation and can step in.
 
-You lead: you give the work, answer, check and report. The lines below are for Claude Code; another agent CLI takes its own flags in their place. Claude Code's own agent teams are another way, for when the user asks for them; their leader has to be started with `subline-terminal claude`.
+You lead: you give the work, answer, check and report. Claude Code's own agent teams are another way, for when the user asks for them; their leader has to be started with `subline-terminal claude`.
 
 ## When to start one
 
@@ -20,12 +20,31 @@ Give a member what can be done apart, needs much reading, checks another's work 
 
 ## Start members
 
-NAME1 and NAME2 below stand for the members' names.
+Choose one command per member. Here `m` is its session name. Codex and Claude Code take the brief as their first prompt.
 
 ```sh
-for m in NAME1 NAME2; do   # prints the name each got
-  subline-terminal run --beside --name "$m" -- claude --permission-mode acceptEdits -n "$m" "$(cat briefs/common.md "briefs/$m.md")"
-done
+m=review-parser
+brief=$(cat briefs/common.md "briefs/$m.md")
+subline-terminal run --beside --name "$m" -- codex "$brief"
+```
+
+For Microsoft FreeHand, start the interactive session and check that it shows the prompt. Resolve any setup questions before sending the brief to the name printed by `run`. For a single task that exits after its answer, use `freehand -p "$brief"` instead.
+
+```sh
+subline-terminal run --beside --name "$m" -- freehand
+subline-terminal capture NAME1 -n 40
+subline-terminal send NAME1 "$brief" --enter
+```
+
+For Claude Code, use the permission mode you have. This example assumes `acceptEdits`.
+
+```sh
+subline-terminal run --beside --name "$m" -- claude --permission-mode acceptEdits -n "$m" "$brief"
+```
+
+Use the names printed by `run` for NAME1 and NAME2. Without a status hook, ask each interactive member in its brief to report `busy`, `waiting`, `done` and `error` with `subline-terminal status`. A quiet screen alone cannot tell you the work is done.
+
+```sh
 subline-terminal layout --arrange   # you large at the left, the members in a grid
 subline-terminal wait NAME1 NAME2 --for done,waiting,error,ended --timeout 60m   # the first wait, in the background
 ```
@@ -33,8 +52,8 @@ subline-terminal wait NAME1 NAME2 --for done,waiting,error,ended --timeout 60m  
 - Start them in the permission mode you have. Go by the names `run` prints: `review-parser-1` when `review-parser` is taken.
 - The first wait names its states, as a member is `idle` for a moment before it takes its brief.
 - When the window has no room for more, start the rest with `run -d --parent .`: the user opens them from the sidebar.
-- Fit `--model` and `--effort` to the work: a cheaper one for a search or a clear edit, your own for design, a bug of unknown cause or a review. When in doubt, your own.
-- A member that needs no MCP server starts with `--strict-mcp-config`, which keeps the servers' tools out of its context.
+- Fit the model and reasoning effort to the work: a cheaper one for a search or a clear edit, your own for design, a bug of unknown cause or a review. When in doubt, your own.
+- A Claude Code member that needs no MCP server starts with `--strict-mcp-config`, which keeps the servers' tools out of its context.
 
 A brief has:
 
@@ -88,14 +107,16 @@ subline-terminal wait NAME1 --since "$mark" --timeout 60m
 ```
 
 - Give a brief by its path: the member can read it again after `/compact` or a change.
-- When its conversation has grown long, send `/compact` first and wait for it.
+- When its CLI supports `/compact` and the conversation has grown long, send `/compact` first and wait for it.
 - When the user changes what is asked, write it in a file and send each member its path, but not to one that is `waiting`. The `done` that follows may be of the earlier work: look at the report.
 
 ## End a member
 
 `subline-terminal kill NAME1` when you have read its report and checked the result, any review of it is in, no fix is left to give, and what is to be kept is in files. Before that, `kill` the sessions it left running, but for those the user wants kept. Tell the user which members you left, by name.
 
-For a follow-up to a member you ended: `run --beside --name NAME1 -- claude --resume NAME1 'the follow-up'`. Note the `resume` command in its `agents` of `ls --json` before the `kill`, as several conversations may have that name.
+To resume a conversation, use its agent session ID with `codex resume ID` or `freehand --resume ID` in a new pane. The terminal session number belongs to subline-terminal.
+
+For a Claude Code member you ended, use `run --beside --name NAME1 -- claude --resume NAME1 'the follow-up'`. Note the `resume` command in its `agents` of `ls --json` before the `kill`, as several conversations may have that name.
 
 ## Keep the work apart
 

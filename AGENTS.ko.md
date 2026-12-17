@@ -2,6 +2,8 @@
 
 [English](AGENTS.md)
 
+사용자가 `slt`라고 하면 `subline-terminal`을 뜻한다. 셸에서는 `subline-terminal`을 쓴다.
+
 ## 먼저 읽을 것
 
 - [설계](docs/design.ko.md): 원칙과 주제별 설계 문서의 지도. 설계 문서에 적힌 것이 지금의 동작이다.

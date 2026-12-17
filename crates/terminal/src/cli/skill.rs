@@ -39,6 +39,7 @@ fn frontmatter<'a>(text: &'a str, key: &str) -> Option<&'a str> {
 const AGENTS: &[(&str, &str, &str)] = &[
     ("claude", CLAUDE, ".claude/skills"),
     ("codex", ".codex", SHARED),
+    ("freehand", ".freehand", ".freehand/skills"),
     ("gemini", ".gemini", SHARED),
     ("copilot", ".copilot", SHARED),
     ("opencode", ".config/opencode", SHARED),
@@ -166,6 +167,12 @@ mod tests {
         assert!(!compatibility.contains(": ") && !compatibility.contains(" #"), "{compatibility}");
 
         assert!(SKILL.lines().count() < 500, "the format asks for a short file");
+    }
+
+    #[test]
+    fn the_skill_names_the_short_form_before_an_agent_loads_it() {
+        let description = frontmatter(SKILL, "description").unwrap();
+        assert!(description.contains("subline-terminal (slt)"));
     }
 
     #[test]

@@ -516,7 +516,7 @@ subline-terminal locks --json
 
 ### 에이전트용 skill
 
-세션에서 도는 에이전트는 위의 명령들을 skill로 배운다: 여러 에이전트가 읽는 Agent Skills 형식의 파일 하나(`SKILL.md`)다. 에이전트가 세션 안에서 도는지 아는 방법, 언제 어떤 상태를 알릴지, 같은 트리의 다른 세션을 알아차리는 방법, 다른 세션에서 프로그램을 실행하고 기다리는 방법, 건드리지 않을 세션을 적는다. 어느 에이전트의 이름도 적지 않으므로 모든 에이전트가 같은 파일을 받는다.
+세션에서 도는 에이전트는 위의 명령들을 skill로 배운다: 여러 에이전트가 읽는 Agent Skills 형식의 파일 하나(`SKILL.md`)다. 에이전트가 세션 안에서 도는지 아는 방법, 언제 어떤 상태를 알릴지, 같은 트리의 다른 세션을 알아차리는 방법, 다른 세션에서 프로그램을 실행하고 기다리는 방법, 건드리지 않을 세션을 적는다. skill 설명에 약칭 `slt`가 있어 “slt에서 테스트를 옆 pane에 띄워 줘”라고 요청할 수 있다. 셸 명령은 `subline-terminal`이다.
 
 ```sh
 subline-terminal skill                             # skill을 출력한다
@@ -527,7 +527,7 @@ subline-terminal skill install .claude/skills      # 준 폴더에 설치한다(
 subline-terminal skill update                      # 이미 설치한 것을 이 버전으로 바꾼다
 ```
 
-- `skill install`은 찾은 에이전트가 읽는 폴더(Claude Code는 `~/.claude/skills`, 나머지는 `~/.agents/skills`)에 설치한다.
+- `skill install`은 찾은 에이전트가 읽는 폴더(Claude Code는 `~/.claude/skills`, FreeHand는 `~/.freehand/skills`, 나머지는 `~/.agents/skills`)에 설치한다.
 - `skill install DIR`은 `DIR/subline-terminal/SKILL.md`를 쓰고, 없는 폴더를 만들고, 쓴 경로를 출력한다.
 - 이미 있는 이 skill의 사본은 바꿔 쓴다. 새 버전을 설치하면 설치 스크립트가 `skill update`를 실행해 사본도 바꾼다. Windows의 setup으로 설치했거나 레포 안에 둔 사본은 직접 바꾼다.
 - `DIR/subline-terminal`에 이 skill이 아닌 것이 있으면 그대로 두고 오류로 끝난다.
@@ -536,13 +536,16 @@ subline-terminal skill update                      # 이미 설치한 것을 이
 | 에이전트 | 모든 프로젝트에 | 레포 하나에 |
 | --- | --- | --- |
 | Claude Code | `~/.claude/skills` | `.claude/skills` |
+| Microsoft FreeHand | `~/.freehand/skills` | `.freehand/skills`, `.agents/skills` |
 | Codex | `~/.agents/skills` | `.agents/skills` |
 | Gemini CLI | `~/.gemini/skills`, `~/.agents/skills` | `.gemini/skills`, `.agents/skills` |
 | GitHub Copilot | `~/.copilot/skills`, `~/.agents/skills` | `.github/skills`, `.claude/skills`, `.agents/skills` |
 | opencode | `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` | `.opencode/skills`, `.claude/skills`, `.agents/skills` |
 
-
-- 표는 각 에이전트의 문서가 말하는 것이다. `~/.agents/skills`와 `~/.claude/skills` 둘이면 모두에 닿는다.
+- Codex와 FreeHand가 이 레포에서만 함께 쓸 때는 `subline-terminal skill install .agents/skills`를 실행한다. FreeHand는 신뢰하는 폴더에서만 레포의 skill을 읽는다. `freehand skills`로 목록을 확인한다.
+- 세션 옆에 Codex를 띄우면서 첫 요청을 주려면 `subline-terminal run --beside --name review -- codex '변경 사항을 검토해 줘'`를 실행한다.
+- FreeHand는 `subline-terminal run --beside --name review -- freehand`로 띄우고 프롬프트가 보이면 요청을 입력한다. 답변 후 종료하려면 `freehand -p '변경 사항을 검토해 줘'`를 `--` 뒤에 쓴다.
+- 두 에이전트 모두 세션에서 `subline-terminal status busy '리뷰 중'`, `subline-terminal status done '리뷰 완료'`로 사이드바에 상태를 알릴 수 있다.
 - 에이전트는 일에 필요할 때 skill을 읽는다. hook은 에이전트가 고르지 않아도 이벤트마다 실행되므로, [`hook claude`](#세션의-상태와-같은-트리의-다른-세션)를 설정했다면 상태는 hook이 알리고 skill은 나머지에 쓰인다.
 
 ### 예제 하네스

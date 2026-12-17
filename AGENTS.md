@@ -2,6 +2,8 @@
 
 [한국어](AGENTS.ko.md)
 
+When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` in the shell.
+
 ## Read first
 
 - [Design](docs/design.md): the principles and a map of the design documents by topic. What the design documents say is the current behaviour.
