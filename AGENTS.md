@@ -60,6 +60,7 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 | The AppKit window (objc2, many windows in one process), Metal, the input method client, the menu bar, notifications | `platform/macos/` |
 | The Win32 window, Direct3D 11, IMM32, the clipboard, the precision touchpad | `platform/windows/` |
 | The CLI tests and the window tests (one file for each topic), the window tests' harness (`rig.rs`) | `tests/cli/`, `tests/window/` |
+| [Design Lab](docs/testing.md#design-lab), comparing the same sample sessions with the macOS window's renderer | `examples/design-lab/`, `tools/design-lab.py` |
 
 `site/` is not a crate. It renders the repository's Markdown as a website ([`site/README.md`](site/README.md)).
 

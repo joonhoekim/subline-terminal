@@ -75,3 +75,7 @@ subline-terminal-testkit = { path = "../testkit" }
 
 [build-dependencies]
 embed-resource = "3.0.12"
+
+[[example]]
+name = "design-lab"
+test = true

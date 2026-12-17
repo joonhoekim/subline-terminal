@@ -22,7 +22,7 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 
 The aim is a terminal that stays comfortable over long sessions and is a pleasure to open every day. Keep the current window as a reference. Vary not only colour but also type, spacing and how the window shows the status of sessions and panes.
 
-Start with a way to compare designs side by side (Design Lab). Use the terminal's own renderer to draw the same sessions and output in each design. One session list might use a pixel font and small indicator lights like a workstation. Another might set session names in a serif face and arrange them like the contents page of a book.
+Compare designs side by side in [Design Lab](testing.md#design-lab). One session list might use a pixel font and small indicator lights like a workstation. Another might set session names in a serif face and arrange them like the contents page of a book.
 
 Change drawing and layout as each design needs. Choose the next experiment from feedback after using the design and from what the changes make possible. Share code once several designs show what they need in common.
 

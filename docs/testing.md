@@ -177,6 +177,20 @@ SUBLINE_TERMINAL_PROBE=$dir/probe target/debug/subline-terminal new look &
 echo "png $dir/look.png" | nc -U $dir/probe
 ```
 
+## Design Lab
+
+On macOS run `tools/design-lab.py` and open `target/design-lab/index.html` to compare the defaults with Golden Tree Light. Give one settings file to compare it with the defaults, or two to compare them with each other.
+
+```sh
+tools/design-lab.py a.toml b.toml --width 1024 --height 594 --scale 2
+```
+
+Choose the logical window size and scale (1 or 2). The default uses `colors.theme`. Use `--appearance light` or `--appearance dark` for the theme of that mode. Put custom themes in `colors/` beside the settings file.
+
+`--out` sets the folder for the gallery and PNGs. Select a scene with `1`–`3`, show one variant with `A` or `B` and both with Space. Open an image to see the original.
+
+Each variant runs in a separate process and draws the same sample sessions with the window's Metal renderer. It neither connects to a daemon nor runs the commands in the pictures. Compare on the same machine as the renderer uses installed fonts.
+
 ## Screenshots
 
 `tools/shot.sh OUT.png [TEXT...|TRACE.jsonl...]` takes a screenshot of the window on Linux.

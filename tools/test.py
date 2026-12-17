@@ -38,6 +38,7 @@ RULES = [
     (r"crates/daemon/src/(?:.*/)?tests(?:\.rs|/)", [DAEMON]),
     (r"crates/core/", [CORE, TERMINAL, CLI, WINDOW]),
     (r"crates/daemon/", [DAEMON, SESSIONS, CLI, WINDOW]),
+    (r"(?:crates/terminal/examples/design-lab/|tools/design-lab\.)", ["binary(design-lab)"] if sys.platform == "darwin" else []),
     (r"crates/terminal/src/cli/", [TERMINAL, CLI]),
     (r"crates/terminal/src/platform/linux/", [TERMINAL, WINDOW]),
     (r"crates/terminal/src/platform/macos/", [TERMINAL] + ([WINDOW] if sys.platform == "darwin" else [])),

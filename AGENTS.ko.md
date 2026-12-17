@@ -60,6 +60,7 @@
 | AppKit의 창(objc2, 한 프로세스에 창 여럿), Metal, 입력기 클라이언트, 메뉴 막대, 알림 | `platform/macos/` |
 | Win32의 창, Direct3D 11, IMM32, 클립보드, 정밀 터치패드 | `platform/windows/` |
 | CLI 테스트와 창 테스트(주제마다 파일 하나), 창 테스트의 하네스(`rig.rs`) | `tests/cli/`, `tests/window/` |
+| 같은 예시 세션을 macOS 창의 렌더러로 그려 비교하는 [Design Lab](docs/testing.ko.md#design-lab) | `examples/design-lab/`, `tools/design-lab.py` |
 
 `site/`는 크레이트가 아니다. 레포의 Markdown을 웹사이트로 그린다([`site/README.md`](site/README.md)).
 

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Design Lab · subline-terminal</title>
+<style>
+:root { color-scheme: dark; font: 14px system-ui, sans-serif; background:#191a1b; color:#eeeee9; --lime:#c7ef89 }
+body { margin:0 auto; padding:clamp(16px,3vw,56px); max-width:2400px }
+header, nav, section, footer, figcaption { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+header, nav, footer { justify-content:space-between }
+code, footer, kbd, figcaption { font:13px ui-monospace, monospace; color:#b2b2ad }
+h1 { font-size:24px; font-weight:550; margin:0; letter-spacing:-.7px }
+h1::before { content:""; display:inline-block; width: .48em; height:.76em; margin-right:.48em; background:var(--lime) }
+nav { margin:24px 0; border-top:1px solid #38393a; padding-top:20px }
+section { gap:4px }
+button { background:none; font:inherit; border:none; color:#bdbeb9; cursor:pointer; padding:7px 12px; border-radius:6px }
+button:hover { background:#303234; color:white }
+button[aria-pressed=true] { background:#3b3c3e; color:white }
+#view button[aria-pressed=true] { color:var(--lime) }
+main { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,490px),1fr)); gap:24px }
+figure { margin:0; min-width:0 }
+figcaption { margin-bottom:10px; overflow-wrap:anywhere }
+b { color:var(--lime) }
+img { display:block; width:100%; outline:1px solid #ffffff12 }
+footer { margin-top:22px; line-height:1.8 }
+</style>
+<header><h1>Design Lab</h1><code>subline-terminal　/　@size@</code></header>
+<nav>
+  <section id="scene" aria-label="Scene">
+    <button value="panes">Panes</button><button value="sessions">Sessions</button><button value="commands">Commands</button>
+  </section>
+  <section id="view" aria-label="Comparison">
+    <button value="both">Side by side</button><button value="a">A</button><button value="b">B</button>
+  </section>
+</nav>
+<main>
+  <figure id="a"><figcaption><b>A</b> @a@</figcaption><a target="_blank"><img alt=""></a></figure>
+  <figure id="b"><figcaption><b>B</b> @b@</figcaption><a target="_blank"><img alt=""></a></figure>
+</main>
+<footer><span>1–3　Scene　　 A / B　Focus　　 Space　Compare</span><span>Open an image for the original PNG ↗</span></footer>
+<script>
+function select(group, value) {
+  for (const button of document.querySelectorAll(`#${group} button`)) {
+    button.setAttribute('aria-pressed', button.value === value);
+  }
+  for (const fig of document.querySelectorAll('figure')) {
+    if (group === 'view') {
+      fig.hidden = value !== 'both' && value !== fig.id;
+    } else {
+      const img = fig.querySelector('img');
+      img.alt = `${fig.textContent} — ${value}`;
+      img.src = fig.querySelector('a').href = `${fig.id}-${value}.png`;
+    }
+  }
+}
+for (const button of document.querySelectorAll('button')) {
+  button.onclick = () => select(button.parentElement.id, button.value);
+}
+const keys = ['1', '2', '3', ' ', 'a', 'b'];
+document.addEventListener('keydown', event => {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const index = keys.indexOf(event.key.toLowerCase());
+  if (index < 0) return;
+  event.preventDefault();
+  document.querySelectorAll('button')[index].click();
+});
+select('scene', 'panes');
+select('view', 'both');
+</script>
+</html>
