@@ -10,12 +10,21 @@ use super::rig::{self, Rig, Win, key};
 /// window's size.
 const MASTER_STACK: &str = "[panes]\nlayout = \"master-stack\"\n";
 
+/// A desktop that tiles the probe windows can shrink one below the space a split needs.
+fn split_shell(name: &str, settings: Option<&str>) -> Option<(Rig, Win)> {
+    let mut rig = Rig::anywhere(name)?;
+    if let Some(text) = settings {
+        rig.configure(text);
+    }
+    let program = std::path::Path::new(env!("CARGO_BIN_EXE_subline-terminal"));
+    let win = rig.open_in(program, &["new", name], &[("SUBLINE_TERMINAL_PROBE_FIXED_SIZE", "1")]);
+    win.until("the prompt", Win::at_prompt);
+    Some((rig, win))
+}
+
 #[test]
 fn a_split_opens_a_new_session_beside_and_both_panes_take_typing() {
-    let Some(mut rig) = Rig::anywhere("split") else { return };
-    rig.configure(MASTER_STACK);
-    let win = rig.open(&["new", "split"]);
-    win.until("the prompt", Win::at_prompt);
+    let Some((rig, win)) = split_shell("split", Some(MASTER_STACK)) else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::D]);
     let s = win.until("two panes, the new one at its prompt", |s| s["panes"].as_array().unwrap().len() == 2 && s["focus"] == 1 && Win::at_prompt(s));
     let new = pane_names(&s)[1].clone();
@@ -34,7 +43,7 @@ fn a_split_opens_a_new_session_beside_and_both_panes_take_typing() {
 
 #[test]
 fn closing_a_pane_leaves_its_session() {
-    let Some((rig, win)) = shell_anywhere("left") else { return };
+    let Some((rig, win)) = split_shell("left", Some(MASTER_STACK)) else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::D]);
     win.until("two panes", |s| pane_count(s) == 2 && s["focus"] == 1 && Win::at_prompt(s));
     rig.chord(&[key::CTRL, key::SHIFT, key::LEFT]);
@@ -46,7 +55,7 @@ fn closing_a_pane_leaves_its_session() {
 
 #[test]
 fn run_beside_typed_in_the_windows_shell_opens_a_pane_and_the_keys_stay_in_that_shell() {
-    let Some((rig, win)) = shell_anywhere("lead") else { return };
+    let Some((rig, win)) = split_shell("lead", None) else { return };
     rig.type_text("echo \"<$(subline-terminal run --beside --name worker -- sh)>\"\n");
     let s = win.until("the worker's pane, the keys left", |s| pane_names(s) == ["lead", "worker"] && s["focus"] == 0 && Win::at_prompt(s));
     assert!(Win::has_line(&s, "<worker>"), "the name printed once the window answered");
@@ -64,7 +73,7 @@ fn run_beside_typed_in_the_windows_shell_opens_a_pane_and_the_keys_stay_in_that_
 /// window does not fall behind it.
 #[test]
 fn a_window_whose_panes_print_without_end_still_answers() {
-    let Some((rig, win)) = shell_anywhere("lead") else { return };
+    let Some((rig, win)) = split_shell("lead", None) else { return };
     for n in 0..3 {
         rig.type_text(&format!("subline-terminal run --beside --name loud{n} -- sh -c 'while :; do echo loud; sleep 0.005; done'\n"));
         win.until("another pane printing", |s| s["panes"].as_array().unwrap().len() == n + 2 && Win::at_prompt(s));
@@ -77,9 +86,7 @@ fn a_window_whose_panes_print_without_end_still_answers() {
 
 #[test]
 fn run_beside_at_a_side_splits_the_shells_pane_and_layout_tells_where_it_went() {
-    let Some(mut rig) = Rig::anywhere("lead") else { return };
-    let program = std::path::Path::new(env!("CARGO_BIN_EXE_subline-terminal"));
-    let win = rig.open_in(program, &["new", "lead"], &[("SUBLINE_TERMINAL_PROBE_FIXED_SIZE", "1")]);
+    let Some((rig, win)) = split_shell("lead", None) else { return };
     let before = win.until("the prompt", Win::at_prompt);
     rig.type_text("subline-terminal run --beside --side above --size 6r --name log -- sh\n");
     let s = win.until("the log's pane above, the keys left", |s| pane_names(s) == ["log", "lead"] && s["focus"] == 1 && Win::at_prompt(s));
