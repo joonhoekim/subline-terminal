@@ -83,6 +83,9 @@ impl Group {
 
     /// The group the setting at `key` is listed in, by the table it is in.
     fn of(key: &str) -> Self {
+        if matches!(key, "ui.style" | "ui.sidebar_width") {
+            return Self::Window;
+        }
         match key.split('.').next() {
             Some("keys") => Self::Keys,
             Some("colors") => Self::Colors,

@@ -6,6 +6,8 @@ use super::reorder::Mark;
 use super::*;
 use crate::tree::Row;
 
+pub(crate) mod panel;
+
 /// The sidebar's rows under its title: the new session's button, then the search.
 const NEW_ROW: usize = 1;
 
@@ -31,8 +33,12 @@ impl Picker {
 
     /// The sidebar turned `lines` down (less than 0: up) by the wheel.
     pub(crate) fn scroll_side(&mut self, lines: f64) {
+        self.scroll_items(lines / self.item_rows() as f64);
+    }
+
+    pub(crate) fn scroll_items(&mut self, items: f64) {
         self.side_reveal.set(false);
-        self.wheel += lines / self.item_rows() as f64;
+        self.wheel += items;
         let whole = self.wheel.trunc();
         self.wheel -= whole;
         let top = self.side_first.get() as f64 + whole;
@@ -47,10 +53,14 @@ impl Picker {
 
     /// A press on cell (row, col) of the sidebar, `cols` × `rows`: a session pressed is taken up
     /// at once.
+    #[cfg(test)]
     pub(crate) fn side_tap(&mut self, row: usize, col: usize, cols: u16, rows: u16, how: Press) -> Option<Choice> {
+        self.side_press(self.side_hit_at(row, col, cols, rows), how)
+    }
+
+    pub(crate) fn side_press(&mut self, hit: Option<Hit>, how: Press) -> Option<Choice> {
         self.error = None;
-        let what = self.side_hit_at(row, col, cols, rows)?;
-        match what {
+        match hit? {
             // Marked, sessions end together; they are not taken up for it.
             Hit::Item(k) if how == Press::Range => {
                 (self.selected, self.confirm) = (k, None);
@@ -87,8 +97,13 @@ impl Picker {
     }
 
     /// The session at cell (row, col) of the sidebar, `cols` × `rows`.
+    #[cfg(test)]
     pub(crate) fn side_session_at(&self, row: usize, col: usize, cols: u16, rows: u16) -> Option<&SessionInfo> {
-        match self.side_hit_at(row, col, cols, rows)? {
+        self.session_hit(self.side_hit_at(row, col, cols, rows))
+    }
+
+    pub(crate) fn session_hit(&self, hit: Option<Hit>) -> Option<&SessionInfo> {
+        match hit? {
             Hit::Item(k) => self.sessions.get(*self.items().get(k)?),
             _ => None,
         }
@@ -158,13 +173,7 @@ impl Picker {
         if items.is_empty() {
             c.put(top, 1..end, t().find_none.trim(), DIM, Color::Background, 0);
         }
-        let mut first = self.side_first.get();
-        if self.side_reveal.take() {
-            first = first.clamp((selected + 1).saturating_sub(room), selected);
-        }
-        let first = first.min(items.len().saturating_sub(room));
-        self.side_first.set(first);
-        self.side_room.set(room);
+        let first = self.visible_start(items.len(), selected, room);
         let list = SideList {
             // The whole tree, for what a folded row hides and how many each has under it.
             tree: if self.query.is_empty() { crate::tree::rows(&self.sessions, false) } else { Vec::new() },
@@ -193,6 +202,17 @@ impl Picker {
         // the list's edge.
         tui::scrollbar(&mut c, end, (top, bottom), (first, room, list.items.len()));
         c
+    }
+
+    fn visible_start(&self, total: usize, selected: usize, room: usize) -> usize {
+        let mut first = self.side_first.get();
+        if self.side_reveal.take() {
+            first = first.clamp((selected + 1).saturating_sub(room), selected);
+        }
+        let first = first.min(total.saturating_sub(room));
+        self.side_first.set(first);
+        self.side_room.set(room);
+        first
     }
 
     /// The sidebar's first row: its title, the count of the sessions, and Simple at the right.

@@ -122,8 +122,8 @@ impl View {
         if self.pane().command_history.is_some() {
             return None;
         }
-        if let Some((row, col)) = self.side_cell(at) {
-            return self.sidebar.list.side_hit_at(row, col, self.side_shown() as u16, self.full_grid().rows).map(Target::Side);
+        if let Some(point) = self.side_point(at) {
+            return self.side_hit(point).map(Target::Side);
         }
         let page = self.page.as_ref()?;
         let l = self.cell_grid();
@@ -200,9 +200,7 @@ impl View {
 
     /// The sidebar menu applies to the marked sessions or to the session at `at`.
     pub(super) fn side_menu(&mut self, at: (f64, f64)) -> bool {
-        let Some((row, col)) = self.side_cell(at) else { return false };
-        let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
-        let Some(s) = self.sidebar.list.side_session_at(row, col, cols, rows) else { return false };
+        let Some(s) = self.session_at_side(at) else { return false };
         let name = s.name.clone();
         if self.sidebar.list.marked().contains(&name) {
             let mut items = vec![context_menu::Item::EndSessions(self.sidebar.list.marked().to_vec())];
@@ -234,8 +232,7 @@ impl View {
 
     /// Whether a session of the sidebar is at `at`.
     pub(super) fn side_session(&self, at: (f64, f64)) -> bool {
-        let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
-        self.side_cell(at).is_some_and(|(row, col)| self.sidebar.list.side_session_at(row, col, cols, rows).is_some())
+        self.session_at_side(at).is_some()
     }
 
     fn menu_over(&mut self, at: (f64, f64), items: Vec<context_menu::Item>) {
@@ -384,7 +381,7 @@ impl View {
 
     /// The pane under a surface point, when the list does not lie over it there.
     pub(super) fn pane_under(&self, at: (f64, f64)) -> Option<PaneId> {
-        self.pane_at(at).filter(|id| self.side_cell(at).is_none() && !self.arranged().tile(*id).is_some_and(|t| t.folded))
+        self.pane_at(at).filter(|id| self.side_point(at).is_none() && !self.arranged().tile(*id).is_some_and(|t| t.folded))
     }
 
     /// The pane whose screen is under a surface point, below its header, when the list does not
@@ -527,8 +524,8 @@ impl View {
             Some(Grab::Header(..)) => self.pointer.grab = None,
             Some(Grab::Session { from, by: By::Pointer, .. }) => {
                 self.pointer.grab = None;
-                if let Some((row, col)) = self.side_cell(from) {
-                    self.side_tap(row, col);
+                if let Some(point) = self.side_point(from) {
+                    self.side_tap(point);
                 }
             }
             Some(Grab::Mouse(id, held)) if b == Some(held) => {
@@ -580,9 +577,8 @@ impl View {
             }
             return self.changed();
         }
-        if self.side_cell(position).is_some() {
-            let lines = self.wheel_lines(vertical, discrete);
-            self.sidebar.list.scroll_side(lines);
+        if self.side_point(position).is_some() {
+            self.scroll_sidebar(vertical, discrete);
             return self.changed();
         }
         if self.off_panes(position) {
@@ -604,7 +600,7 @@ impl View {
     }
 
     /// What the wheel moved, in lines: three a notch, else its pixels in rows.
-    fn wheel_lines(&self, vertical: f64, discrete: i32) -> f64 {
+    pub(super) fn wheel_lines(&self, vertical: f64, discrete: i32) -> f64 {
         if discrete != 0 { discrete as f64 * 3.0 } else { vertical / (self.shared.fonts.cell_height as f64 / self.shared.scale) }
     }
 }

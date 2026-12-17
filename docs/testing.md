@@ -182,7 +182,7 @@ echo "png $dir/look.png" | nc -U $dir/probe
 On macOS run `tools/design-lab.py` and open `target/design-lab/index.html` to compare the defaults with Golden Tree Light. Give one settings file to compare it with the defaults, or several to choose between them in A and B.
 
 ```sh
-tools/design-lab.py a.toml b.toml --width 1024 --height 594 --scale 2
+tools/design-lab.py tools/designs/editorial.toml tools/designs/workstation.toml --width 1240 --height 740
 ```
 
 Choose the logical window size and scale (1 or 2). The default uses `colors.theme`. Use `--appearance light` or `--appearance dark` for the theme of that mode. Put custom themes in `colors/` beside the settings file.

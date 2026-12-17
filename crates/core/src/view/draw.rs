@@ -142,7 +142,7 @@ impl View {
         let open: Vec<PaneId> = a.tiles.tiles.iter().filter(|(_, t)| !t.folded).map(|(id, _)| *id).collect();
         let placed: Vec<Placed> = open.iter().map(|id| self.placed(&a, *id, paged)).collect();
         let dressed: Vec<Dressed> = open.iter().map(|id| self.panes.dress(*id, over.page.as_ref(), self.sidebar.browse.as_ref(), hint)).collect();
-        let focused = self.focused && !(self.sidebar.focused && over.side.is_some()) && self.sidebar.browse.is_none();
+        let focused = self.focused && !(self.sidebar.focused && (over.side.is_some() || over.panel.is_some())) && self.sidebar.browse.is_none();
         let composed = |at: TypingAt| if typing == at { self.ime.preedit.as_str() } else { "" };
         let panes = dressed
             .iter()
@@ -174,7 +174,7 @@ impl View {
             over: self.side_cols() == 0,
             headings: &over.headings,
         });
-        let content = scene::Content { size: self.buffer_size(), panes, chrome: &chrome, labels: &labels, side };
+        let content = scene::Content { size: self.buffer_size(), panes, chrome: &chrome, labels: &labels, side, panel: over.panel.as_ref() };
         let frame = scene::build(atlas, texture, &mut self.shared.fonts, &self.shared.palette, &content);
         self.frames += 1;
         self.shared.dirty = false;
@@ -211,7 +211,11 @@ impl View {
             headings = titles;
             self.surfaced(screen)
         });
-        Over { page, side, headings }
+        let mut panel = self.panel();
+        if let Some(p) = &mut panel {
+            p.place_query(&mut self.shared.fonts, self.shared.palette.foreground, self.shared.scale as f32);
+        }
+        Over { page, side, headings, panel }
     }
 
     /// `screen` with the colours its surfaces are named by (`tui::SURFACE` and the two raised
@@ -251,9 +255,11 @@ impl View {
     fn report_ime_cursor(&mut self, a: &Arrangement, over: &Over, typing: &TypingAt) {
         let rect = match typing {
             TypingAt::Line(caret) => Some(*caret),
-            TypingAt::List => over.side.as_ref().map(|side| {
-                let ((ox, oy), cell, c) = (self.side_origin(), self.window_cell_grid().cell, side.cursor);
-                self.logical_cell((ox + c.col as f32 * cell.0, oy + c.row as f32 * cell.1), cell)
+            TypingAt::List => over.panel.as_ref().and_then(|p| p.caret).map(|r| self.logical_cell((r.x, r.y), (r.w, r.h))).or_else(|| {
+                over.side.as_ref().map(|side| {
+                    let ((ox, oy), cell, c) = (self.side_origin(), self.window_cell_grid().cell, side.cursor);
+                    self.logical_cell((ox + c.col as f32 * cell.0, oy + c.row as f32 * cell.1), cell)
+                })
             }),
             TypingAt::Pane => self.pane().screen.as_ref().filter(|s| s.cursor.visible && self.pane().offset == 0).map(|screen| {
                 let (cells, c) = (self.cell_grid_in(a), screen.cursor);
@@ -295,6 +301,7 @@ struct Over {
     page: Option<Screen>,
     side: Option<Screen>,
     headings: Vec<tui::Heading>,
+    panel: Option<picker::panel::Panel>,
 }
 
 /// Where what is typed shows in a frame, which the input method's cursor follows and where

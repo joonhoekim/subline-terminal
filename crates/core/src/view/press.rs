@@ -17,8 +17,8 @@ pub(super) enum PressTo {
     ScrollBar,
     /// The list's right edge, to drag.
     Edge,
-    /// A cell of the sidebar.
-    Side(usize, usize),
+    /// A location in the sidebar.
+    Side(SidePoint),
     /// Anywhere else while the list has the keys: they are given back, and that is all.
     GiveBackKeys,
     /// A border between panes.
@@ -57,8 +57,8 @@ impl View {
             PressTo::ScrollBar
         } else if left && !page && self.edge_at(at, by.of(0, 1)) {
             PressTo::Edge
-        } else if let Some((row, col)) = self.side_cell(at) {
-            PressTo::Side(row, col)
+        } else if let Some(point) = self.side_point(at) {
+            PressTo::Side(point)
         } else if !page && self.sidebar.focused {
             PressTo::GiveBackKeys
         } else if left && self.border_at(at, by).is_some() {
@@ -100,14 +100,14 @@ impl View {
             PressTo::History if left => self.history_press(position),
             PressTo::ScrollBar => self.thumb_take(position),
             PressTo::Edge => self.pointer.grab = Some(Grab::Edge),
-            PressTo::Side(row, col) => {
+            PressTo::Side(point) => {
                 // On macOS Ctrl and the left button are the right one.
                 let b = if cfg!(target_os = "macos") && left && self.modifiers.ctrl { mouse::Button::Right } else { b };
                 match b {
                     // A running session is held: let go, it is shown; dragged, it moves.
                     mouse::Button::Left => match self.side_running_at(position).filter(|_| self.side_press() == picker::Press::Plain) {
                         Some(name) => self.pointer.grab = Some(Grab::Session { name, from: position, by: By::Pointer }),
-                        None => self.side_tap(row, col),
+                        None => self.side_tap(point),
                     },
                     mouse::Button::Right => drop(self.side_menu(position)),
                     _ => {}
@@ -204,7 +204,7 @@ impl View {
             self.touch.last_tap = Some(now);
         }
         match to {
-            PressTo::Side(row, col) => self.side_tap(row, col),
+            PressTo::Side(point) => self.side_tap(point),
             PressTo::GiveBackKeys => self.side_unfocus(),
             PressTo::Header => self.header_tap(at),
             PressTo::ContextLine => self.context_press(at),

@@ -65,7 +65,7 @@ impl View {
     pub(super) fn area(&self) -> Rect {
         let (w, h) = self.buffer_size();
         let top = self.bar_height();
-        let left = self.side_end(self.side_cols());
+        let left = self.docked_width();
         Rect { x: left, y: top, w: (w as f32 - left).max(0.0), h: (h as f32 - top).max(0.0) }
     }
 
@@ -159,9 +159,47 @@ impl View {
         CellGrid { origin: (place.text.x - along, place.text.y), shift, ..window }
     }
 
+    /// A styled list occupies logical pixels, not a number of columns in the PTY.
+    pub(super) fn styled(&self) -> bool {
+        self.shared.config.style != config::Style::Classic
+    }
+
+    pub(super) fn docked_width(&self) -> f32 {
+        if !self.styled() {
+            return self.side_end(self.side_cols());
+        }
+        let w = (self.shared.config.ui_sidebar_width * self.shared.scale as f32).round();
+        if self.sidebar.expanded && w <= self.side_space() { w } else { 0.0 }
+    }
+
+    pub(super) fn panel_area(&self) -> Option<Rect> {
+        if !self.styled() || self.page.is_some() {
+            return None;
+        }
+        let (w, h) = self.buffer_size();
+        let width =
+            if self.sidebar.drawer { (self.shared.config.ui_sidebar_width * self.shared.scale as f32).round().min(w as f32) } else { self.docked_width() };
+        let y = self.bar_height();
+        (width > 0.0).then(|| Rect::new(0.0, y, width, (h as f32 - y).max(0.0)))
+    }
+
+    pub(super) fn side_space(&self) -> f32 {
+        let (cell, pad) = ((self.shared.fonts.cell_width, self.shared.fonts.cell_height), self.pad());
+        let least = if self.panes.all.len() > 1 { self.panes.tree.least(cell, pad).0 } else { 40.0 * cell.0 + 2.0 * pad };
+        self.buffer_size().0 as f32 - least
+    }
+
+    pub(super) fn panel(&self) -> Option<picker::panel::Panel> {
+        let area = self.panel_area()?;
+        Some(self.sidebar.list.panel(area, self.shared.scale as f32, &self.shared.config, &self.shared.palette, self.sidebar.focused, &self.ime.preedit))
+    }
+
     /// Cells the sidebar takes at the left: none when it is collapsed, or the window has no
     /// room for it and the least the terminal takes beside it.
     pub(super) fn side_cols(&self) -> usize {
+        if self.styled() {
+            return 0;
+        }
         let w = self.shared.config.sidebar_width as usize;
         if self.sidebar.expanded && w <= self.side_room() { w } else { 0 }
     }
@@ -169,9 +207,8 @@ impl View {
     /// The most cells the sidebar can take and leave the terminal the least it takes: 40 cells
     /// for one pane, the panes' least for more.
     pub(super) fn side_room(&self) -> usize {
-        let (cell, pad) = ((self.shared.fonts.cell_width, self.shared.fonts.cell_height), self.pad());
-        let least = if self.panes.all.len() > 1 { self.panes.tree.least(cell, pad).0 } else { 40.0 * cell.0 + 2.0 * pad };
-        let room = self.buffer_size().0 as f32 - least;
+        let room = self.side_space();
+        let cell = self.window_cell_grid().cell;
         let mut cols = ((room / cell.0 + 1e-3).floor().max(0.0)) as usize;
         while cols > 0 && self.side_end(cols) > room + 1e-3 {
             cols -= 1;
@@ -181,6 +218,9 @@ impl View {
 
     /// Cells the list is drawn in at the left: beside the session, or over it as a drawer.
     pub(super) fn side_shown(&self) -> usize {
+        if self.styled() {
+            return 0;
+        }
         match self.side_cols() {
             0 if self.sidebar.drawer => (self.shared.config.sidebar_width as usize).min(self.full_grid().cols as usize),
             cols => cols,
@@ -194,11 +234,20 @@ impl View {
 
     /// The sidebar's place: where its first cell is, buffer pixels.
     pub(super) fn side_origin(&self) -> (f32, f32) {
-        self.window_cell_grid().origin
+        if self.styled() { (0.0, self.bar_height()) } else { self.window_cell_grid().origin }
+    }
+
+    /// The location inside a sidebar, in the coordinates used to draw it.
+    pub(super) fn side_point(&self, at: (f64, f64)) -> Option<SidePoint> {
+        if let Some(area) = self.panel_area() {
+            let (x, y) = ((at.0 * self.shared.scale) as f32, (at.1 * self.shared.scale) as f32);
+            return (x >= 0.0 && x < area.right() && y >= area.y && y < area.bottom()).then_some(SidePoint::Pixel(x, y));
+        }
+        self.side_cell(at).map(|(r, c)| SidePoint::Cell(r, c))
     }
 
     /// The sidebar's cell at a surface point, when it is shown there and the list is not over it.
-    pub(super) fn side_cell(&self, (x, y): (f64, f64)) -> Option<(usize, usize)> {
+    fn side_cell(&self, (x, y): (f64, f64)) -> Option<(usize, usize)> {
         let cols = self.side_shown();
         if cols == 0 || self.page.is_some() {
             return None;

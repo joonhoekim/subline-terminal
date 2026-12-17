@@ -66,6 +66,7 @@ pub(crate) struct Content<'a> {
     /// Cells beside the screen (the sessions), where they go, what is composed in them, and
     /// whether they lie over the panes: drawn as the labels are.
     pub(crate) side: Option<Sidebar<'a>>,
+    pub(crate) panel: Option<&'a crate::picker::panel::Panel>,
 }
 
 pub(crate) struct Sidebar<'a> {
@@ -188,6 +189,9 @@ fn build_once(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, p
             let fg = if heading.bold { palette.bold(heading.fg) } else { palette.rgb(heading.fg) };
             builder.ui_line(fonts, &heading.text, heading.bold, rect, fg, false);
         }
+    }
+    if let Some(panel) = content.panel {
+        builder.panel(fonts, panel);
     }
     builder.labels(fonts, content.labels);
     let (bg, a) = (palette.background, palette.opacity);

@@ -567,3 +567,115 @@ fn shift_alone_turns_nothing_and_the_keys_turn_the_list_just_as_far_as_they_need
     press_key(&mut rig, Keysym::Down);
     assert_eq!(list_first(&rig), turned + 1, "the one the keys choose comes in sight, at the edge it was beyond");
 }
+
+fn styled(style: config::Style) -> Rig {
+    let mut rig = Rig::with(Start::New(None), config::Config { style, sidebar: true, ..Default::default() });
+    rig.view.set_size((1080, 690));
+    rig.attached(&["$ "], Modes::default());
+    rig.window(Notice::Sessions(vec![info("s"), info("Build한글")]));
+    rig.drain();
+    rig
+}
+
+fn panel_label(rig: &Rig, name: &str) -> (f64, f64) {
+    let panel = rig.view.panel().unwrap();
+    let rect = panel
+        .paint
+        .iter()
+        .find_map(|part| match part {
+            picker::panel::Paint::Text { rect, text, .. } if text == name => Some(rect),
+            _ => None,
+        })
+        .unwrap();
+    let scale = rig.view.shared.scale;
+    ((rect.x + rect.w / 2.0) as f64 / scale, (rect.y + rect.h / 2.0) as f64 / scale)
+}
+
+#[test]
+fn either_styled_sidebar_opens_the_session_under_its_title_at_fractional_scale() {
+    for style in [config::Style::Editorial, config::Style::Workstation] {
+        let mut rig = styled(style);
+        rig.view.set_scale(1.25);
+        let at = panel_label(&rig, "Build한글");
+        assert_eq!(rig.view.side_running_at(at).as_deref(), Some("Build한글"));
+        left_press(&mut rig, at);
+        left_release(&mut rig, at);
+        assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("Build한글"));
+    }
+}
+
+#[test]
+fn resizing_the_terminal_font_leaves_the_logical_width_and_title_positions_alone() {
+    let mut rig = styled(config::Style::Editorial);
+    let at = panel_label(&rig, "Build한글");
+    let before = rig.view.full_grid().cols;
+    rig.view.act(crate::bindings::Action::FontBigger);
+    assert_ne!(rig.view.full_grid().cols, before);
+    assert_eq!(rig.view.docked_width(), 512.0);
+    assert_eq!(at, panel_label(&rig, "Build한글"));
+}
+
+#[test]
+fn a_styled_drawer_takes_keys_without_resizing_the_terminal() {
+    let mut rig = styled(config::Style::Workstation);
+    rig.view.set_size((370, 460));
+    assert_eq!(rig.view.docked_width(), 0.0);
+    let grid = rig.view.full_grid();
+    rig.view.side_focus();
+    assert!(rig.view.list_has_keys());
+    assert_eq!(rig.view.full_grid(), grid);
+    rig.view.ime.preedit = "긴 한글 검색어를 입력하고 있습니다".into();
+    rig.frame();
+    let caret = rig
+        .view
+        .effects()
+        .into_iter()
+        .find_map(|e| match e {
+            Effect::ImeCursor(r) => Some(r),
+            _ => None,
+        })
+        .unwrap();
+    assert!((220..256).contains(&caret.0), "{caret:?}");
+}
+
+#[test]
+fn dragging_a_styled_edge_writes_logical_pixels_not_terminal_columns() {
+    let mut rig = styled(config::Style::Editorial);
+    let at = (256.0, 170.0);
+    left_press(&mut rig, at);
+    rig.pointer((306.0, 170.0), Pointer::Motion);
+    assert!(sizes(&mut rig, 1).is_empty());
+    left_release(&mut rig, (306.0, 170.0));
+    assert_eq!(rig.view.docked_width(), 612.0);
+    let config = config::Config::load().0;
+    assert_eq!(config.ui_sidebar_width, 306.0);
+    assert_eq!(config.sidebar_width, 28.0);
+}
+
+#[test]
+fn one_item_of_pixel_scroll_moves_one_session_on_either_styled_list() {
+    for style in [config::Style::Editorial, config::Style::Workstation] {
+        let mut rig = styled(style);
+        rig.window(Notice::Sessions((0..20).map(|i| info(&format!("s{i}"))).collect()));
+        let at = panel_label(&rig, "s0");
+        let height = panel_label(&rig, "s1").1 - at.1;
+        for step in 1..=2 {
+            rig.pointer(at, Pointer::Axis { horizontal: 0.0, vertical: height / 2.0, discrete: 0 });
+            assert_eq!(rig.view.sidebar.list.side_first.get(), step / 2);
+        }
+        rig.view.touch_down(1, (at.0, at.1 + height));
+        rig.view.touch_motion(1, 10, at);
+        rig.view.touch_up(1, 20);
+        assert_eq!(rig.view.sidebar.list.side_first.get(), 2);
+    }
+}
+
+#[test]
+fn the_styled_list_never_places_a_session_over_the_footer() {
+    let mut rig = styled(config::Style::Editorial);
+    rig.view.set_size((800, 135));
+    let at = panel_label(&rig, lang::t().tab_help.trim());
+    assert!(rig.view.session_at_side(at).is_none());
+    left_press(&mut rig, at);
+    assert!(rig.view.page.is_some());
+}

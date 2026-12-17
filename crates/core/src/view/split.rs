@@ -334,7 +334,7 @@ impl View {
         match self.tree_arranged().neighbour(self.panes.focus, side, &self.panes.recent) {
             Some(to) => self.focus_pane(to),
             // Left of the leftmost pane are the sessions, when they are shown.
-            None if matches!(side, panes::Side::Left) && self.side_cols() > 0 => self.side_focus(),
+            None if matches!(side, panes::Side::Left) && self.docked_width() > 0.0 => self.side_focus(),
             None => {}
         }
     }

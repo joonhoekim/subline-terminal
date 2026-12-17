@@ -127,6 +127,16 @@ fn number(v: f32) -> Value {
 }
 
 choice! {
+    /// The sidebar layout.
+    pub(crate) enum Style {
+        #[default]
+        Classic = "classic",
+        Editorial = "editorial",
+        Workstation = "workstation",
+    }
+}
+
+choice! {
     /// Who draws the window's title bar.
     pub(crate) enum Decorations {
         /// No title bar: the window manager closes and moves windows.
@@ -272,13 +282,20 @@ pub(crate) const KNOBS: &[Knob] = &[
         "ui.font",
         Kind::Font { ui: true, get: |c| c.ui_font.as_deref(), set: |c, family| c.ui_font = family },
         "",
-        "The font family for proportional interface labels and sidebar session names. Enter on the page lists all installed families. Empty or unavailable uses the terminal grid",
+        "The font family for proportional interface labels and sidebar session names. Enter on the page lists all installed families. If unavailable, styled sidebars use sans serif and other labels use the terminal grid",
     ),
     knob(
         "ui.scale",
         field!(Number 0.7, 1.5, 0.05: ui_scale),
         "×",
-        "The interface font size as a multiple of the terminal font size, limited by the available height. Only used with ui.font",
+        "A multiplier for interface titles and the text of Editorial and Workstation, limited by the available height",
+    ),
+    knob("ui.style", field!(Choice Style: style), "", "Which layout the sidebar uses: classic, editorial or workstation"),
+    knob(
+        "ui.sidebar_width",
+        field!(Number 184.0, 440.0, 4.0: ui_sidebar_width),
+        "px",
+        "The sidebar width in logical pixels, used only by Editorial and Workstation",
     ),
     knob(
         "colors.theme",
@@ -486,7 +503,7 @@ pub(crate) const KNOBS: &[Knob] = &[
         "",
         "A new window's sessions beside the terminal take one row each, the name and when it last wrote: for many sessions in a small window (Simple at the sidebar's top switches each window)",
     ),
-    knob("sessions.sidebar_width", field!(Number 16.0, 60.0, 1.0: sidebar_width), "cells", "The sessions beside the terminal, how wide"),
+    knob("sessions.sidebar_width", field!(Number 16.0, 60.0, 1.0: sidebar_width), "cells", "The sidebar width in cells, used only by Classic"),
     knob(
         "agents.answers",
         field!(Choice Answers: answers),
@@ -513,8 +530,11 @@ pub struct Config {
     pub(crate) font: Option<String>,
     /// The proportional interface family; none uses the terminal grid.
     pub(crate) ui_font: Option<String>,
-    /// The interface font size relative to the terminal font size.
+    /// The scale of UI labels and styled sidebar text.
     pub(crate) ui_scale: f32,
+    pub(crate) style: Style,
+    /// Sidebar width in logical pixels for Editorial and Workstation.
+    pub(crate) ui_sidebar_width: f32,
     /// Logical pixels.
     pub(crate) size: f32,
     pub(crate) palette: Palette,
@@ -541,7 +561,7 @@ pub struct Config {
     /// Logical pixels.
     pub(crate) padding: f32,
     pub(crate) sidebar: bool,
-    /// Cells.
+    /// Sidebar width in cells for Classic.
     pub(crate) sidebar_width: f32,
     pub(crate) preview_lines: usize,
     pub(crate) simple: bool,
@@ -588,6 +608,8 @@ impl Default for Config {
             font: None,
             ui_font: None,
             ui_scale: 1.0,
+            style: Style::default(),
+            ui_sidebar_width: 256.0,
             size: 14.0,
             palette: Palette::default(),
             decorations: Decorations::None,
@@ -961,6 +983,19 @@ mod tests {
         assert_eq!((of("agents.answers").as_deref(), of("size").as_deref(), of("font").as_deref()), (Some("user"), Some("15"), Some("")));
         assert_eq!((of("agents"), of("keys.palette")), (None, None));
         assert!(!Config::default().user_answers(), "the agent answers");
+    }
+
+    #[test]
+    fn the_sidebar_style_and_widths_are_read_from_the_file() {
+        let (c, warnings) = Config::parse("");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((c.style, c.ui_sidebar_width, c.sidebar_width), (Style::Classic, 256.0, 28.0));
+
+        for (name, style) in [("classic", Style::Classic), ("editorial", Style::Editorial), ("workstation", Style::Workstation)] {
+            let (c, warnings) = Config::parse(&format!("[ui]\nstyle = \"{name}\"\nsidebar_width = 320\n[sessions]\nsidebar_width = 32\n"));
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert_eq!((c.style, c.ui_sidebar_width, c.sidebar_width), (style, 320.0, 32.0));
+        }
     }
 
     #[test]

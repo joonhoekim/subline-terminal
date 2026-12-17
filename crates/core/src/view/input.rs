@@ -82,7 +82,7 @@ impl View {
 
     /// Whether the session list has the keys and shows.
     pub(super) fn list_has_keys(&self) -> bool {
-        self.sidebar.focused && self.side_shown() > 0
+        self.sidebar.focused && (self.side_shown() > 0 || self.panel_area().is_some())
     }
 
     fn key_kind(&mut self, event: &Key, kind: keys::Kind) {
@@ -175,7 +175,7 @@ impl View {
         use bindings::Action;
         let in_list = self.list_has_keys();
         let beside = match action {
-            Action::FocusLeft => self.side_cols() > 0 || in_list,
+            Action::FocusLeft => self.docked_width() > 0.0 || in_list,
             Action::FocusRight | Action::FocusUp | Action::FocusDown => in_list,
             _ => false,
         };

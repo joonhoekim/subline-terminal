@@ -2,6 +2,12 @@
 
 use super::*;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum SidePoint {
+    Cell(usize, usize),
+    Pixel(f32, f32),
+}
+
 /// Logical pixels the pointer moves a session pressed in the sidebar before it drags it.
 const REORDER_AFTER: f64 = 4.0;
 
@@ -19,11 +25,32 @@ pub(super) struct Sidebar {
 }
 
 impl View {
+    /// Trackpad and touch distances are logical pixels. A notch moves one styled entry.
+    pub(super) fn scroll_sidebar(&mut self, pixels: f64, notches: i32) {
+        if let Some(panel) = self.panel() {
+            let items = if notches != 0 { notches as f64 } else { pixels * self.shared.scale / panel.step as f64 };
+            self.sidebar.list.scroll_items(items);
+        } else {
+            let lines = self.wheel_lines(pixels, notches);
+            self.sidebar.list.scroll_side(lines);
+        }
+    }
+
+    pub(super) fn side_hit(&self, point: SidePoint) -> Option<picker::Hit> {
+        match point {
+            SidePoint::Cell(row, col) => self.sidebar.list.side_hit_at(row, col, self.side_shown() as u16, self.full_grid().rows),
+            SidePoint::Pixel(x, y) => self.panel()?.hit(x, y),
+        }
+    }
+
+    pub(super) fn session_at_side(&self, at: (f64, f64)) -> Option<&proto::SessionInfo> {
+        let point = self.side_point(at)?;
+        self.sidebar.list.session_hit(self.side_hit(point))
+    }
+
     /// The running session at a surface point of the sidebar.
     pub(super) fn side_running_at(&self, at: (f64, f64)) -> Option<String> {
-        let (row, col) = self.side_cell(at)?;
-        let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
-        self.sidebar.list.side_session_at(row, col, cols, rows).filter(|s| s.ended.is_none()).map(|s| s.name.clone())
+        self.session_at_side(at).filter(|s| s.ended.is_none()).map(|s| s.name.clone())
     }
 
     /// The session held in the sidebar follows the point: once it has moved far enough it is
@@ -43,8 +70,11 @@ impl View {
         }
         let Some(Grab::Reorder { at: over, .. }) = &mut self.pointer.grab else { return };
         *over = at;
-        if self.side_cell(at).is_some() {
-            let row = (at.1 * self.shared.scale - self.side_origin().1 as f64) / self.window_cell_grid().cell.1 as f64;
+        if self.side_point(at).is_some() {
+            let row = match self.panel() {
+                Some(panel) => panel.drag_row((at.1 * self.shared.scale) as f32, self.sidebar.list.item_rows()),
+                None => (at.1 * self.shared.scale - self.side_origin().1 as f64) / self.window_cell_grid().cell.1 as f64,
+            };
             self.sidebar.list.move_over(row);
         } else {
             self.sidebar.list.move_away();
@@ -56,7 +86,7 @@ impl View {
     /// asked to keep it at its place, and this window's panes follow its group.
     pub(super) fn reorder_done(&mut self) {
         if let Some(Grab::Reorder { name, at, by }) = self.pointer.grab.take()
-            && self.side_cell(at).is_none()
+            && self.side_point(at).is_none()
             && self.pane_at(at).is_some()
         {
             self.sidebar.list.move_cancel();
@@ -158,6 +188,10 @@ impl View {
 
     /// Whether the point is on the list's right edge, or `slop` columns from it.
     pub(super) fn edge_at(&self, (x, y): (f64, f64), slop: usize) -> bool {
+        if self.styled() {
+            let edge = self.docked_width();
+            return edge > 0.0 && y * self.shared.scale >= self.bar_height() as f64 && (x - edge as f64 / self.shared.scale).abs() <= 3.0 + 7.0 * slop as f64;
+        }
         let cols = self.side_cols();
         let row = (y * self.shared.scale - self.side_origin().1 as f64) / self.shared.fonts.cell_height as f64;
         let col = self.side_col(x);
@@ -166,6 +200,11 @@ impl View {
 
     /// The edge dragged across: the list follows, the session keeps its size until let go.
     pub(super) fn edge_drag_to(&mut self, (x, _): (f64, f64)) {
+        if self.styled() {
+            let most = (self.side_space() / self.shared.scale as f32).floor().clamp(184.0, 440.0);
+            self.shared.config.ui_sidebar_width = (x as f32).round().clamp(184.0, most);
+            return self.changed();
+        }
         let most = 60.0_f64.min(self.side_room() as f64).max(16.0);
         self.shared.config.sidebar_width = (self.side_col(x) + 0.5).round().clamp(16.0, most) as f32;
         self.changed();
@@ -175,17 +214,22 @@ impl View {
     pub(super) fn edge_done(&mut self) {
         self.pointer.grab = None;
         self.fit();
-        let width = self.shared.config.sidebar_width as i64;
-        self.shared.write_setting("sessions.sidebar_width", width);
+        let (key, width) = if self.styled() {
+            ("ui.sidebar_width", self.shared.config.ui_sidebar_width)
+        } else {
+            ("sessions.sidebar_width", self.shared.config.sidebar_width)
+        };
+        self.shared.write_setting(key, width as i64);
         self.changed();
     }
 
     /// A press on the sidebar's cell: the keys come to it, and a session pressed is shown here.
-    pub(super) fn side_tap(&mut self, row: usize, col: usize) {
-        let (cols, rows, how) = (self.side_shown() as u16, self.full_grid().rows, self.side_press());
+    pub(super) fn side_tap(&mut self, point: SidePoint) {
+        let hit = self.side_hit(point);
+        let how = self.side_press();
         self.keys_away();
         self.sidebar.focused = true;
-        if let Some(choice) = self.sidebar.list.side_tap(row, col, cols, rows, how) {
+        if let Some(choice) = self.sidebar.list.side_press(hit, how) {
             self.side_choose(choice);
         }
         self.follow_browse();
@@ -215,7 +259,7 @@ impl View {
     /// The keys to the list, to search it and choose; over the session when it is collapsed.
     pub(super) fn side_focus(&mut self) {
         self.keys_away();
-        self.sidebar.drawer = self.side_cols() == 0;
+        self.sidebar.drawer = self.docked_width() == 0.0;
         self.sidebar.focused = true;
         self.sidebar.list.side_follow();
         // What the daemon does not tell as it changes (the times seen and used) is asked for.

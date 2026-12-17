@@ -70,7 +70,7 @@ It is for working in small text and seeing only the part of interest larger. It 
 - A glyph wider than 1.2 times its cells is drawn shrunk to the width of the cells. This is so that it does not cover the next cell.
 - The list of installed fonts is read once only. A newly installed font shows after the terminal is started again.
 
-When `ui.font` names an installed family, labels such as the top bar and pane titles, the sidebar heading and session names are shaped as whole lines. They use the font's advances and kerning and shrink to fit the space reserved for them. Hit areas and terminal cells keep their sizes. Without that family the labels follow the terminal grid.
+When `ui.font` names an installed family, labels such as the top bar and pane titles, the sidebar heading and session names are shaped as whole lines. They use the font's advances and kerning and shrink to fit the space reserved for them. Hit areas and terminal cells keep their sizes. Without that family the labels follow the terminal grid, except in the `editorial` and `workstation` [sidebars](sidebar.md), which use a sans serif for titles.
 
 ## Characters the terminal draws itself
 

@@ -37,6 +37,7 @@ pub(crate) use pages::Tab;
 pub(crate) use reorder::Moved;
 use reorder::Moving;
 use side::SEARCH_ROW;
+pub(crate) use side::panel;
 
 /// What a choice asks the window to do.
 #[derive(Debug, PartialEq)]

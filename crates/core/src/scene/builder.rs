@@ -282,6 +282,23 @@ impl Builder<'_> {
         }
     }
 
+    pub(super) fn panel(&mut self, fonts: &mut Fonts, panel: &crate::picker::panel::Panel) {
+        use crate::picker::panel::Paint;
+        for part in &panel.paint {
+            match part {
+                Paint::Fill(rect, fg) => self.rect(rect.tuple(), *fg),
+                Paint::Text { rect, text, size, fg, mono, bold, right } => {
+                    if text.is_empty() {
+                        continue;
+                    }
+                    let line = fonts.panel_line(text, *bold, *mono, *size, rect.h);
+                    let x = if *right { rect.right() - line.width } else { rect.x };
+                    self.placed(fonts, &line.glyphs, (x.round(), rect.y), *fg, Some(*rect));
+                }
+            }
+        }
+    }
+
     pub(super) fn ui_line(&mut self, fonts: &mut Fonts, text: &str, bold: bool, rect: Rect, fg: Rgb, centre: bool) -> bool {
         let Some(line) = fonts.label(text, bold, rect.w, rect.h) else { return false };
         let offset = if centre { ((rect.w - line.width) / 2.0).max(0.0) } else { 0.0 };

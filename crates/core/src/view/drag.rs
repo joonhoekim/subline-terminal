@@ -42,7 +42,7 @@ impl View {
 
     /// The border a press at a surface point takes, a finger's from further.
     pub(super) fn border_at(&self, at: (f64, f64), by: By) -> Option<panes::Border> {
-        if !self.panes_pressable() || self.side_cell(at).is_some() {
+        if !self.panes_pressable() || self.side_point(at).is_some() {
             return None;
         }
         // A header is pressed as one, though a border's reach lies over its end: but for the
@@ -100,7 +100,7 @@ impl View {
 
     /// The header at a surface point, and whether it is on its close button.
     pub(super) fn header_at(&self, at: (f64, f64)) -> Option<Header> {
-        if !self.panes_pressable() || self.side_cell(at).is_some() {
+        if !self.panes_pressable() || self.side_point(at).is_some() {
             return None;
         }
         let (x, y) = self.buffer_point(at);
@@ -192,7 +192,7 @@ impl View {
     /// where the tree has them.
     pub(super) fn dock_zone(&self) -> Option<panes::Zone<PaneId>> {
         let Some(Grab::Dock { pane, at, by }) = self.pointer.grab else { return None };
-        if self.side_cell(at).is_some() || self.alone() {
+        if self.side_point(at).is_some() || self.alone() {
             return None;
         }
         let band = by.of(EDGE_BAND, EDGE_BAND_FINGER) * self.shared.scale;
@@ -210,7 +210,7 @@ impl View {
     /// Where session `name` dragged from the list would go if `by` let it go at `at`, as
     /// `dragged_in_zone` says.
     fn drop_in_zone(&self, name: &str, at: (f64, f64), by: By) -> Option<(Option<PaneId>, panes::Zone<PaneId>)> {
-        if self.page.is_some() || self.side_cell(at).is_some() || self.narrow() {
+        if self.page.is_some() || self.side_point(at).is_some() || self.narrow() {
             return None;
         }
         let band = by.of(EDGE_BAND, EDGE_BAND_FINGER) * self.shared.scale;

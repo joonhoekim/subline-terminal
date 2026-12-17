@@ -130,6 +130,7 @@ impl View {
         let wrap = (config.wrap != old.wrap).then_some(!config.wrap);
         if self.pointer.grab == Some(Grab::Edge) {
             config.sidebar_width = old.sidebar_width;
+            config.ui_sidebar_width = old.ui_sidebar_width;
         }
         let env = config.session_env() != old.session_env();
         let simple = config.simple != old.simple;

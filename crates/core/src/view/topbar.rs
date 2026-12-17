@@ -121,7 +121,7 @@ impl View {
             let order = self.panes.tree.panes();
             (lang::t().alone_mark)(order.iter().position(|p| *p == self.panes.focus).unwrap_or_default() + 1, order.len())
         });
-        let marks = if self.side_cols() == 0 {
+        let marks = if self.docked_width() == 0.0 {
             let others = self.sidebar.list.sessions.iter().filter(|s| !self.shows(&s.name));
             let (mut asking, mut bells, mut unseen) = (0, 0, 0);
             for s in others {

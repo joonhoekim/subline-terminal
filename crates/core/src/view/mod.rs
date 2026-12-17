@@ -51,6 +51,7 @@ mod scrolling;
 mod select;
 mod session;
 mod sidebar;
+use sidebar::SidePoint;
 mod split;
 #[cfg(test)]
 mod tests;

@@ -42,7 +42,7 @@ fn shown<'a>(screen: Option<&'a Screen>, grid: CellGrid, pictures: &'a Pictures)
 }
 
 fn window<'a>(panes: Vec<PaneContent<'a>>, labels: &'a [Label]) -> Content<'a> {
-    Content { size: (400, 200), panes, chrome: &[], labels, side: None }
+    Content { panel: None, size: (400, 200), panes, chrome: &[], labels, side: None }
 }
 
 fn screen(text: &str) -> Screen {

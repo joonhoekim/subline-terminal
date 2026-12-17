@@ -182,7 +182,7 @@ echo "png $dir/look.png" | nc -U $dir/probe
 macOS에서 `tools/design-lab.py`를 실행하고 `target/design-lab/index.html`을 연다. 기본 설정과 Golden Tree Light를 비교한다. 설정 파일을 하나 주면 기본 설정과, 여러 개 주면 A와 B에서 각각 고른다.
 
 ```sh
-tools/design-lab.py a.toml b.toml --width 1024 --height 594 --scale 2
+tools/design-lab.py tools/designs/editorial.toml tools/designs/workstation.toml --width 1240 --height 740
 ```
 
 창의 논리 크기와 배율(1, 2)을 정할 수 있다. 기본은 `colors.theme`을 쓰며 `--appearance light`나 `--appearance dark`로 모드별 테마도 볼 수 있다. 사용자 테마는 설정 파일 옆 `colors/`에서 읽는다.

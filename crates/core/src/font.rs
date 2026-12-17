@@ -86,11 +86,28 @@ pub(crate) struct Line {
 struct Typography {
     family: String,
     scale: f32,
-    lines: HashMap<(String, bool, u32, u32), Rc<Line>>,
 }
+
+#[derive(PartialEq, Eq, Hash)]
+enum LineKind {
+    Label { width: u32 },
+    Panel { mono: bool, size: u32 },
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct LineKey {
+    text: String,
+    bold: bool,
+    height: u32,
+    kind: LineKind,
+}
+
+/// Session titles can change on every frame, so both UI line paths share an entry limit.
+const LINE_LIMIT: usize = 512;
 
 pub(crate) struct Fonts {
     ui: Option<Typography>,
+    lines: HashMap<LineKey, Rc<Line>>,
     system: FontSystem,
     cache: SwashCache,
     /// In pixels on the buffer.
@@ -136,6 +153,7 @@ impl Fonts {
         let mut fonts = Self {
             system,
             ui: None,
+            lines: HashMap::new(),
             cache: SwashCache::new(),
             emoji,
             family,
@@ -155,9 +173,7 @@ impl Fonts {
         self.draw = size;
         self.cell_height = (size * self.line).round();
         self.shaped.clear();
-        if let Some(ui) = &mut self.ui {
-            ui.lines.clear();
-        }
+        self.lines.clear();
         self.cell_width = if cfg!(test) { (size * TEST_ADVANCE).round().max(1.0) } else { self.measured_width(size) };
     }
 
@@ -198,36 +214,48 @@ impl Fonts {
     }
 
     pub(crate) fn set_ui(&mut self, family: Option<&str>, scale: f32) {
-        self.ui = family.filter(|name| have(name, &self.system)).map(|name| Typography { family: name.into(), scale, lines: HashMap::new() });
+        self.ui = family.filter(|name| have(name, &self.system)).map(|name| Typography { family: name.into(), scale });
+        self.lines.clear();
     }
 
     pub(crate) fn has_ui(&self) -> bool {
         self.ui.is_some()
     }
 
-    /// UI text keeps its own advances and kerning. A long label shrinks as a unit to fit
-    /// its hit area. A session title can change on every frame, so the cache is bounded.
+    /// UI text keeps its own advances and kerning. A long label shrinks as a unit to fit its hit area.
     pub(crate) fn label(&mut self, text: &str, bold: bool, width: f32, height: f32) -> Option<Rc<Line>> {
-        let ui = self.ui.as_mut()?;
+        let ui = self.ui.as_ref()?;
         if text.is_empty() || width < 1.0 || height < 1.0 {
             return None;
         }
-        let key = (text.to_owned(), bold, width.to_bits(), height.to_bits());
-        if let Some(line) = ui.lines.get(&key) {
-            return Some(line.clone());
-        }
+        let key = LineKey { text: text.to_owned(), bold, height: height.to_bits(), kind: LineKind::Label { width: width.to_bits() } };
         let size = (self.size * ui.scale).min(height);
-        let mut shape = |size| Self::layout(&mut self.system, text, Face { bold, italic: false }, Family::Name(&ui.family), size, height);
-        let mut line = shape(size);
-        if line.width > width {
-            line = shape((size * width / line.width).max(1.0));
+        let system = &mut self.system;
+        Some(Self::cached_line(&mut self.lines, key, || {
+            let mut shape = |size| Self::layout(system, text, Face { bold, italic: false }, Family::Name(&ui.family), size, height);
+            let line = shape(size);
+            if line.width > width { shape((size * width / line.width).max(1.0)) } else { line }
+        }))
+    }
+
+    /// Shape at the given physical size and line height. The caller clips the line to its panel.
+    pub(crate) fn panel_line(&mut self, text: &str, bold: bool, mono: bool, size: f32, height: f32) -> Rc<Line> {
+        let key = LineKey { text: text.to_owned(), bold, height: height.to_bits(), kind: LineKind::Panel { mono, size: size.to_bits() } };
+        let family = if mono { Family::Monospace } else { self.ui.as_ref().map_or(Family::SansSerif, |ui| Family::Name(&ui.family)) };
+        let system = &mut self.system;
+        Self::cached_line(&mut self.lines, key, || Self::layout(system, text, Face { bold, italic: false }, family, size, height))
+    }
+
+    fn cached_line(lines: &mut HashMap<LineKey, Rc<Line>>, key: LineKey, shape: impl FnOnce() -> Line) -> Rc<Line> {
+        if let Some(line) = lines.get(&key) {
+            return Rc::clone(line);
         }
-        if ui.lines.len() >= 512 {
-            ui.lines.clear();
+        let line = Rc::new(shape());
+        if lines.len() >= LINE_LIMIT {
+            lines.clear();
         }
-        let line = Rc::new(line);
-        ui.lines.insert(key, line.clone());
-        Some(line)
+        lines.insert(key, Rc::clone(&line));
+        line
     }
 
     fn layout(system: &mut FontSystem, text: &str, face: Face, family: Family<'_>, size: f32, line: f32) -> Line {
@@ -292,6 +320,40 @@ mod tests {
         assert!(line(&mut fonts).width < small.width);
         fonts.set_ui(Some("Missing UI family"), 1.0);
         assert!(!fonts.has_ui());
+    }
+
+    #[test]
+    fn panel_lines_use_the_requested_pixel_sizes() {
+        let mut fonts = Fonts::new(None, 24.0, 1.25);
+        let family = fonts.family.clone();
+        if family.is_empty() {
+            eprintln!("skipped: no terminal font family");
+            return;
+        }
+        fonts.set_ui(Some(&family), 1.5);
+        let small = fonts.panel_line("studio", false, false, 13.25, 32.0);
+        let large = fonts.panel_line("studio", false, false, 21.75, 32.0);
+        assert!(large.width > small.width);
+        assert_eq!(small.glyphs[0].key.font_size_bits, 13.25_f32.to_bits());
+        assert_eq!(large.glyphs[0].key.font_size_bits, 21.75_f32.to_bits());
+    }
+
+    #[test]
+    fn panel_lines_are_cached_until_font_settings_change() {
+        let mut fonts = Fonts::new(None, 24.0, 1.25);
+        fonts.set_ui(Some("Missing UI family"), 1.0);
+        assert!(fonts.label("studio", false, 400.0, 24.0).is_none());
+        let line = |f: &mut Fonts| f.panel_line("studio", false, false, 16.0, 24.0);
+        let initial = line(&mut fonts);
+        assert!(Rc::ptr_eq(&initial, &line(&mut fonts)));
+        assert!(!Rc::ptr_eq(&initial, &fonts.panel_line("studio", false, true, 16.0, 24.0)));
+        assert!(!Rc::ptr_eq(&initial, &fonts.panel_line("studio", false, false, 16.0, 25.0)));
+        let family = fonts.family.clone();
+        fonts.set_ui(Some(&family), 1.0);
+        let updated = line(&mut fonts);
+        assert!(!Rc::ptr_eq(&initial, &updated));
+        fonts.set_size(32.0);
+        assert!(!Rc::ptr_eq(&updated, &line(&mut fonts)));
     }
 
     #[test]
