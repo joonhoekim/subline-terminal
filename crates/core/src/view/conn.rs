@@ -49,6 +49,9 @@ pub trait Connector {
 
     /// What reaches `host` with ssh, run on a thread of its own: why it could not.
     fn reacher(&self, host: &str) -> Box<dyn FnOnce() -> Result<(), String> + Send>;
+
+    /// The connection to `host` let go: it ends once nothing uses it ([`proto::remote::let_go`]).
+    fn let_go(&self, host: &str);
 }
 
 /// The daemon of a window on the desktop: the window's connection starts it when none answers
@@ -78,6 +81,12 @@ impl Connector for Daemon {
     fn reacher(&self, host: &str) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
         let host = host.to_owned();
         Box::new(move || proto::remote::reach_quietly(&host))
+    }
+
+    fn let_go(&self, host: &str) {
+        if let Err(err) = proto::remote::let_go(host) {
+            eprintln!("subline-terminal: the connection to {host} is not let go: {err}");
+        }
     }
 }
 
@@ -152,6 +161,10 @@ impl Conns {
 
     pub(super) fn machines(&self) -> Vec<String> {
         self.opener.connector.machines()
+    }
+
+    pub(super) fn let_go(&self, host: &str) {
+        self.opener.connector.let_go(host);
     }
 
     /// `host` reached with ssh on a thread of its own, what it comes to read as a connection's

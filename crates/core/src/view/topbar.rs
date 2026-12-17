@@ -86,12 +86,12 @@ impl View {
         let cw = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height)).0;
         let lead = (self.title_lead.unwrap_or(0.0) * self.shared.scale).round() as f32;
         let split = if self.panes.all.len() > 1 { &[TopButton::Fold, TopButton::Resize][..] } else { &[] };
-        let mut right: Vec<TopButton> =
-            split.iter().copied().chain([TopButton::Split, TopButton::History, TopButton::Find, TopButton::Remote, TopButton::More]).collect();
+        let mut right: Vec<TopButton> = split.iter().copied().chain([TopButton::Split, TopButton::History, TopButton::Find, TopButton::More]).collect();
         if self.shared.config.decorations == config::Decorations::Client {
             right.push(TopButton::Close);
         }
-        let step = h.min(((w - lead).max(0.0) / (right.len() + 1) as f32).floor());
+        // The list's button and the remote at the left, the rest at the right.
+        let step = h.min(((w - lead).max(0.0) / (right.len() + 2) as f32).floor());
         let unit = ui.px(1.0);
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let idle = if pocket {
@@ -139,18 +139,29 @@ impl View {
             (which, Label { lettering: Lettering::Icon(ui.style), text: icon.into(), rect, bg, fg, bold: true, alpha: 1.0 })
         };
         let mut buttons = vec![button(lead, TopButton::Sidebar)];
+        // Beside the list's button, which machine the window is on: the host in the accent on a
+        // window on another machine (and that it connects again), an icon on this machine's.
+        let remote = match &self.machine {
+            Some(host) => {
+                let again = if self.conns.reconnecting.is_some() { format!(" · {}", lang::t().remote_again) } else { String::new() };
+                let text = format!("⇄ {host}{again}");
+                let rect = Rect::new(lead + step, 0.0, width(&text) + 2.0 * cw, h);
+                let accent = if self.styled() { ui.accent } else { p.rgb(proto::Color::Indexed(12)) };
+                let bg = if self.pointer.pressed == Some(Target::Top(TopButton::Remote)) { lit(TopButton::Remote) } else { accent };
+                (TopButton::Remote, Label { lettering: ui.text(13.0, true), text, rect, bg, fg: p.background, bold: true, alpha: 1.0 })
+            }
+            None => button(lead + step, TopButton::Remote),
+        };
+        let remote_w = remote.1.rect.w;
+        buttons.push(remote);
         for (i, which) in right.iter().rev().enumerate() {
             buttons.push(button(w - step * (i + 1) as f32, *which));
         }
-        let left = lead + step;
+        let left = lead + step + remote_w;
         let room = (w - left - step * right.len() as f32 - cw).max(0.0);
         let info = self.shown_info();
         let pane = self.pane();
-        let name = match (&self.machine, pane.name.is_empty()) {
-            (_, true) => self.window_title.clone(),
-            (Some(host), false) => format!("{host}: {}", pane.name),
-            (None, false) => pane.name.clone(),
-        };
+        let name = if pane.name.is_empty() { self.window_title.clone() } else { pane.name.clone() };
         let cwd = info.and_then(|i| i.cwd.as_deref()).map(|c| last_folders(&tui::tilde(c), self.shared.config.topbar_folders));
         let progress = info.and_then(|i| i.progress);
         let program = match (info.and_then(|i| i.program.clone()), progress.map(crate::activity::progress_text)) {

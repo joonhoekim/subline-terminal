@@ -565,6 +565,7 @@ impl View {
                     }
                     Entry::Machine(host) => self.open_machine(host),
                     Entry::Local => self.shared.out.push(Effect::OpenMachine(None)),
+                    Entry::CloseRemote => self.close_remote(),
                 }
             }
         }

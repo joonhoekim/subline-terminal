@@ -53,6 +53,8 @@ struct Rig {
     takes: Rc<Cell<Option<usize>>>,
     /// The environment each connection was opened with, in the order they were opened.
     envs: Rc<RefCell<Vec<SessionEnv>>>,
+    /// The machines whose connections the window let go.
+    let_go: Rc<RefCell<Vec<String>>>,
 }
 
 /// Connections that are socket pairs, the daemon's ends kept for the test; none past `takes`.
@@ -62,6 +64,7 @@ struct Pairs {
     takes: Rc<Cell<Option<usize>>>,
     envs: Rc<RefCell<Vec<SessionEnv>>>,
     machine: Option<String>,
+    let_go: Rc<RefCell<Vec<String>>>,
 }
 
 impl Connector for Pairs {
@@ -92,6 +95,10 @@ impl Connector for Pairs {
     fn reacher(&self, host: &str) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
         let answer = if host.contains("unreached") { Err(format!("ssh could not reach {host}")) } else { Ok(()) };
         Box::new(move || answer)
+    }
+
+    fn let_go(&self, host: &str) {
+        self.let_go.borrow_mut().push(host.to_owned());
     }
 }
 
@@ -130,9 +137,10 @@ impl Rig {
 
     fn on(machine: Option<String>, start: Start, config: config::Config, abilities: Abilities) -> Self {
         let (daemon, takes, envs) = (Rc::new(RefCell::new(Vec::new())), Rc::new(Cell::new(None)), Rc::new(RefCell::new(Vec::new())));
-        let connector = Pairs { daemon: daemon.clone(), takes: takes.clone(), envs: envs.clone(), machine };
+        let let_go = Rc::new(RefCell::new(Vec::new()));
+        let connector = Pairs { daemon: daemon.clone(), takes: takes.clone(), envs: envs.clone(), machine, let_go: let_go.clone() };
         let view = View::new(start, config, Box::new(connector), abilities, (800, 400)).unwrap();
-        Self { view, daemon, takes, envs, held: Modifiers::default() }
+        Self { view, daemon, takes, envs, let_go, held: Modifiers::default() }
     }
 
     /// The modifiers held from now on.

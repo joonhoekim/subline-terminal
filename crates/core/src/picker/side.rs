@@ -217,9 +217,13 @@ impl Picker {
 
     /// The sidebar's first row: its title, the count of the sessions, and Simple at the right.
     fn side_title(&self, c: &mut Canvas<Hit>, end: usize, focused: bool) {
-        let title = t().tab_sessions.trim();
-        let col = (1 + width(title)).min(end);
-        c.heading(0, 1..col, title.into(), if focused { ACCENT } else { Color::Foreground }, Color::Background, true);
+        // On a window on another machine, whose sessions these are.
+        let title = match &self.machine {
+            Some(host) => format!("⇄ {host}"),
+            None => t().tab_sessions.trim().to_owned(),
+        };
+        let col = (1 + width(&title)).min(end);
+        c.heading(0, 1..col, title.as_str().into(), if focused { ACCENT } else { Color::Foreground }, Color::Background, true);
         let count = format!(" · {}", self.sessions.len());
         if col + width(&count) < end {
             c.put(0, col..end, &count, DIM, Color::Background, 0);

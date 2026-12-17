@@ -193,7 +193,8 @@ impl View {
                 let machines = self.palette.as_ref().is_some_and(|c| c.kind == crate::command_palette::Kind::Remote);
                 let (label, keys) = if machines { (t.remote_label, t.remote_keys) } else { (t.palette_label, t.palette_keys) };
                 let caret = format!("{label}{query}");
-                Context { words: format!("{caret}{preedit}▏"), right: keys.into(), tone: Tone::Plain, caret: Some(caret) }
+                let hint = if machines && query.is_empty() && preedit.is_empty() { format!("  {}", t.remote_hint) } else { String::new() };
+                Context { words: format!("{caret}{preedit}▏{hint}"), right: keys.into(), tone: Tone::Plain, caret: Some(caret) }
             }
             Line::History => {
                 let copy = self.shared.config.keys.short_of_local(bindings::Local::HistoryCopy);

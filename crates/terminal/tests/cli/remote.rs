@@ -119,3 +119,14 @@ fn a_machine_ssh_cannot_reach_is_said_and_nothing_is_started() {
     assert!(!here.dir.join("remote").join(&here.host).join("sock").exists(), "no relay");
     assert!(!here.socket().exists(), "no daemon here");
 }
+
+#[test]
+fn a_relay_let_go_ends_as_soon_as_nothing_uses_it() {
+    let there = there("remote-let-go");
+    let here = Here::new(&there, "");
+    said(&mut here.remote(&["ls"])).unwrap();
+    let relay = here.dir.join("remote").join(&here.host);
+    assert!(relay.join("sock").exists(), "the relay stays a while for the next");
+    std::fs::write(relay.join("let-go"), "").unwrap();
+    subline_terminal_testkit::wait("the relay to end", || (!relay.join("sock").exists()).then_some(()));
+}

@@ -125,9 +125,27 @@ pub fn recent() -> Vec<String> {
     found.into_iter().map(|(_, host)| host).collect()
 }
 
+/// The file in a relay's folder that has it end as soon as it has no connection ([`let_go`]).
+const LET_GO: &str = "let-go";
+
+/// The connection to `host` let go: its relay ends, and with it the ssh connection to the
+/// machine, as soon as no window or command uses it (at once, when none does), not after
+/// [`IDLE`]. The sessions there go on.
+pub fn let_go(host: &str) -> io::Result<()> {
+    let dir = crate::paths::made(&dir(&crate::paths::local_socket_path(), host).join("sock"))?;
+    std::fs::write(dir.join(LET_GO), "")
+}
+
+/// The ssh connection to `host` that the relay's ssh share ended.
+fn end_master(dir: &Path, host: &str) {
+    let control = format!("ControlPath={}", dir.join("ssh").display());
+    let _ = Command::new("ssh").args(["-o", &control, "-O", "exit", "--", host]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+}
+
 /// The relay for `host`, on the socket its clients look for, until no connection has come and
-/// gone for [`IDLE`]. A relay already answering there is left to do it. What the ssh it starts
-/// say goes to `relay.log` beside the socket.
+/// gone for [`IDLE`], or none is left once it was let go ([`let_go`]); then the ssh connection to
+/// the machine ends too. A relay already answering there is left to do it. What the ssh it
+/// starts say goes to `relay.log` beside the socket.
 pub fn relay(host: &str) -> io::Result<()> {
     let path = dir(&crate::paths::local_socket_path(), host).join("sock");
     let dir = crate::paths::made(&path)?;
@@ -140,15 +158,19 @@ pub fn relay(host: &str) -> io::Result<()> {
         }
     };
     let log = std::fs::File::create(dir.join("relay.log"))?;
+    let _ = std::fs::remove_file(dir.join(LET_GO));
     let live = Arc::new(AtomicUsize::new(0));
     let last = Arc::new(Mutex::new(Instant::now()));
     {
-        let (live, last, path) = (live.clone(), last.clone(), path.clone());
+        let (live, last, path, dir, host) = (live.clone(), last.clone(), path.clone(), dir.clone(), host.to_owned());
         std::thread::spawn(move || {
             loop {
-                std::thread::sleep(Duration::from_secs(1));
-                if live.load(Ordering::SeqCst) == 0 && last.lock().is_ok_and(|t| t.elapsed() > IDLE) {
+                std::thread::sleep(Duration::from_millis(200));
+                let let_go = dir.join(LET_GO).exists();
+                if live.load(Ordering::SeqCst) == 0 && (let_go || last.lock().is_ok_and(|t| t.elapsed() > IDLE)) {
                     let _ = std::fs::remove_file(&path);
+                    let _ = std::fs::remove_file(dir.join(LET_GO));
+                    end_master(&dir, &host);
                     std::process::exit(0);
                 }
             }

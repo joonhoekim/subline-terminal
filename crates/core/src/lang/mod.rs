@@ -289,6 +289,11 @@ pub struct Words {
     pub(crate) remote_keys: &'static str,
     /// The sidebar's button that opens the remote dialog, on a window of this machine.
     pub(crate) side_remote: &'static str,
+    pub(crate) close_remote: &'static str,
+    /// After the line's cursor while nothing is typed in the remote dialog: what a host is.
+    pub(crate) remote_hint: &'static str,
+    /// On the topbar's remote button while the window connects again.
+    pub(crate) remote_again: &'static str,
     /// The palette's entry that opens a window on another machine's daemon.
     pub(crate) open_machine: fn(&str) -> String,
     pub(crate) open_local: &'static str,

@@ -360,6 +360,16 @@ impl View {
         self.shared.out.push(Effect::OpenMachine(Some(host)));
     }
 
+    /// This window on another machine's daemon closed, a window on this machine's opened in its
+    /// place, and the connection let go: it ends once no other window uses it. The sessions
+    /// there go on.
+    pub(super) fn close_remote(&mut self) {
+        let Some(host) = self.machine.clone() else { return };
+        self.conns.let_go(&host);
+        self.shared.out.push(Effect::OpenMachine(None));
+        self.exit();
+    }
+
     /// The remote dialog, when it is up.
     fn remote_dialog(&mut self) -> Option<&mut crate::command_palette::Commands> {
         self.palette.as_mut().filter(|c| c.kind == crate::command_palette::Kind::Remote)

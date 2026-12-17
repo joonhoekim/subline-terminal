@@ -47,6 +47,7 @@ impl Connector for Workspace {
     fn reacher(&self, _: &str) -> Box<dyn FnOnce() -> std::result::Result<(), String> + Send> {
         Box::new(|| Err("offline".into()))
     }
+    fn let_go(&self, _: &str) {}
 }
 
 fn window(start: Start, config: Config, size: (u32, u32), scale: f64) -> Result<(View, ConnId)> {

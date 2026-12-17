@@ -25,8 +25,8 @@ The windows and commands of this machine attach to another machine's daemon thro
 The client attaches to this machine's relay socket, and the relay joins each connection to that machine's daemon socket through an `ssh HOST subline-terminal proxy` of its own.
 
 - **Remote mode**: with `SUBLINE_TERMINAL_REMOTE=HOST`, a client attaches to `remote/HOST/sock` under the folder of this machine's daemon socket instead of that socket. `remote HOST [COMMAND...]` runs COMMAND (a window when none) with this variable. The new windows and commands a window of this machine starts inherit it.
-- **The relay**: when nothing answers on that socket, the client starts the relay (`remote HOST --relay`) apart. It ends when 60 seconds pass with no connection. On Linux each window may be a process of its own, so the relay is outside the windows.
-- **ssh**: the ssh the relay starts share one connection to each machine with ControlMaster. The master socket is in the relay's folder and stays 60 seconds after the last connection. `ServerAliveInterval` notices a connection that dropped silently within 30 seconds. What ssh says goes to `relay.log` in the relay's folder.
+- **The relay**: when nothing answers on that socket, the client starts the relay (`remote HOST --relay`) apart. It ends when 60 seconds pass with no connection, or at once when it was let go (`Close remote connection`) and no connection is left. On Linux each window may be a process of its own, so the relay is outside the windows.
+- **ssh**: the ssh the relay starts share one connection to each machine with ControlMaster. The master socket is in the relay's folder and ends with the relay. `ServerAliveInterval` notices a connection that dropped silently within 30 seconds. What ssh says goes to `relay.log` in the relay's folder.
 - **The first connection**: `remote HOST` first runs that machine's `subline-terminal --version` through ssh in the terminal the command was typed in. A password or a host key is asked then, and the relay's ssh share that connection. When ssh does not reach the machine or there is no subline-terminal there, it says so and ends.
 - **That machine's end**: `proxy` starts the daemon or hot restarts it into the program installed on that machine, as a window does, and then joins its standard input and output to the daemon socket.
 
@@ -45,8 +45,9 @@ A window attaches to another machine without typing a command too.
 - **A destination typed**: when what is typed is an ssh destination not listed, "Open a window on" it comes last. So that it does not come with any word, it comes only when the text has `@`, `.` or `:`, or nothing else is found.
 - **Reached first**: when one is chosen, the window reaches that machine with ssh on a thread and says it is connecting meanwhile (on the row, in the dialog; on the context line, from the command palette). Once reached, it starts that machine's window (`remote HOST`) apart. When it cannot be reached, the last line ssh said is shown in the same place and no window is started, as a window started with no terminal has nowhere to show a failure.
 - **Passwords**: a window has no terminal, so ssh attaches with a key or an agent, or asks for a password only when it has an askpass program to ask with. An ssh connection to that machine already up (ControlMaster) is used.
-- **Which machine**: a window on another machine puts `HOST: ` before the name in the topbar and before the window's title.
-- **Back to local**: the remote dialog and the command palette of a window on another machine have "Open a local window". It starts a window without the remote variable.
+- **Which machine**: a window on another machine shows `⇄ HOST` on the accent colour beside the topbar's sidebar button, and the sidebar's title is `⇄ HOST · N`. The window's title begins with `HOST: `. While ssh dropped and it attaches again, the topbar says so.
+- **Close remote connection**: it comes first in the remote dialog and the command palette of a window on another machine. It closes this window, starts a window on this machine in its place, and lets the connection to that host go (a `let-go` file in the relay's folder). When no other window uses that host, the relay and the ssh connection end at once; otherwise they end as those windows close. The sessions stay on that machine.
+- **Open a local window**: it leaves the remote window as it is and starts one more window without the remote variable.
 
 ### The client in remote mode
 

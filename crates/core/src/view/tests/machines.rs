@@ -55,8 +55,10 @@ fn a_machine_that_cannot_be_reached_is_said_and_no_window_opens() {
 fn a_window_on_another_machine_names_it_and_offers_one_on_this_machine() {
     let mut rig = Rig::on_machine("box", Start::New(None));
     rig.attached(&["$ "], Modes::default());
-    let name = rig.view.topbar().unwrap().words[1].text.clone();
-    assert!(name.starts_with("box: "), "{name:?}");
+    let bar = rig.view.topbar().unwrap();
+    let pill = bar.buttons.iter().find(|(b, _)| *b == TopButton::Remote).unwrap().1.text.clone();
+    assert_eq!(pill, "⇄ box", "the machine beside the list's button");
+    assert_eq!(bar.words[1].text, "s", "the name as it is");
     assert!(rig.view.window_title.starts_with("box: "), "{:?}", rig.view.window_title);
     rig.view.open_palette();
     let found = rig.view.palette.as_ref().unwrap().found();
@@ -111,7 +113,9 @@ fn the_sidebars_remote_button_brings_up_the_dialog_and_names_the_machine_of_a_wi
     remote.view.set_scale(2.0);
     remote.attached(&["$ "], Modes::default());
     remote.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }]));
-    assert!(side_text(&remote).iter().any(|l| l.contains("⇄ box")), "{:#?}", side_text(&remote));
+    let side = side_text(&remote);
+    assert!(side[0].contains("⇄ box"), "the list's title says whose sessions: {side:#?}");
+    assert!(side.iter().skip(1).any(|l| l.contains("⇄ box")), "and its button: {side:#?}");
 }
 
 #[test]
@@ -136,4 +140,30 @@ fn the_remote_dialog_says_on_the_row_how_the_machine_is_reached_and_stays_when_i
     reach_comes(&mut rig);
     assert_eq!(opened(&mut rig), [Some("box".to_owned())]);
     assert!(rig.view.palette.is_none(), "reached, the dialog goes");
+}
+
+#[test]
+fn closing_the_remote_connection_lets_it_go_and_puts_a_window_on_this_machine_in_its_place() {
+    use crate::command_palette::Entry;
+    let mut rig = Rig::on_machine("box", Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.open_remote();
+    assert_eq!(listed(&rig).first().map(|(e, ..)| e.clone()), Some(Entry::CloseRemote), "first");
+    press_key(&mut rig, Keysym::Return);
+    assert_eq!(*rig.let_go.borrow(), ["box"]);
+    let effects = rig.view.effects();
+    assert!(effects.iter().any(|e| matches!(e, Effect::OpenMachine(None))) && effects.iter().any(|e| matches!(e, Effect::Close)), "{effects:?}");
+}
+
+#[test]
+fn the_remote_dialog_says_what_a_host_is_while_nothing_is_typed() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.open_remote();
+    let line = rig.view.probe_state().context.unwrap().0;
+    assert!(line.contains(lang::t().remote_hint), "{line:?}");
+    rig.view.palette.as_mut().unwrap().typed("ssh://me@box:2222");
+    assert!(!rig.view.probe_state().context.unwrap().0.contains(lang::t().remote_hint));
+    let (entry, ..) = listed(&rig).last().unwrap().clone();
+    assert_eq!(entry, crate::command_palette::Entry::Machine("ssh://me@box:2222".into()), "a destination with its port");
 }

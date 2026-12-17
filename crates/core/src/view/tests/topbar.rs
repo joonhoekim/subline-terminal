@@ -32,7 +32,7 @@ fn a_topbar_that_is_the_windows_title_bar_leaves_its_left_to_the_windows_buttons
     let bar = rig.view.topbar().unwrap();
     assert_eq!(bar.buttons[0].1.rect.x, button.x + lead, "the list's button after the window's");
     assert_eq!(bar.words[1].rect.x, name.x + lead, "and the name after it");
-    let first_right = bar.buttons[1..].iter().map(|(_, l)| l.rect.x).fold(f32::MAX, f32::min);
+    let first_right = bar.buttons.iter().filter(|(b, _)| !matches!(b, TopButton::Sidebar | TopButton::Remote)).map(|(_, l)| l.rect.x).fold(f32::MAX, f32::min);
     assert!(bar.words[2].rect.x + bar.words[2].rect.w <= first_right, "the words end before the buttons on the right");
     left_press(&mut rig, empty);
     assert!(moved(&mut rig));
@@ -162,7 +162,7 @@ fn a_split_window_has_a_button_left_of_the_split_button_that_starts_resizing_the
     split_by_key(&mut rig, "t");
     let two = buttons(&rig);
     let at = |list: &[(TopButton, Rect)], which| list.iter().find(|(b, _)| *b == which).unwrap().1;
-    for which in [TopButton::Split, TopButton::History, TopButton::Find, TopButton::Remote, TopButton::More] {
+    for which in [TopButton::Split, TopButton::History, TopButton::Find, TopButton::More] {
         assert_eq!(at(&two, which), at(&one, which), "{which:?} stays where it was");
     }
     let resize = at(&two, TopButton::Resize);
@@ -278,7 +278,8 @@ fn editorial_places_the_folder_after_the_shaped_title_before_the_buttons() {
     assert!(matches!(heading.lettering, Lettering::Inline { underline: Some(_), .. }));
     assert!(matches!(path.lettering, Lettering::Inline { mono: true, underline: None, .. }));
     assert_eq!(heading.rect.tuple(), path.rect.tuple());
-    assert!(bar.buttons[1..].iter().all(|(_, button)| button.rect.x >= path.rect.right()));
+    let right = bar.buttons.iter().filter(|(b, _)| !matches!(b, TopButton::Sidebar | TopButton::Remote));
+    assert!(right.into_iter().all(|(_, button)| button.rect.x >= path.rect.right()));
     rig.frame();
 }
 

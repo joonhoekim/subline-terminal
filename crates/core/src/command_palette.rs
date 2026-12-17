@@ -24,6 +24,9 @@ pub(crate) enum Entry {
     Edition(Edition),
     /// A window on this machine's daemon, the window being on another's.
     Local,
+    /// This window, on another machine's daemon, closed for one on this machine's, the
+    /// connection let go.
+    CloseRemote,
     /// A window on another machine's daemon: an ssh destination.
     Machine(String),
 }
@@ -106,17 +109,19 @@ impl Commands {
         });
         let themes =
             themes.into_iter().map(|name| Item { entry: Entry::Theme(name.clone()), words: name, side: t().kind_theme.into(), also: "", alarm: false });
+        let close = remote.then(|| Item { entry: Entry::CloseRemote, words: t().close_remote.into(), side: t().kind_remote.into(), also: "", alarm: false });
         let this = remote.then(|| Item { entry: Entry::Local, words: t().open_local.into(), side: t().kind_remote.into(), also: "", alarm: false });
         let machines = machines.iter().map(|host| machine(host));
-        let items = actions.chain(layouts).chain(sessions).chain(this).chain(machines).chain(settings).chain(editions).chain(themes).collect();
+        let items = actions.chain(layouts).chain(sessions).chain(close).chain(this).chain(machines).chain(settings).chain(editions).chain(themes).collect();
         Self { kind: Kind::All, query: String::new(), items, selected: 0, reach: None }
     }
 
     /// The remote dialog: `machines` to open a window on, and this machine when the window
     /// is on another (`remote`), first.
     pub(crate) fn machines(machines: &[String], remote: bool) -> Self {
+        let close = remote.then(|| Item { entry: Entry::CloseRemote, words: t().close_remote.into(), side: String::new(), also: "", alarm: false });
         let this = remote.then(|| Item { entry: Entry::Local, words: t().open_local.into(), side: String::new(), also: "", alarm: false });
-        let items = this.into_iter().chain(machines.iter().map(|host| Item { side: String::new(), ..machine(host) })).collect();
+        let items = close.into_iter().chain(this).chain(machines.iter().map(|host| Item { side: String::new(), ..machine(host) })).collect();
         Self { kind: Kind::Remote, query: String::new(), items, selected: 0, reach: None }
     }
 
@@ -139,7 +144,8 @@ impl Commands {
         let mut found: Vec<(Item, Vec<usize>)> = found.into_iter().map(|(_, i, at)| (self.said(self.items[i].clone()), at)).collect();
         let host = self.query.trim();
         let listed = self.items.iter().any(|item| item.entry == Entry::Machine(host.to_owned()));
-        let destination = host.chars().all(|c| c.is_ascii_alphanumeric() || "._-@:[]%".contains(c));
+        // A Host of ssh's settings, `user@host`, or `ssh://user@host:port`.
+        let destination = host.chars().all(|c| c.is_ascii_alphanumeric() || "._-@:[]%/".contains(c));
         // A word alone would add a window on that machine to what any word finds, but in the
         // remote dialog a word is a machine.
         let meant = self.kind == Kind::Remote || host.contains(['@', '.', ':']) || found.is_empty();

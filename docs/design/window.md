@@ -32,7 +32,7 @@ The topbar shows the current session in place of the window's title. There is no
 
 What it shows:
 
-- From the left, `[sidebar button] name · folder · running program · Ended (code N)`. The last part is there only when the session has ended.
+- From the left, `[sidebar button] [remote] name · folder · running program · Ended (code N)`. The last part is there only when the session has ended.
 - When the program tells its progress (OSC 9;4, [Programs](programs.md)), the progress is written beside the program's name and also drawn as a bar along the topbar's lower side.
 - While the sidebar is collapsed it also shows a summary of the badges of the sessions this window does not show: the number of sessions that are waiting, done or error (`? 2`), bells and notifications (`! 2`), unseen output (`• 2`).
 - While one pane is shown alone, the mark of that is here too ([Panes](panes.md)).
@@ -46,7 +46,8 @@ The folder:
 The buttons:
 
 - The button at the left end collapses the sidebar and brings it back.
-- At the right are the buttons for splitting, the command history, find, remote (a screen: [Opening a remote window](#opening-a-remote-window)) and the command palette (`>_`). When the window decorations are `client`, the close button comes to the right of them.
+- The remote, right of the sidebar button, is which machine's daemon the window is attached to. On a window on another machine it is `⇄ HOST` on the accent colour (with ` · connecting again` while it connects again), and on this machine's a button shaped as a screen. Pressing it brings up [Opening a remote window](#opening-a-remote-window).
+- At the right are the buttons for splitting, the command history, find and the command palette (`>_`). When the window decorations are `client`, the close button comes to the right of them.
 - When there are two panes or more, a button for folding panes and one for resizing them come to the left of the split button. Pressing them is the same as `fold-panes` and `resize-panes` with their keys. While the panes are [folded](panes.md#folded-panes) the folding button is lit and shows the icon that opens them. They come and go, so they are at the left end of the group, and the other buttons do not move.
 - The buttons are one set of single-colour icons that the window draws.
 
@@ -204,8 +205,9 @@ How the settings page writes to the file:
 
 A dialog that opens a window attached to another machine's daemon. It is the command palette's look and keys, with the hosts alone.
 
-- The topbar's remote button, the [⇄ Remote] button at the bottom of the sidebar, and `remote` (no key by default) bring it up. Pressing the topbar's button again puts it away.
-- The context line begins with `Remote › `. On a window on another machine, "Open a local window" comes first.
+- The topbar's remote, the [⇄ Remote] button at the bottom of the sidebar, and `remote` (no key by default) bring it up. Pressing the topbar's remote again puts it away.
+- The context line begins with `Remote › `. While nothing is typed, how a host is written (`user@host`, `ssh://user@host:port`, a Host of `~/.ssh/config`) follows the cursor.
+- On a window on another machine, "Close remote connection" and "Open a local window" come first ([Sessions on another machine](remote.md#from-a-window)).
 - What is typed comes last as a host, a single word too ("New host" at its right). Unlike the palette, it comes also when other things are found.
 - When one is chosen with Enter or a press, the dialog stays and the row says "Connecting…" at its right. Once attached, the dialog goes and that machine's window comes up. When it cannot attach, the row's right says the last line ssh said in red, and the dialog stays so that the destination can be changed and chosen again. Typing clears what the row said.
 - Which machines are listed and how they are attached to is in [Sessions on another machine](remote.md#from-a-window).
