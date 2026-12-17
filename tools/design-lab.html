@@ -46,7 +46,10 @@ footer { margin-top:22px; line-height:1.8 }
 <header><h1>Design Lab</h1><code>subline-terminal　/　@size@</code></header>
 <nav>
   <section id="scene" aria-label="Scene">
-    <button value="panes">Panes</button><button value="sessions">Sessions</button><button value="commands">Commands</button><button value="settings">Settings</button><button value="history">History</button><button value="editions">Editions</button>
+    <button value="panes">Panes</button><button value="sessions">Sessions</button><button value="commands">Commands</button><button value="settings">Settings</button><button value="history">History</button><button value="editions">Editions</button><button value="focus">Focus</button>
+  </section>
+  <section id="time" aria-label="Time since pane focus changed" hidden>
+    <button value="0">0 ms</button><button value="90">90 ms</button><button value="180">180 ms</button><button value="320">320 ms</button>
   </section>
   <section id="view" aria-label="Comparison">
     <button value="both">Side by side</button><button value="a">A</button><button value="b">B</button>
@@ -74,7 +77,7 @@ footer { margin-top:22px; line-height:1.8 }
     <div class="pane" role="region" aria-label="Image B"><a target="_blank" rel="noopener"><img alt=""></a></div>
   </figure>
 </main>
-<footer><span>1–6　Scene　　 A / B　Focus　　 Space　Compare</span><span>In pixel modes, scroll either image to pan both.</span></footer>
+<footer><span>1–7　Scene　　 A / B　Solo　　 Space　Compare</span><span>In pixel modes, scroll either image to pan both.</span></footer>
 <script>
 const main = document.querySelector('main');
 const [width, height] = main.dataset.pixels.split(' ').map(Number);
@@ -98,6 +101,7 @@ const sides = [...document.querySelectorAll('#variants select')].map((picker, i)
 document.querySelector('#variants').hidden = sides[0].picker.length <= 2;
 
 let scene = 'panes';
+let elapsed = '0';
 let zoom = 0;
 let factor = 1;
 let offset = [0, 0];
@@ -105,9 +109,10 @@ const aligned = new WeakMap();
 
 function showImage({picker, img, name, links}) {
   const label = picker.selectedOptions[0].textContent;
-  const src = `${picker.value}-${scene}.png`;
+  const frame = scene === 'focus' ? `focus-${elapsed}` : scene;
+  const src = `${picker.value}-${frame}.png`;
   name.textContent = label;
-  img.alt = `${label} — ${scene}`;
+  img.alt = `${label} — ${frame}`;
   img.src = src;
   for (const link of links) link.href = src;
 }
@@ -145,6 +150,10 @@ function select(group, value) {
   }
   if (group === 'scene') {
     scene = value;
+    document.querySelector('#time').hidden = scene !== 'focus';
+    sides.forEach(showImage);
+  } else if (group === 'time') {
+    elapsed = value;
     sides.forEach(showImage);
   } else if (group === 'view') {
     main.dataset.view = value;
@@ -163,7 +172,7 @@ function select(group, value) {
 for (const button of document.querySelectorAll('nav button')) {
   button.onclick = () => select(button.parentElement.id, button.value);
 }
-const shortcuts = {1: ['scene', 'panes'], 2: ['scene', 'sessions'], 3: ['scene', 'commands'], 4: ['scene', 'settings'], 5: ['scene', 'history'], 6: ['scene', 'editions'],
+const shortcuts = {1: ['scene', 'panes'], 2: ['scene', 'sessions'], 3: ['scene', 'commands'], 4: ['scene', 'settings'], 5: ['scene', 'history'], 6: ['scene', 'editions'], 7: ['scene', 'focus'],
                    ' ': ['view', 'both'], a: ['view', 'a'], b: ['view', 'b']};
 document.addEventListener('keydown', event => {
   if (event.metaKey || event.ctrlKey || event.altKey || event.target.closest?.('select')) return;
@@ -181,6 +190,7 @@ function watchDensity() {
   }, {once:true});
 }
 watchDensity();
+select('time', '0');
 select('scene', 'panes');
 select('view', 'both');
 select('zoom', '0');

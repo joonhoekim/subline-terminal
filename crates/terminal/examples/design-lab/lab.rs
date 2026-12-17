@@ -8,7 +8,7 @@ use std::{
     io::{self, BufWriter},
     path::{Path, PathBuf},
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use subline_terminal_core::{
@@ -140,7 +140,11 @@ pub(super) fn run() -> Result<()> {
     single.heard(studio, Some(Notice::History(content::history())));
     save(&mut single, &mut renderer, &out.join("history.png"))?;
     let search = if config.text_of("ui.edition").as_deref() == Some("custom") { "ui.style" } else { "ui.edition" };
-    let (mut panes, _) = window(split(), config, size, scale)?;
+    let (mut panes, _) = window(split(), config.clone(), size, scale)?;
+    let start = Instant::now();
+    panes.animate(start);
+    let settled = start + Duration::from_secs(1);
+    panes.animate(settled);
     save(&mut panes, &mut renderer, &out.join("panes.png"))?;
     panes.act(Action::OpenConfig);
     panes.input_method(String::new(), Some(search.into()));
@@ -152,7 +156,15 @@ pub(super) fn run() -> Result<()> {
         panes.input_method(String::new(), Some("ui.edition".into()));
     }
     panes.key(&Key { keysym: Keysym::Return, utf8: None }, Default::default());
-    save(&mut panes, &mut renderer, &out.join("editions.png"))
+    save(&mut panes, &mut renderer, &out.join("editions.png"))?;
+
+    let (mut focus, _) = window(split(), config, size, scale)?;
+    focus.act(Action::NextPane);
+    for ms in [0, 90, 180, 320] {
+        focus.animate(settled + Duration::from_millis(ms));
+        save(&mut focus, &mut renderer, &out.join(format!("focus-{ms}.png")))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
