@@ -18,6 +18,14 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 | Opening the scrollback in a TUI editor | `open-scrollback` and `open-output` open the file with the program of `open.file` (most often a GUI app) ([Around the terminal](design/window.md)). The user's editor (nvim and others) is to start as a session that covers the pane and open the file at the row being looked at. The editor is not started ahead: handing a file to an editor already running is done differently by each editor (nvim's `--listen` and others), so it would depend on particular programs. If starting is slow, it is measured first |
 | Measuring the delay from a key to the screen | There is no tool that measures it. `tools/bench.sh` measures only the throughput of large output ([Testing](testing.md#throughput)) |
 
+## Visual design experiments
+
+The aim is a terminal that stays comfortable over long sessions and is a pleasure to open every day. Keep the current window as a reference. Vary not only colour but also type, spacing and how the window shows the status of sessions and panes.
+
+Start with a way to compare designs side by side (Design Lab). Use the terminal's own renderer to draw the same sessions and output in each design. One session list might use a pixel font and small indicator lights like a workstation. Another might set session names in a serif face and arrange them like the contents page of a book.
+
+Change drawing and layout as each design needs. Choose the next experiment from feedback after using the design and from what the changes make possible. Share code once several designs show what they need in common.
+
 ## Later
 
 - subline integration: a list of sessions in the subline shell. It uses the daemon's list request as it is.
