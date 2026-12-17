@@ -192,7 +192,9 @@ pub struct Words {
     pub(crate) meter_labels: [&'static str; 4],
 
     // The settings.
-    pub(crate) group_text: &'static str,
+    pub(crate) group_appearance: &'static str,
+    pub(crate) no_settings: &'static str,
+    pub(crate) clear_search: &'static str,
     /// What Tab goes to on the settings' page: the next group.
     pub(crate) section: &'static str,
     pub(crate) group_colors: &'static str,
@@ -224,7 +226,7 @@ pub struct Words {
     pub(crate) value: &'static str,
     pub(crate) now: fn(&str) -> String,
     pub(crate) file: fn(&str) -> String,
-    pub(crate) on_off: &'static str,
+    pub(crate) on_off: [&'static str; 2],
     pub(crate) keys_range: &'static str,
     pub(crate) text_range: &'static str,
     pub(crate) applies_soon: &'static str,

@@ -69,9 +69,9 @@ fn named(i: usize) -> String {
 /// A group of the page's entries, in the page's order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Group {
+    Appearance,
     Start,
     Programs,
-    Text,
     Colors,
     Window,
     Prompt,
@@ -80,13 +80,16 @@ pub(crate) enum Group {
     Keys,
 }
 
+/// Keep the complete design next to the controls that can be mixed independently.
+const APPEARANCE: &[&str] = &["ui.edition", "ui.style", "colors.theme", "font", "size", "line_height", "ui.font", "ui.scale", "ui.sidebar_width", "ui.motion"];
+
 impl Group {
-    const ALL: [Self; 9] = [Self::Start, Self::Programs, Self::Text, Self::Colors, Self::Window, Self::Prompt, Self::Agents, Self::Language, Self::Keys];
+    const ALL: [Self; 9] = [Self::Appearance, Self::Start, Self::Programs, Self::Colors, Self::Window, Self::Prompt, Self::Agents, Self::Language, Self::Keys];
 
     /// The group the setting at `key` is listed in, by the table it is in.
     fn of(key: &str) -> Self {
-        if matches!(key, "ui.edition" | "ui.style" | "ui.motion" | "ui.sidebar_width") {
-            return Self::Window;
+        if APPEARANCE.contains(&key) {
+            return Self::Appearance;
         }
         match key.split('.').next() {
             Some("keys") => Self::Keys,
@@ -96,8 +99,7 @@ impl Group {
             Some("agents") => Self::Agents,
             Some("language") => Self::Language,
             Some("start") => Self::Start,
-            Some("shell" | "open") => Self::Programs,
-            _ => Self::Text,
+            _ => Self::Programs,
         }
     }
 
@@ -106,7 +108,7 @@ impl Group {
         match self {
             Self::Start => t().group_start,
             Self::Programs => t().group_programs,
-            Self::Text => t().group_text,
+            Self::Appearance => t().group_appearance,
             Self::Colors => t().group_colors,
             Self::Window => t().group_window,
             Self::Prompt => t().group_prompt,
@@ -201,7 +203,7 @@ fn entries() -> Vec<Entry> {
         let category = Category::of(name);
         out.push(Entry { key: format!("keys.{name}"), about: about.to_string(), kind: Kind::Keys, default, unit: "", group: Group::Keys, category, from: 0 });
     }
-    out.sort_by_key(|e| (e.group, e.category));
+    out.sort_by_key(|e| (e.group, e.category, APPEARANCE.iter().position(|&key| key == e.key)));
     out
 }
 
@@ -209,6 +211,10 @@ fn entries() -> Vec<Entry> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Hit {
     Entry(usize),
+    /// Click the value to edit it or step it without a separate selection click.
+    Value(usize),
+    Step(usize, i32),
+    ClearSearch,
     /// A line of the list at the left.
     Section(Section),
     /// A colour of a palette's line: the entry, and which of its eight.
@@ -367,19 +373,35 @@ impl Settings {
 
     fn found(&self) -> Vec<usize> {
         let q = tui::query(&self.query);
+        if q.is_empty() {
+            return (0..self.entries.len()).collect();
+        }
+        let term = self.query.trim();
+        if term.contains('.')
+            && let Some(i) = self.entries.iter().position(|e| e.key.eq_ignore_ascii_case(term))
+        {
+            return vec![i];
+        }
         let mut found: Vec<(i32, usize)> = self
             .entries
             .iter()
             .enumerate()
             .filter_map(|(i, e)| {
+                let named = match e.key.as_str() {
+                    "ui.edition" => Edition::NAMES.iter().any(|name| name.eq_ignore_ascii_case(term)),
+                    "ui.style" => config::Style::NAMES.iter().any(|name| name.eq_ignore_ascii_case(term)),
+                    "colors.theme" => crate::color_themes::COLOR_THEMES.iter().any(|(name, _)| name.eq_ignore_ascii_case(term)),
+                    _ => false,
+                };
+                if named {
+                    return Some((i32::MAX, i));
+                }
                 let key = fuzzy(&q, &e.key).map(|(s, _)| s + 10);
                 let name = fuzzy(&q, label(&e.key)).map(|(s, _)| s + 5);
                 key.max(name).max(fuzzy(&q, &e.about).map(|(s, _)| s)).map(|s| (s, i))
             })
             .collect();
-        if !q.is_empty() {
-            found.sort_by_key(|&(s, i)| (-s, i));
-        }
+        found.sort_by_key(|&(s, i)| (-s, i));
         found.into_iter().map(|(_, i)| i).collect()
     }
 
@@ -591,6 +613,21 @@ impl Settings {
         self.tinted(was, done)
     }
 
+    fn clear_search(&mut self) {
+        self.selected = self.found().get(self.selected).copied().unwrap_or(0);
+        self.query.clear();
+        self.turned.follows = true;
+        self.line_error = None;
+    }
+
+    fn select(&mut self, i: usize) {
+        self.selected = i;
+        self.editing = None;
+        self.recording = false;
+        self.bars = None;
+        self.line_error = None;
+    }
+
     fn acted(&mut self, what: Hit) -> Option<Done> {
         if let Some(g) = &mut self.gallery {
             match what {
@@ -613,10 +650,20 @@ impl Settings {
                 if (i, swatch) == (self.selected, self.swatch) {
                     return self.edit();
                 }
-                (self.selected, self.swatch) = (i, swatch);
-                self.editing = None;
-                self.recording = false;
-                self.line_error = None;
+                self.select(i);
+                self.swatch = swatch;
+                None
+            }
+            Hit::Value(i) => {
+                self.select(i);
+                self.edit()
+            }
+            Hit::Step(i, by) => {
+                self.select(i);
+                self.nudge(by)
+            }
+            Hit::ClearSearch => {
+                self.clear_search();
                 None
             }
             Hit::Section(section) => {
@@ -719,10 +766,7 @@ impl Settings {
             Keysym::Left => return self.nudge(-1),
             Keysym::Right => return self.nudge(1),
             Keysym::Return | Keysym::KP_Enter => return self.edit(),
-            Keysym::Escape if !self.query.is_empty() => {
-                self.query.clear();
-                self.selected = 0;
-            }
+            Keysym::Escape if !self.query.is_empty() => self.clear_search(),
             Keysym::Escape => return Some(Done::Close),
             Keysym::BackSpace => {
                 self.query.pop();

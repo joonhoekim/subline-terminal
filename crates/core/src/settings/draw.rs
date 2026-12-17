@@ -139,7 +139,11 @@ impl Settings {
         if self.chosen().is_some() {
             keys.push((self.short(Local::SettingsDefault), t().default_short, Some(Hit::Default)));
         }
-        keys.push(("Esc".into(), t().back, Some(Hit::Back)));
+        if self.query.is_empty() {
+            keys.push(("Esc".into(), t().back, Some(Hit::Back)));
+        } else {
+            keys.push(("Esc".into(), t().clear_search, Some(Hit::ClearSearch)));
+        }
         keys.retain(|(key, ..)| !key.is_empty());
         keys
     }
@@ -164,8 +168,20 @@ impl Settings {
             c.put(1, at..cols - 1, &said, RED, Color::Background, flags::BOLD);
         } else if self.gallery.is_some() {
             let hint = (t().now)(&self.chosen().map(|e| self.shown(e).0).unwrap_or_default());
-            c.put(1, cols.saturating_sub(2 + width(&hint))..cols - 1, &hint, DIM, Color::Background, 0);
+            let start = cols.saturating_sub(2 + width(&hint));
+            if start > width(&line) + 3 {
+                c.put(1, start..cols - 1, &hint, DIM, Color::Background, 0);
+            }
         } else if self.editing.is_none() && !self.recording {
+            if !self.query.is_empty() {
+                let count = format!("{}  ×", self.found().len());
+                let x = cols.saturating_sub(width(&count) + 2);
+                if x > width(&line) + 3 {
+                    c.put(1, x..cols - 1, &count, ACCENT, Color::Background, flags::BOLD);
+                    c.hit(1, x..cols - 1, H::from(Hit::ClearSearch));
+                }
+                return;
+            }
             // The file, whole from its end while there is room: a press opens it.
             let room = (cols - 2).saturating_sub(2 + width(&line) + 4 + width(&(t().file)("")));
             let hint = (t().file)(&tui::fit_end(&tui::tilde(&self.path.display().to_string()), room));
@@ -182,6 +198,17 @@ impl Settings {
     /// a search found is listed whole.
     fn draw_entries<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, (top, bottom): (usize, usize), (x, end): (usize, usize), grouped: bool) {
         let found = self.found();
+        if found.is_empty() {
+            c.put(top, x + 2..end, t().no_settings, Color::Foreground, Color::Background, flags::BOLD);
+            if top + 1 < bottom {
+                let last = c.put(top + 1, x + 2..end, &format!("Esc  {}", t().clear_search), ACCENT, Color::Background, 0);
+                c.hit(top + 1, x + 2..last, H::from(Hit::ClearSearch));
+            }
+            self.turned.first.set(0);
+            self.turned.most.set(0);
+            self.turned.room.set(0);
+            return;
+        }
         let selected = self.selected.min(found.len().saturating_sub(1));
         let only = self.chosen().map(Entry::section).filter(|_| grouped && self.query.is_empty());
         let mut lines: Vec<Line> = Vec::new();
@@ -240,7 +267,7 @@ impl Settings {
                     return;
                 }
                 let col = c.put(r, x + 2..end, &fit(called, end.saturating_sub(x + 3)), fg, bg, bold);
-                if col + 2 + width(&e.key) < end {
+                if (!self.query.is_empty() || e.group != Group::Appearance) && col + 2 + width(&e.key) < end {
                     c.put(r, col + 2..end, &e.key, DIM, bg, 0);
                 }
             };
@@ -265,14 +292,33 @@ impl Settings {
             }
             let (value, set) = self.shown(e);
             let value = if e.unit.is_empty() { value } else { format!("{value} {}", e.unit) };
-            let value = fit(&value, ((end - x) / 2).saturating_sub(2));
-            let vcol = end.saturating_sub(width(&value) + 2);
+            let number = matches!(e.kind, Kind::Number { .. }) && end - x >= 30;
+            let suffix = if number {
+                " + "
+            } else if Listed::of(e.kind).is_some() {
+                " ▼ "
+            } else {
+                ""
+            };
+            let right = end - 2 - width(suffix);
+            let value = if matches!(e.kind, Kind::Bool { .. }) { format!("[{}]", t().on_off[usize::from(value != "true")]) } else { value };
+            let value = fit(&value, ((end - x) / 2).saturating_sub(if number { 4 } else { 2 }));
+            let vcol = right.saturating_sub(width(&value));
+            let start = if number { vcol - 3 } else { vcol };
             // A colour's swatch stands before its value.
-            name(c, if matches!(e.kind, Kind::Color { .. }) { vcol.saturating_sub(3) } else { vcol });
+            name(c, if matches!(e.kind, Kind::Color { .. }) { vcol.saturating_sub(3) } else { start });
             if let (Kind::Color { .. }, Some(rgb)) = (e.kind, typed.or_else(|| hex(&value))) {
                 c.put(r, vcol.saturating_sub(3)..end, "██", rgb, bg, 0);
             }
-            c.put(r, vcol..end - 1, &value, if set { Color::Foreground } else { DIM }, bg, 0);
+            let fg = if chosen || set { ACCENT } else { Color::Foreground };
+            c.put(r, vcol..right, &value, fg, bg, if chosen { flags::BOLD } else { 0 });
+            c.put(r, right..end - 1, suffix, ACCENT, bg, 0);
+            c.hit(r, vcol..end - 1, H::from(Hit::Value(k)));
+            if number {
+                c.put(r, start..vcol, " − ", ACCENT, bg, 0);
+                c.hit(r, start..vcol, H::from(Hit::Step(k, -1)));
+                c.hit(r, right..end - 1, H::from(Hit::Step(k, 1)));
+            }
         }
         more_marks(c, (top, bottom), end, first, lines.len().saturating_sub(first + room));
         scrollbar(c, end - 1, (top, bottom), (first, room, lines.len()));
@@ -353,8 +399,8 @@ impl Settings {
         let range = match e.kind {
             Kind::Number { min, max, .. } => format!("{min}~{max} {}", e.unit),
             Kind::Choice { names: choices, .. } => choices.join(" · "),
-            Kind::Theme { .. } | Kind::ColorTheme { .. } | Kind::Font { .. } => Listed::of(e.kind).map(|list| list.names().join(" · ")).unwrap_or_default(),
-            Kind::Bool { .. } => t().on_off.into(),
+            Kind::Theme { .. } | Kind::ColorTheme { .. } | Kind::Font { .. } => String::new(),
+            Kind::Bool { .. } => t().on_off.join(" · "),
             Kind::Color { .. } | Kind::Colors => "#rrggbb".into(),
             Kind::Keys => t().keys_range.into(),
             Kind::Text { .. } => t().text_range.into(),
@@ -373,9 +419,40 @@ impl Settings {
             _ => self.default_of(e),
         };
         // What is left of the column, while it lasts: a colour's bars may have taken it.
-        let lines = [(t().default_is)(if default.is_empty() { t().automatic } else { &default }), fit(&(t().values)(&range), end - x)];
-        for (row, line) in (r..bottom).zip(lines) {
-            c.put(row, x..end, &line, DIM, Color::Background, 0);
+        let default = (t().default_is)(if default.is_empty() { t().automatic } else { &default });
+        if r < bottom {
+            c.put(r, x..end, &fit(&default, end - x), Color::Foreground, Color::Background, 0);
+            r += 1;
+        }
+        if !matches!(e.kind, Kind::Font { .. } | Kind::Theme { .. } | Kind::ColorTheme { .. }) {
+            for line in wrap(&(t().values)(&range), end - x) {
+                if r >= bottom {
+                    break;
+                }
+                c.put(r, x..end, &line, DIM, Color::Background, 0);
+                r += 1;
+            }
+        }
+        if self.editing.is_none() && !self.recording {
+            let mut col = x;
+            r += 1;
+            for (_, words, hit) in self.buttons() {
+                let Some(hit) = hit else { continue };
+                if matches!(hit, Hit::Back | Hit::ClearSearch) {
+                    continue;
+                }
+                let button = format!(" {words} ");
+                if col + width(&button) > end {
+                    r += 1;
+                    col = x;
+                }
+                if r >= bottom {
+                    break;
+                }
+                let last = c.put(r, col..end, &button, ACCENT, SURFACE, flags::BOLD);
+                c.hit(r, col..last, H::from(hit));
+                col = last + 1;
+            }
         }
     }
 
@@ -495,8 +572,12 @@ impl Settings {
     /// sight.
     fn draw_gallery<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize, g: &Gallery) {
         let (cols, rows) = (c.cols, c.rows);
-        let bottom = rows - 2;
+        let extra_keys = g.what == Listed::Colors && g.naming.is_none() && cols < 44 && rows >= top + 6;
+        let bottom = rows - 2 - usize::from(extra_keys);
         c.put(2, 0..cols, &format!("├{}┤", "─".repeat(cols - 2)), DIM, Color::Background, 0);
+        if extra_keys {
+            c.put(bottom, 0..cols, &format!("├{}┤", "─".repeat(cols - 2)), DIM, Color::Background, 0);
+        }
         // Beside the colour themes, when there is room: a scene drawn in the palette's own colours,
         // which the preview (P) shows in the theme chosen.
         let scene = g.what == Listed::Colors && cols >= 100;
@@ -509,6 +590,9 @@ impl Settings {
             }
             let state = if g.preview { t().preview_on } else { t().preview_off };
             c.put(top, right + 2..cols - 1, state, if g.preview { crate::tui::GREEN } else { DIM }, Color::Background, flags::BOLD);
+            if g.naming.is_none() {
+                c.hit(top, right + 1..cols - 1, H::from(Hit::Preview));
+            }
             for (n, line) in crate::color_themes::scene().iter().enumerate() {
                 if top + 2 + n >= bottom {
                     break;
@@ -519,60 +603,70 @@ impl Settings {
         let found = g.found();
         let selected = g.selected.min(found.len().saturating_sub(1));
         let now = self.chosen().map(|e| self.now(e)).unwrap_or_default();
-        let cards: Vec<(String, Vec<String>)> = found.iter().map(|n| g.card(n)).collect();
-        // Fonts are many and a line each; a theme has its sample under it and a line between.
+        let cards: Vec<_> = found.iter().map(|n| g.card(n, right.saturating_sub(4))).collect();
         let font = matches!(g.what, Listed::Fonts | Listed::UiFonts);
-        let height = |k: usize| if font { 2 } else { 2 + cards[k].1.len().max(1) };
-        let room = bottom - top;
-        // A card's last row is the line between it and the next: the last one shown needs none.
-        let fits = |cards: std::ops::RangeInclusive<usize>| cards.map(height).sum::<usize>() <= room + 1;
-        let mut most = found.len().saturating_sub(1);
-        while most > 0 && fits(most - 1..=found.len() - 1) {
-            most -= 1;
-        }
-        let mut first = g.turned.first.get().min(most);
-        if g.turned.follows {
-            first = first.min(selected);
-            while first < selected && !fits(first..=selected) {
-                first += 1;
+        let end = right.saturating_sub(1);
+        let room = bottom.saturating_sub(top);
+        let mark = if end >= 25 { t().now_mark } else { "●" };
+        let title_end = |k: usize| if found[k] == now { end.saturating_sub(width(mark) + 1) } else { end };
+        let stacked = |k: usize| !cards[k].0.is_empty() && width(&found[k]) + 2 + width(&cards[k].0) > title_end(k).saturating_sub(3);
+        let specimen = |k: usize| g.what == Listed::Fonts && k == selected;
+        let height = |k: usize| (1 + usize::from(stacked(k)) + cards[k].1.len() + usize::from(specimen(k))).min(room);
+        let first_for = |last: usize| {
+            let mut first = last;
+            let mut used = height(last);
+            while first > 0 && used + 1 + height(first - 1) <= room {
+                used += 1 + height(first - 1);
+                first -= 1;
             }
+            first
+        };
+        let most = if found.is_empty() { 0 } else { first_for(found.len() - 1) };
+        let mut first = g.turned.first.get().min(most);
+        if g.turned.follows && !found.is_empty() {
+            first = first.clamp(first_for(selected), selected);
         }
         g.turned.first.set(first);
         g.turned.most.set(most);
         let mut r = top;
         let mut last = first;
         for (k, (name, (about, lines))) in found.iter().zip(&cards).enumerate().skip(first) {
-            if r + height(k) - 1 > bottom {
+            let after = r + height(k);
+            if r >= bottom || after > bottom {
                 break;
             }
             last = k + 1;
-            let chosen = k == selected;
-            let rows_of = r..r + height(k) - 1;
-            c.fill(r, 1..right, if chosen { SURFACE } else { Color::Background });
-            let col = c.put(r, 3..right, name, if chosen { ACCENT } else { Color::Foreground }, if chosen { SURFACE } else { Color::Background }, flags::BOLD);
-            let mark = if *name == now { t().now_mark } else { "" };
-            let about_end = right.saturating_sub(2 + width(mark));
-            c.put(
-                r,
-                col + 2..about_end,
-                &fit(about, about_end.saturating_sub(col + 2)),
-                if chosen || g.what == Listed::Choice(crate::edition::Edition::NAMES) { Color::Foreground } else { DIM },
-                if chosen { SURFACE } else { Color::Background },
-                0,
-            );
-            if !mark.is_empty() {
-                c.put(r, about_end + 1..right, mark, crate::tui::GREEN, if chosen { SURFACE } else { Color::Background }, flags::BOLD);
+            let candidate = k == selected;
+            let bg = if candidate { SURFACE } else { Color::Background };
+            c.fill(r, 1..end, bg);
+            let name_end = title_end(k);
+            c.put(r, 3..name_end, &fit(name, name_end.saturating_sub(3)), Color::Foreground, bg, flags::BOLD);
+            if *name == now {
+                c.put(r, name_end + 1..end, mark, crate::tui::GREEN, bg, flags::BOLD);
             }
-            for (n, line) in lines.iter().enumerate() {
-                c.put_sgr(r + 1 + n, 5..right - 1, line);
-            }
-            for row in rows_of {
-                if chosen {
-                    c.put(row, 1..right, "▌", ACCENT, if row == r { SURFACE } else { Color::Background }, 0);
+            let mut next = r + 1;
+            if stacked(k) {
+                if next < after {
+                    c.put(next, 3..end, &fit(about, end.saturating_sub(3)), Color::Foreground, Color::Background, 0);
+                    next += 1;
                 }
-                c.hit(row, 1..right, H::from(Hit::Theme(k)));
+            } else {
+                c.put(r, 5 + width(name)..name_end, about, DIM, bg, 0);
             }
-            r += height(k);
+            for line in lines.iter().take(after - next) {
+                c.put_sgr(next, 3..end, line);
+                next += 1;
+            }
+            if specimen(k) && next < after {
+                c.put(next, 3..end, "Aa 가나 0O 1Il [] {} ->", Color::Foreground, Color::Background, 0);
+            }
+            for row in r..after {
+                if candidate {
+                    c.put(row, 1..end, "▌", ACCENT, if row == r { bg } else { Color::Background }, 0);
+                }
+                c.hit(row, 1..end, H::from(Hit::Theme(k)));
+            }
+            r = after + 1;
         }
         g.turned.room.set(last - first);
         more_marks(c, (top, bottom), right, first, found.len().saturating_sub(last));
@@ -580,12 +674,13 @@ impl Settings {
         if found.is_empty() {
             c.put(top, 3..right, if font { t().no_font } else { t().no_theme }, DIM, Color::Background, 0);
         }
+        let mut secondary = Vec::new();
         let mut keys = vec![("Enter", t().this_one, Some(H::from(Hit::Edit))), ("Esc", t().stop, Some(H::from(Hit::Back))), ("↑↓", t().choose, None)];
         let (copy, rename, remove) = (self.short(Local::SettingsThemeCopy), self.short(Local::SettingsThemeRename), self.short(Local::SettingsOff));
         if g.naming.is_some() {
             keys = vec![("Enter", t().this_one, None), ("Esc", t().stop, None)];
         } else if g.what == Listed::Colors {
-            keys.insert(1, ("P", t().preview, Some(H::from(Hit::Preview))));
+            keys.insert(2, ("P", t().preview, Some(H::from(Hit::Preview))));
             // A carried theme is copied; one's own is renamed and removed too.
             let own = g.chosen().is_some_and(|n| !color_themes::carried(&n));
             let all = [
@@ -593,12 +688,20 @@ impl Settings {
                 (rename.as_str(), t().rename_session, Hit::ThemeRename),
                 (remove.as_str(), t().remove, Hit::ThemeRemove),
             ];
-            for (n, (key, words, what)) in all.into_iter().enumerate().filter(|(n, (key, ..))| !key.is_empty() && (*n == 0 || own)) {
-                keys.insert(2 + n.min(keys.len() - 2), (key, words, Some(H::from(what))));
+            for (n, (key, words, what)) in all.into_iter().enumerate() {
+                if !key.is_empty() && (n == 0 || own) {
+                    secondary.push((key, words, Some(H::from(what))));
+                }
+            }
+            if extra_keys {
+                c.fill(rows - 2, 0..cols, Color::Background);
+                c.keys(rows - 2, 0..cols, &secondary);
+            } else {
+                keys.splice(3..3, secondary);
             }
         }
         if g.what == Listed::Fonts {
-            keys.insert(1, ("A", if g.all { t().fonts_mono } else { t().fonts_all }, Some(H::from(Hit::AllFonts))));
+            keys.insert(2, ("A", if g.all { t().fonts_mono } else { t().fonts_all }, Some(H::from(Hit::AllFonts))));
         }
         c.keys(rows - 1, 0..cols, &keys);
     }
@@ -616,17 +719,20 @@ mod tests {
         let (mut s, _) = page("");
         let words = |s: &Settings| s.buttons().iter().map(|b| b.1).collect::<Vec<_>>();
         choose(&mut s, "wrap");
-        assert_eq!(words(&s), [t().switch, t().default_short, t().back]);
+        assert_eq!(words(&s), [t().switch, t().default_short, t().clear_search]);
         choose(&mut s, "size");
-        assert_eq!(words(&s), [t().less, t().more, t().type_in, t().default_short, t().back]);
+        assert_eq!(words(&s), [t().less, t().more, t().type_in, t().default_short, t().clear_search]);
         choose(&mut s, "colors.theme");
         assert_eq!(words(&s)[..3], [t().see_all, t().previous, t().next]);
         choose(&mut s, "keys.find");
-        assert_eq!(words(&s), [t().record, t().turn_off, t().default_short, t().back]);
+        assert_eq!(words(&s), [t().record, t().turn_off, t().default_short, t().clear_search]);
         let mut c = Canvas::<Hit>::new(100, 20);
         s.draw(&mut c, 3);
         let bottom: String = c.cells[19 * 100..].iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect();
         assert!(bottom.contains(t().turn_off) && bottom.contains(t().choose), "{bottom}");
+        assert_eq!(c.at(1, 96), Some(Hit::ClearSearch));
+        s.act(Hit::ClearSearch);
+        let (_, c) = rows_of(&s, 100, 20);
         assert_eq!(c.at(1, 96), Some(Hit::File), "the file's path opens it");
         key(&mut s, Keysym::Return, Some("\r"), Modifiers::default());
         assert_eq!(words(&s), [t().stop], "a key is awaited");
@@ -687,7 +793,7 @@ mod tests {
         s.scroll(6.0);
         let turned = lines(&s);
         assert!(!turned.iter().any(|r| r.contains('▌')) && turned[2].contains("↑ +6"), "the chosen one out of sight: {turned:#?}");
-        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("start"), "and still the chosen one");
+        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("ui.edition"), "and still the chosen one");
     }
 
     #[test]
@@ -709,7 +815,12 @@ mod tests {
         lines(&s);
         s.scroll(5000.0);
         key(&mut s, Keysym::Down, None, Modifiers::default());
-        assert!(lines(&s).iter().any(|r| r.contains('▌') && r.contains("shell")), "a key shows what it chose");
+        let (rows, canvas) = rows_of(&s, 100, 20);
+        assert_eq!(s.chosen().unwrap().key, "ui.style");
+        assert!(
+            rows.iter().enumerate().any(|(i, r)| r.contains('▌') && canvas.at(i, 3) == Some(Hit::Entry(s.selected))),
+            "a key shows what it chose: {rows:#?}"
+        );
     }
 
     #[test]
@@ -789,11 +900,64 @@ mod tests {
     }
 
     #[test]
+    fn narrow_edition_cards_keep_the_saved_mark_apart_from_the_candidate_and_its_sample() {
+        let (mut s, _) = page("[editions.editorial]\nfont = 'Family'\nsize = 19\n");
+        choose(&mut s, "ui.edition");
+        s.edit();
+        key(&mut s, Keysym::Down, None, Modifiers::default());
+        let (rows, canvas) = rows_of(&s, 24, 32);
+        let saved = rows.iter().find(|r| r.contains("custom") && r.contains('●')).expect("saved edition");
+        assert!(!saved.contains('▌'));
+        let title = rows.iter().position(|r| r.contains("editorial") && r.contains('▌')).expect("candidate");
+        assert!(!rows[title].contains('●'));
+        assert!(rows[title + 1].contains("Family · 19 px"));
+        assert!(rows[title + 2].contains("Aa"));
+        assert!(rows[title + 3].contains("editorial · paper"));
+        for row in title..=title + 3 {
+            assert_eq!(canvas.at(row, 21), Some(Hit::Theme(1)));
+            assert_eq!(canvas.at(row, 22), None, "the scrollbar is outside the card");
+        }
+    }
+
+    #[test]
+    fn a_narrow_colour_list_fits_every_swatch_and_keeps_the_buttons_clickable() {
+        let s = cards();
+        let (rows, c) = rows_of(&s, 24, 14);
+        assert!(rows.iter().any(|r| r.matches('█').count() == 16));
+        for (row, hit) in [(12, Hit::ThemeCopy), (13, Hit::Edit), (13, Hit::Back), (13, Hit::Preview)] {
+            assert!((0..24).any(|col| c.at(row, col) == Some(hit)), "{hit:?}");
+        }
+    }
+
+    #[test]
+    fn the_grid_specimen_belongs_to_the_terminal_font_being_tried() {
+        let (mut s, _) = page("");
+        choose(&mut s, "font");
+        s.edit();
+        let (rows, c) = rows_of(&s, 48, 16);
+        let sample = rows.iter().position(|r| r.contains("Aa 가나 0O 1Il")).expect("font specimen");
+        assert_eq!(c.at(sample, 3), Some(Hit::Theme(s.gallery.as_ref().unwrap().selected)));
+        s.close_gallery();
+        choose(&mut s, "ui.font");
+        s.edit();
+        assert!(!rows_of(&s, 48, 16).0.iter().any(|r| r.contains("Aa 가나")));
+    }
+
+    #[test]
+    fn a_card_taller_than_the_list_still_shows_its_chosen_name() {
+        let mut s = cards();
+        key(&mut s, Keysym::Down, None, Modifiers::default());
+        let (_, c) = rows_of(&s, 24, 8);
+        assert_eq!(c.at(3, 3), Some(Hit::Theme(1)));
+        assert!(s.gallery.as_ref().unwrap().turned.room.get() > 0);
+    }
+
+    #[test]
     fn a_narrow_page_lists_the_headings_in_one_list() {
         let (s, _) = page("");
         let (narrow, _) = rows_of(&s, 100, 24);
         assert!(
-            narrow[3].contains(&format!("── {}", t().group_start)) && narrow.iter().any(|r| r.contains(&format!("── {}", t().group_text))),
+            narrow[3].contains(&format!("── {}", t().group_appearance)) && narrow.iter().any(|r| r.contains(&format!("── {}", t().group_start))),
             "headings in one list"
         );
     }
@@ -803,11 +967,11 @@ mod tests {
         let (s, _) = page("");
         let (wide, c) = rows_of(&s, 130, 24);
         assert!(
-            wide[3].contains(&format!("▌ {}", t().group_start)) && wide[4].trim_start_matches('│').trim_start().starts_with(t().group_programs),
+            wide[3].contains(&format!("▌ {}", t().group_appearance)) && wide[4].trim_start_matches('│').trim_start().starts_with(t().group_start),
             "{wide:#?}"
         );
         assert!(!wide.iter().any(|r| r.contains("── ") || r.contains("line_height")), "the chosen group's entries alone: {wide:#?}");
-        assert!(wide[3].contains(" 1 │"), "how many it has: {:?}", wide[3]);
+        assert!(wide[3].contains(" 10 │"), "how many it has: {:?}", wide[3]);
         assert_eq!(c.at(6, 4), Some(Hit::Section(Section::Group(Group::Colors))));
     }
 
@@ -821,7 +985,7 @@ mod tests {
     #[test]
     fn a_press_on_a_group_chooses_its_first_entry() {
         let s = colors_pressed();
-        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("colors.theme"));
+        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("colors.theme_light"));
         let (colors, _) = rows_of(&s, 130, 24);
         assert!(colors[6].contains(&format!("▌ {}", t().group_colors)) && colors.iter().any(|r| r.contains("colors.selection")), "{colors:#?}");
     }
@@ -829,7 +993,7 @@ mod tests {
     #[test]
     fn down_goes_on_into_the_next_group_and_tab_to_a_groups_first_and_back() {
         let mut s = colors_pressed();
-        for _ in 0..9 {
+        for _ in 0..8 {
             key(&mut s, Keysym::Down, None, Modifiers::default());
         }
         assert_eq!(s.chosen().map(|e| e.group), Some(Group::Window));
@@ -837,7 +1001,7 @@ mod tests {
         assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("prompt.theme"));
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers { shift: true, ..Default::default() });
         key(&mut s, Keysym::ISO_Left_Tab, None, Modifiers { shift: true, ..Default::default() });
-        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("colors.theme"));
+        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("colors.theme_light"));
     }
 
     #[test]
@@ -855,7 +1019,7 @@ mod tests {
         typing(&mut s, "sidebar");
         let (found, _) = rows_of(&s, 130, 24);
         assert!(found.iter().any(|r| r.contains("sessions.sidebar_width")) && found.iter().any(|r| r.contains("keys.sidebar")), "{found:#?}");
-        assert!(found[3].contains(t().group_start) && found[3].contains(" 0 │"), "none of the start's: {:?}", found[3]);
+        assert!(found[4].contains(t().group_start) && found[4].contains(" 0 │"), "none of the start's: {:?}", found[3]);
     }
 
     /// A page whose Keys group is pressed: the first category's first key is chosen.
@@ -917,7 +1081,7 @@ mod tests {
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
         assert_eq!(s.chosen().map(Entry::section), Some(Section::Keys(Category::Settings)));
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
-        assert_eq!(s.chosen().map(|e| e.group), Some(Group::Start), "round");
+        assert_eq!(s.chosen().map(|e| e.group), Some(Group::Appearance), "round");
         let (folded, _) = rows_of(&s, 130, 30);
         assert!(!folded.iter().any(|r| r.contains(Category::Panes.name())), "folded again: {folded:#?}");
     }
@@ -949,5 +1113,62 @@ mod tests {
         let (found, _) = rows_of(&s, 130, 30);
         assert!(found.iter().any(|r| r.contains("keys.copy")) && found.iter().any(|r| r.contains("keys.history-copy")), "{found:#?}");
         assert!(!found.iter().any(|r| r.contains("── ")), "no headings: {found:#?}");
+    }
+
+    #[test]
+    fn appearance_starts_with_the_complete_design_then_its_independent_parts() {
+        let (mut s, path) = page("");
+        assert_eq!(s.chosen().unwrap().key, "ui.edition");
+        for (cols, first) in [(130, 3), (82, 4), (40, 4)] {
+            let (_, c) = rows_of(&s, cols, 26);
+            for (i, wanted) in ["ui.edition", "ui.style", "colors.theme", "font"].iter().enumerate() {
+                let hit = (0..cols).find_map(|x| c.at(first + i, x).filter(|h| matches!(h, Hit::Value(_)))).unwrap();
+                assert_eq!(s.act(hit), None);
+                assert!(s.gallery.is_some());
+                assert_eq!(&s.chosen().unwrap().key, wanted);
+                s.act(Hit::Back);
+            }
+        }
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_step_on_an_unselected_number_changes_only_that_setting() {
+        let (mut s, path) = page("size = 14");
+        let (_, c) = rows_of(&s, 130, 26);
+        for (by, size) in [(1, 15), (-1, 14)] {
+            let hit = (0..130).find_map(|x| c.at(7, x).filter(|h| matches!(h,Hit::Step(_,d) if *d==by))).unwrap();
+            assert_eq!(s.act(hit), Some(super::super::Done::Written));
+            assert_eq!(s.chosen().unwrap().key, "size");
+            assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), format!("size = {size}"));
+        }
+    }
+
+    #[test]
+    fn a_design_name_finds_all_three_controls_and_clear_keeps_the_choice() {
+        let (mut s, _) = page("");
+        typing(&mut s, "gameboy");
+        assert_eq!(s.found().iter().take(3).map(|&i| s.entries[i].key.as_str()).collect::<Vec<_>>(), ["ui.edition", "ui.style", "colors.theme"]);
+        key(&mut s, Keysym::Down, None, Modifiers::default());
+        let (_, c) = rows_of(&s, 86, 25);
+        assert_eq!(c.at(1, 83), Some(Hit::ClearSearch));
+        s.act(Hit::ClearSearch);
+        assert!(s.query.is_empty());
+        assert_eq!(s.chosen().unwrap().key, "ui.style");
+        typing(&mut s, "colors.theme");
+        assert_eq!(s.found().len(), 1);
+        key(&mut s, Keysym::Escape, None, Modifiers::default());
+        assert_eq!(s.chosen().unwrap().key, "colors.theme");
+    }
+
+    #[test]
+    fn an_empty_search_has_a_way_back() {
+        let (mut s, _) = page("");
+        typing(&mut s, "qqqqqqqqqqqqqqqqqqq");
+        let (lines, c) = rows_of(&s, 48, 12);
+        assert!(lines[3].contains(t().no_settings));
+        assert_eq!(c.at(4, 4), Some(Hit::ClearSearch));
+        s.act(Hit::ClearSearch);
+        assert_eq!(s.chosen().unwrap().key, "ui.edition");
     }
 }

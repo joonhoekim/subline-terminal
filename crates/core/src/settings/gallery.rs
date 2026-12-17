@@ -181,16 +181,29 @@ impl Gallery {
         format!("{body} · {} px · {title}", c.size)
     }
 
-    pub(super) fn card(&self, name: &str) -> (String, Vec<String>) {
-        let Some(c) = self.edition(name) else { return self.what.card(name) };
-        let colour = |rgb: [f32; 3]| {
+    pub(super) fn card(&self, name: &str, cols: usize) -> (String, Vec<String>) {
+        let Some(c) = self.edition(name) else {
+            let (about, mut lines) = self.what.card(name);
+            if self.what == Listed::Colors
+                && cols < 34
+                && let Some(swatches) = lines.get_mut(1)
+            {
+                *swatches = swatches.replace("██", "█");
+            }
+            return (about, lines);
+        };
+        let colour = |channel: u8, rgb: [f32; 3]| {
             let [r, g, b] = rgb.map(|v| (v * 255.0).round() as u8);
-            format!("\x1b[48;2;{r};{g};{b}m  ")
+            format!("\x1b[{channel};2;{r};{g};{b}m")
         };
         let p = &c.palette;
-        let swatches: String =
-            [p.background, p.foreground, p.rgb(tui::ACCENT), p.rgb(tui::GREEN), p.rgb(tui::YELLOW), p.rgb(tui::RED)].into_iter().map(colour).collect();
-        (self.about(name), vec![format!("{swatches}\x1b[0m  {} · {}", c.style.name(), c.theme_in_use())])
+        let ink = colour(38, p.foreground);
+        let paper = colour(48, p.background);
+        let swatches: String = [tui::ACCENT, tui::GREEN, tui::YELLOW, tui::RED].into_iter().map(|c| format!("{}  ", colour(48, p.rgb(c)))).collect();
+        let sample = format!("{ink}{paper} Aa {swatches}\x1b[0m");
+        let label = format!("{} · {}", c.style.name(), c.theme_in_use());
+        let lines = if 14 + tui::width(&label) <= cols { vec![format!("{sample}  {label}")] } else { vec![sample, label] };
+        (self.about(name), lines)
     }
 
     fn names(&self) -> Vec<String> {
@@ -199,6 +212,9 @@ impl Gallery {
 
     pub(super) fn found(&self) -> Vec<String> {
         let q = tui::query(&self.query);
+        if q.is_empty() {
+            return self.names();
+        }
         let mut found: Vec<(i32, usize, String)> = self
             .names()
             .into_iter()
@@ -209,9 +225,7 @@ impl Gallery {
                 Some((s, i, n))
             })
             .collect();
-        if !q.is_empty() {
-            found.sort_by_key(|&(s, i, _)| (-s, i));
-        }
+        found.sort_by_key(|&(s, i, _)| (-s, i));
         found.into_iter().map(|(.., n)| n).collect()
     }
 
@@ -360,12 +374,12 @@ mod tests {
         let g = s.gallery.as_mut().unwrap();
         g.query = "Mine".into();
         assert_eq!(g.chosen().as_deref(), Some("editorial"));
-        let (about, lines) = g.card("editorial");
+        let (about, lines) = g.card("editorial", 80);
         assert!(about.contains("Mine · 19 px"));
         assert!(lines[0].ends_with("paper"));
         s.set_appearance(crate::config::Appearance::Dark);
         assert_eq!(s.edition_preview().unwrap().theme_in_use(), "nord");
-        assert!(s.gallery.as_ref().unwrap().card("editorial").1[0].ends_with("nord"));
+        assert!(s.gallery.as_ref().unwrap().card("editorial", 80).1[0].ends_with("nord"));
     }
 
     #[test]

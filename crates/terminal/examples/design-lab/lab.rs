@@ -139,7 +139,6 @@ pub(super) fn run() -> Result<()> {
     single.act(Action::History);
     single.heard(studio, Some(Notice::History(content::history())));
     save(&mut single, &mut renderer, &out.join("history.png"))?;
-    let search = if config.text_of("ui.edition").as_deref() == Some("custom") { "ui.style" } else { "ui.edition" };
     let (mut panes, _) = window(split(), config.clone(), size, scale)?;
     let start = Instant::now();
     panes.animate(start);
@@ -147,14 +146,7 @@ pub(super) fn run() -> Result<()> {
     panes.animate(settled);
     save(&mut panes, &mut renderer, &out.join("panes.png"))?;
     panes.act(Action::OpenConfig);
-    panes.input_method(String::new(), Some(search.into()));
     save(&mut panes, &mut renderer, &out.join("settings.png"))?;
-    if search != "ui.edition" {
-        for _ in search.chars() {
-            panes.key(&Key { keysym: Keysym::BackSpace, utf8: None }, Default::default());
-        }
-        panes.input_method(String::new(), Some("ui.edition".into()));
-    }
     panes.key(&Key { keysym: Keysym::Return, utf8: None }, Default::default());
     save(&mut panes, &mut renderer, &out.join("editions.png"))?;
 

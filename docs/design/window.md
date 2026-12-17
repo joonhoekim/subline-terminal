@@ -168,7 +168,8 @@ What is done to the chosen command (the names in `[keys]`, the default keys):
 
 The settings page's groups:
 
-- The settings are divided into groups (Start, Programs, Text, Colors, Window, Prompt, Language, Keys), and the Keys group is divided once more into [the categories of keys](keys.md#the-categories-of-keys). There are more than 100 keys, too many to choose from in one list without find.
+- Appearance keeps the edition beside the style, colour theme and fonts so the user can compare the complete design with its parts.
+- The settings are divided into groups (Appearance, Start, Programs, Colors, Window, Prompt, Agents, Language, Keys), and the Keys group is divided once more into [the categories of keys](keys.md#the-categories-of-keys). There are more than 100 keys, too many to choose from in one list without find.
 - When the page is wide (104 cells or more), the groups are lined up at the left and the list in the middle shows only the group of the chosen entry. In the Keys group it shows only the chosen entry's category.
 - The Keys group is unfolded only while one of its entries is chosen: its categories are lined up under Keys, indented, and the `▸` beside Keys becomes `▾`. When another group is chosen it is folded again and Keys is one line. There is no key or button of its own to fold and unfold it: it follows the chosen entry.
 - Each line has on its right how many entries it has. While searching, it is how many were found.
