@@ -601,6 +601,25 @@ VS Code의 기본 터미널로 쓰려면 `settings.json`에 프로필을 둔다(
 
 작업 폴더마다 그 이름의 세션에 붙으므로, VS Code를 껐다 켜도 같은 세션(그 안에서 돌던 것도)이 그대로 있다. 같은 세션을 `subline-terminal attach NAME`으로 창에서도 연다.
 
+### 다른 기계의 세션 (`remote`)
+
+`remote HOST`는 다른 기계의 데몬에 ssh로 붙은 창을 연다. 사이드바·상태·pane이 그 기계의 세션으로 동작하고, 세션은 그 기계에서 돈다. 뒤에 명령을 붙이면 그 명령을 그 기계의 세션에 실행한다.
+
+```sh
+subline-terminal remote myserver                 # 그 기계의 세션을 보이는 창
+subline-terminal remote myserver attach work     # 그 기계의 세션 work를 보이는 창
+subline-terminal remote myserver ls              # 그 기계의 세션 목록
+```
+
+- HOST는 `ssh HOST`에 쓰는 이름이다(`~/.ssh/config`의 Host, `user@host`). 처음 한 번은 명령을 친 터미널에서 접속하므로, 비밀번호나 호스트 키를 거기서 묻는다.
+- 그 기계에는 같은 버전의 subline-terminal이 ssh 명령의 PATH에 있어야 한다(`ssh HOST subline-terminal --version`이 되어야 한다). 데몬이 없으면 띄우고, 그 기계에 새로 설치한 것이 있으면 그것으로 핫 리스타트한다.
+- 새 세션은 그 기계의 홈 폴더에서, 그 기계 데몬의 환경으로 시작한다. 이 기계의 환경 변수와 폴더는 가지 않는다.
+- 연결이 끊기면 창이 다시 붙는다. 세션은 그 기계에 남는다.
+- 느린 회선에서는 ssh 설정의 `Compression yes`가 오가는 양을 크게 줄인다.
+- 휴대폰에서는 ssh 앱으로 `ssh -t HOST subline-terminal attach --here NAME`을 쓴다([다른 터미널 안에서 붙기](#다른-터미널-안에서-붙기-vs-code-등)).
+
+붙는 방법은 [다른 기계의 세션](design/remote.ko.md)에 있다.
+
 ### 셸 연동
 
 연동은 bash와 PowerShell에 있다. zsh와 fish 연동은 두지 않는다.

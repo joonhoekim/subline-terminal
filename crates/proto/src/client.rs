@@ -19,6 +19,9 @@ use crate::{
 /// A connection to the daemon, which says hello in the same version and is told `env` for the
 /// sessions the connection starts.
 pub fn connect(env: &SessionEnv) -> io::Result<Stream> {
+    if let Some(host) = crate::remote::host() {
+        return remote(&host);
+    }
     hello(Stream::connect(socket_path())?, env).map(|(stream, _)| stream).map_err(Into::into)
 }
 
@@ -27,6 +30,9 @@ pub fn connect(env: &SessionEnv) -> io::Result<Stream> {
 /// is not the one running: it becomes the new one and keeps its sessions. It is told `env` as
 /// [`connect`] tells it.
 pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
+    if let Some(host) = crate::remote::host() {
+        return remote(&host);
+    }
     let stream = match Stream::connect(socket_path()) {
         Ok(stream) => stream,
         Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {
@@ -76,6 +82,64 @@ pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
     }
 }
 
+/// A connection to another machine's daemon through this machine's relay for it
+/// ([`crate::remote`]), the relay started when none answers. It is told no environment: the
+/// sessions it starts take that daemon's. No daemon is started or hot restarted from here.
+fn remote(host: &str) -> io::Result<Stream> {
+    let stream = match Stream::connect(socket_path()) {
+        Ok(stream) => stream,
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {
+            start_relay(host)?;
+            wait_for_daemon()?
+        }
+        Err(e) => return Err(e),
+    };
+    match greet(stream) {
+        Ok((stream, _)) => Ok(stream),
+        Err(Mismatch::Version(theirs, _)) => Err(io::Error::other(format!(
+            "the daemon on {host} speaks protocol {theirs} and this subline-terminal {VERSION}: install the same version on both machines"
+        ))),
+        Err(Mismatch::Unpublished { .. }) => {
+            Err(io::Error::other(format!("the daemon on {host} is from before the first published protocol ({BASELINE}): update it there")))
+        }
+        Err(Mismatch::Other(e)) => {
+            let log = socket_path().with_file_name("relay.log");
+            Err(io::Error::other(format!("{host}: {e} (what ssh said is in {})", log.display())))
+        }
+    }
+}
+
+/// The relay for `host`, started apart: `subline-terminal remote HOST --relay`, of the
+/// `subline-terminal` beside this program, else this program.
+fn start_relay(host: &str) -> io::Result<()> {
+    use std::process::{Command, Stdio};
+
+    let exe = std::env::current_exe()?;
+    let beside = exe.with_file_name(CLIENT);
+    let mut command = Command::new(if beside.is_file() { beside } else { exe });
+    command.args(["remote", host, "--relay"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Safety: setsid is async-signal-safe and only changes the child.
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS};
+        command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+    let mut child = command.spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 /// A daemon of protocol `theirs` is newer than this client: it is not taken back to this
 /// client's daemon, which another install (as nix's, each in a folder of its own) left behind.
 fn newer(theirs: u32) -> bool {
@@ -111,6 +175,9 @@ pub enum Running {
 /// What [`connect_or_start`] would find, asked with a hello and nothing more: no daemon is
 /// started, and the one running is told nothing that changes it.
 pub fn running() -> io::Result<Running> {
+    if let Some(host) = crate::remote::host() {
+        return Err(io::Error::other(format!("the daemon is {host}'s: run this there")));
+    }
     let stream = match Stream::connect(socket_path()) {
         Ok(stream) => stream,
         Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => return Ok(Running::None),
@@ -309,6 +376,8 @@ pub fn peer_pid(stream: &Stream) -> Option<u32> {
 /// protocol, any other). An install that puts each build in a folder of its own (nix's) leaves
 /// the old client's folder as it was, so the client cannot find the new one beside itself.
 pub fn client_of_running_daemon(own: &std::path::Path, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    // Another machine's daemon is of that machine's install.
+    crate::remote::host().is_none().then_some(())?;
     // A hot restart keeps the socket listening across the exec: one try, so a daemon that died
     // costs the window no wait before it starts another.
     let stream = Stream::connect(socket_path()).ok()?;

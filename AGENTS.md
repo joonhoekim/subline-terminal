@@ -17,7 +17,7 @@
 
 | Crate | Binary | What it does |
 | --- | --- | --- |
-| `crates/proto` | — | What the daemon and a client must agree on. The protocol (the messages and `VERSION`, the messages that two different versions share, postcard frames with their length in front, the format of a layout handed over, the mark of a picture's cell), the socket path, a client's connection (attaching to the daemon, starting it, asking for a hot restart), the environment given to a session, the rules for reading a command line into words and finding a program on PATH, the shell integration scripts |
+| `crates/proto` | — | What the daemon and a client must agree on. The protocol (the messages and `VERSION`, the messages that two different versions share, postcard frames with their length in front, the format of a layout handed over, the mark of a picture's cell), the socket path, a client's connection (attaching to the daemon, starting it, asking for a hot restart), attaching to another machine's daemon through ssh (the relay, `proxy`), the environment given to a session, the rules for reading a command line into words and finding a program on PATH, the shell integration scripts |
 | `crates/daemon` | `subline-terminald` | Owns the sessions. The table below |
 | `crates/core` | — (package `subline-terminal-core`) | The core that does not depend on a window. A library that uses no crate of a window system or of the OS. The table below |
 | `crates/terminal` | `subline-terminal`, on Windows `subline-terminalw` | The binary. `main.rs` only reads the command line and passes it on. The commands that open no window are in `cli/`, each platform's window in `platform/`. The table below |
@@ -53,7 +53,7 @@
 
 | What it does | Where |
 | --- | --- |
-| The commands that open no window: making, reading and ending sessions, status (`ls --json`, `status`, `say`, `peers`, `wait`), `hook claude`, `skill`, `config`, `prompt`, tmux compatibility, `attach --here`, starting beside, `layout` | `cli/` |
+| The commands that open no window: making, reading and ending sessions, status (`ls --json`, `status`, `say`, `peers`, `wait`), `hook claude`, `skill`, `config`, `prompt`, tmux compatibility, `attach --here`, starting beside, `layout`, `remote` (another machine's daemon through ssh) | `cli/` |
 | The Wayland window (smithay-client-toolkit), GLES, text-input-v3, the clipboard, pointer shapes, the touchpad's pinch, fractional scale, opening a link in the desktop's app | `platform/linux/` |
 | The AppKit window (objc2, many windows in one process), Metal, the input method client, the menu bar, notifications | `platform/macos/` |
 | The Win32 window, Direct3D 11, IMM32, the clipboard, the precision touchpad | `platform/windows/` |

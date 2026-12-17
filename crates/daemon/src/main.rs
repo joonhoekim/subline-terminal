@@ -70,7 +70,7 @@ fn main() {
             Ok(Some(l)) => (None, l),
             Ok(None) => return,
             Err(err) => {
-                eprintln!("subline-terminald: {}: {err}", proto::paths::socket_path().display());
+                eprintln!("subline-terminald: {}: {err}", proto::paths::local_socket_path().display());
                 std::process::exit(1);
             }
         },

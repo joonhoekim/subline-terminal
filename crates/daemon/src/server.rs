@@ -143,8 +143,8 @@ pub(crate) fn serve(daemon: Arc<Mutex<Daemon>>, id: ClientId, mut stream: Stream
 
 /// The socket, unless another daemon already answers on it.
 pub(crate) fn listen() -> io::Result<Option<Listener>> {
-    proto::paths::socket_dir()?;
-    let path = proto::paths::socket_path();
+    proto::paths::local_socket_dir()?;
+    let path = proto::paths::local_socket_path();
     if Stream::connect(&path).is_ok() {
         return Ok(None);
     }

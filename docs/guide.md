@@ -601,6 +601,25 @@ To use it as VS Code's default terminal, put a profile in `settings.json` (`.osx
 
 Each workspace folder attaches to the session of its name, so when VS Code is closed and opened again the same session (and what was running in it) is there as it was. The same session is opened in a window too, with `subline-terminal attach NAME`.
 
+### Sessions on another machine (`remote`)
+
+`remote HOST` opens a window attached to another machine's daemon through ssh. The sidebar, status and panes work on that machine's sessions, and the sessions run there. With a command after it, that command runs on that machine's sessions.
+
+```sh
+subline-terminal remote myserver                 # a window on that machine's sessions
+subline-terminal remote myserver attach work     # a window on its session work
+subline-terminal remote myserver ls              # its sessions
+```
+
+- HOST is the name given to `ssh HOST` (a Host of `~/.ssh/config`, `user@host`). The first connection is made in the terminal the command was typed in, so a password or a host key is asked there.
+- That machine needs subline-terminal of the same version on the PATH an ssh command gets (`ssh HOST subline-terminal --version` has to work). When it has no daemon, one is started, and when a new one was installed there, the daemon is hot restarted into it.
+- New sessions start in that machine's home folder with its daemon's environment. This machine's variables and folder do not go along.
+- When the connection is lost, the window attaches again. The sessions stay on that machine.
+- On a slow line, `Compression yes` in the ssh settings makes much less pass.
+- From a phone, an ssh app runs `ssh -t HOST subline-terminal attach --here NAME` ([Attaching inside another terminal](#attaching-inside-another-terminal-vs-code-and-others)).
+
+How it attaches is in [Sessions on another machine](design/remote.md).
+
 ### Shell integration
 
 bash and PowerShell have the integration. There is none for zsh and fish.

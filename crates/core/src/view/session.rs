@@ -296,7 +296,7 @@ impl View {
     }
 
     pub(super) fn cwd(&self) -> Option<std::path::PathBuf> {
-        self.cwd.clone().or_else(|| std::env::current_dir().ok())
+        self.cwd.clone().or_else(proto::remote::here)
     }
 
     /// Connects again (to the new daemon) and shows what was shown: the window's connection,

@@ -25,6 +25,8 @@ mod locks;
 #[cfg(unix)]
 mod messages;
 #[cfg(unix)]
+mod remote;
+#[cfg(unix)]
 mod send;
 mod sessions;
 mod skill;

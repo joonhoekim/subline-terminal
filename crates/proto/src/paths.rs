@@ -2,9 +2,19 @@
 
 use std::{io, path::PathBuf};
 
+/// The socket clients attach to: this machine's daemon's ([`local_socket_path`]), or, when
+/// they attach to another machine's ([`crate::remote::VAR`]), its relay's beside it.
+pub fn socket_path() -> PathBuf {
+    let local = local_socket_path();
+    match crate::remote::host() {
+        Some(host) => crate::remote::dir(&local, &host).join("sock"),
+        None => local,
+    }
+}
+
 /// `$SUBLINE_TERMINAL_SOCKET`, else `$XDG_STATE_HOME/subline-terminal/sock`: not under
 /// `/run/user`, which goes when the last login session ends. On Windows under `%LOCALAPPDATA%`.
-pub fn socket_path() -> PathBuf {
+pub fn local_socket_path() -> PathBuf {
     if let Some(path) = std::env::var_os("SUBLINE_TERMINAL_SOCKET") {
         return path.into();
     }
@@ -19,9 +29,20 @@ pub fn socket_path() -> PathBuf {
     state.join("subline-terminal/sock")
 }
 
-/// The socket's folder, made if missing, readable by its owner only.
+/// The folder of the socket clients attach to ([`socket_path`]), made if missing, readable by
+/// its owner only.
 pub fn socket_dir() -> io::Result<PathBuf> {
-    let path = socket_path();
+    made(&socket_path())
+}
+
+/// The folder of this machine's daemon's socket ([`local_socket_path`]), made if missing,
+/// readable by its owner only.
+pub fn local_socket_dir() -> io::Result<PathBuf> {
+    made(&local_socket_path())
+}
+
+/// The folder of the socket at `path`, made if missing, readable by its owner only.
+pub(crate) fn made(path: &std::path::Path) -> io::Result<PathBuf> {
     let dir = path.parent().ok_or_else(|| io::Error::other("socket path has no folder"))?.to_owned();
     std::fs::create_dir_all(&dir)?;
     #[cfg(unix)]

@@ -19,7 +19,7 @@ const BASH_START: &str = "# Written by subline-terminald for the bash it starts:
 /// The file bash starts with: [`BASH_START`], then the terminal's integration; written anew by
 /// each daemon, next to its socket.
 pub fn bash_rc() -> Option<std::path::PathBuf> {
-    let path = subline_terminal_proto::paths::socket_dir().ok()?.join("bash-rc");
+    let path = subline_terminal_proto::paths::local_socket_dir().ok()?.join("bash-rc");
     let text = format!("{BASH_START}{}", subline_terminal_proto::shell_integration::BASH);
     if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
         std::fs::write(&path, text).ok()?;

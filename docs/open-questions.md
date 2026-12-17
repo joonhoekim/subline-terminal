@@ -25,10 +25,10 @@ This document collects what is not decided yet. Until it is decided, the "Now" w
 
 ### Attaching to another machine's daemon
 
-- **Now**: the daemon takes only the same user's local socket. Another machine's sessions are seen by ssh into that machine and `attach --here`. The way of attaching is in the [Roadmap](roadmap.md#later).
+- **Now**: a window of `remote HOST` attaches to one machine's daemon through ssh. Showing the sessions of several machines in one sidebar is in the [Roadmap](roadmap.md#later).
 - **Known**: `send --mark` takes MARK by the CLI's clock, and `wait --since` compares it with the times of states the daemon wrote by its own clock. On different machines, by as much as the two clocks differ, a state that finished fast is missed or an earlier state is counted. MARK has to come from the target daemon's clock, and waiting for sessions on several machines at once has a different MARK for each machine.
 - **Known**: the marks of messages between sessions are drawn only between the panes of one window. How a message between panes of different machines shows is to be decided.
-- **Known**: a way to notice an ssh connection that dropped silently is needed.
+- **Known**: on that machine, the `subline-terminal` on the PATH an ssh command gets is run. The PATH of an ssh that is not interactive often has no `~/.local/bin` or `~/.cargo/bin`. A setting or an option that gives another path, or running it through a login shell, are the candidates.
 - **Documents**: [Sessions on another machine](design/remote.md), [The command that waits for a status](design/status.md#the-command-that-waits-for-a-status), [Messages between sessions](design/flow.md), [passthrough attach](design/attach-here.md)
 
 ## Attaching inside another terminal

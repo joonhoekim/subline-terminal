@@ -24,7 +24,7 @@
 - 그림: sixel과 iTerm2의 그림 프로토콜, 움직이는 그림, 그림 자르기와 `z`([그림](design/pictures.ko.md)).
 - Orca 연동([Orca와 함께 쓰기](design/orca.ko.md)):
   - Orca 플러그인. 이 레포가 아니라 따로 된 레포에 둔다. Orca 사이드바에 워크스페이스의 세션(`ls --json`의 `tree`가 그 worktree인 것)을 보이고, 누르면 `orca terminal create --command "subline-terminal attach --here NAME"`으로 연다. 플러그인이 워크스페이스를 지우는 이벤트를 받으면 archive script 대신 거기서 세션을 끝낸다.
-- 다른 기계의 데몬에 붙기: 데몬은 네트워크를 열지 않는다. 창이 ssh로 포워딩한 다른 기계의 데몬 소켓에 붙고, 사이드바가 여러 데몬의 세션을 함께 보인다. 순서는 [다른 기계의 세션](design/remote.ko.md)에, 먼저 정할 것은 [미결 질문](open-questions.ko.md#다른-기계의-데몬에-붙기)에 있다.
+- 여러 기계의 데몬을 한 사이드바에: `remote`는 창 하나가 기계 하나에 붙는다. 한 창의 사이드바가 여러 데몬의 세션을 함께 보인다. 지금의 방법은 [다른 기계의 세션](design/remote.ko.md)에, 먼저 정할 것은 [미결 질문](open-questions.ko.md#다른-기계의-데몬에-붙기)에 있다.
 - 쓸 곳이 생기면 할 것: 이벤트의 `seq`, 데몬의 incarnation id, 소켓의 상대 확인, `next-waiting`의 "지금은 말고".
 
 ## 아이디어

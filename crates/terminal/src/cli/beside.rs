@@ -30,7 +30,7 @@ pub fn run(name: Option<String>, command: Vec<String>, focus: bool, of: Option<&
     // Its environment is this program's, as a program it starts would have.
     let mut daemon = proto::client::connect_or_start(&super::session_env())?;
     let beside = beside(&mut daemon, of)?;
-    let name = start(&mut daemon, name, std::env::current_dir().ok(), Some(command))?;
+    let name = start(&mut daemon, name, proto::remote::here(), Some(command))?;
     let shown = show(&mut daemon, beside, &name, focus, place)?;
     report(&name, of, shown)
 }

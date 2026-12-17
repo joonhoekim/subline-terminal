@@ -19,6 +19,7 @@ pub mod client;
 pub mod env;
 pub mod paths;
 pub mod program;
+pub mod remote;
 pub mod shell_integration;
 mod wire;
 

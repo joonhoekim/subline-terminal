@@ -65,7 +65,7 @@ pub fn detached(name: Option<String>, command: Option<Vec<String>>, parent: Opti
         }
         None => None,
     };
-    let name = super::new_session(&mut daemon, name, std::env::current_dir().ok(), command.unwrap_or_default())?;
+    let name = super::new_session(&mut daemon, name, proto::remote::here(), command.unwrap_or_default())?;
     println!("{name}");
     match parent {
         // Set after it is made, as the window's drag does; a refusal is the answer.

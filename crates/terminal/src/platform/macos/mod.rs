@@ -381,7 +381,7 @@ impl App {
         // manager's, is in /: its sessions start at home, as Terminal's do.
         let at_root = |d: &PathBuf| d.parent().is_none();
         let home = || std::env::var_os("HOME").map(PathBuf::from);
-        let cwd = cwd.or_else(|| std::env::current_dir().ok()).map(|d| if at_root(&d) { home().unwrap_or(d) } else { d });
+        let cwd = cwd.or_else(proto::remote::here).map(|d| if at_root(&d) { home().unwrap_or(d) } else { d });
         if let Some(cwd) = cwd {
             view.set_cwd(cwd);
         }
@@ -650,7 +650,7 @@ fn hand_over(path: &Path, start: &Start) -> bool {
     let Ok(mut stream) = UnixStream::connect(path) else { return false };
     use std::os::unix::ffi::OsStrExt;
     let env = std::env::vars_os().map(|(k, v)| [k.as_bytes(), b"=", v.as_bytes()].concat()).collect();
-    let open = Open { words: start.words(), cwd: std::env::current_dir().ok(), env };
+    let open = Open { words: start.words(), cwd: proto::remote::here(), env };
     proto::write(&mut stream, &open).is_ok()
 }
 

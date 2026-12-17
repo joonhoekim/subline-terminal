@@ -24,7 +24,7 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 - Pictures: sixel and iTerm2's picture protocol, animated pictures, cropping a picture and `z` ([Pictures](design/pictures.md)).
 - Working with Orca ([Working with Orca](design/orca.md)):
   - An Orca plugin, in a repository of its own, not this one. It shows a workspace's sessions (those whose `tree` in `ls --json` is that worktree) in Orca's sidebar, and opens one with `orca terminal create --command "subline-terminal attach --here NAME"`. When the plugin gets the event of a workspace removed, it ends the sessions there in place of the archive script.
-- Attaching to another machine's daemon: the daemon opens no network. A window attaches to another machine's daemon socket forwarded by ssh, and the sidebar shows the sessions of several daemons together. The order is in [Sessions on another machine](design/remote.md), and what is to be decided first in [Open questions](open-questions.md#attaching-to-another-machines-daemon).
+- Several machines' daemons in one sidebar: with `remote` one window attaches to one machine. One window's sidebar shows the sessions of several daemons together. The way of now is in [Sessions on another machine](design/remote.md), and what is to be decided first in [Open questions](open-questions.md#attaching-to-another-machines-daemon).
 - To do when there is a use for them: the events' `seq`, the daemon's incarnation id, checking the socket's peer, "not now" for `next-waiting`.
 
 ## Ideas

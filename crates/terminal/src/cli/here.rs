@@ -113,7 +113,7 @@ mod unix {
             return Err("attach --here wants a terminal on stdin".into());
         }
         let env = crate::cli::session_env();
-        let cwd = create.then(|| std::env::current_dir().ok()).flatten();
+        let cwd = create.then(proto::remote::here).flatten();
         let (stream, mut name) = attach(proto::client::connect_or_start(&env)?, name, cwd)?;
         let writer = Arc::new(Mutex::new(stream.try_clone()?));
         let mut winch = winch()?;

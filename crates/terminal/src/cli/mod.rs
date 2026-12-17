@@ -11,6 +11,7 @@ pub mod lock;
 pub mod names;
 pub mod peers;
 pub mod prompt;
+pub mod remote;
 pub mod sessions;
 pub mod skill;
 pub mod status;

@@ -93,7 +93,7 @@ impl Daemon {
         }
         let running: Vec<&str> = self.sessions.iter().filter(|s| s.program.running()).map(|s| s.name.as_str()).collect();
         if running.is_empty() {
-            let _ = std::fs::remove_file(proto::paths::socket_path());
+            let _ = std::fs::remove_file(proto::paths::local_socket_path());
             std::process::exit(0);
         }
         self.reply(client, Notice::Error(format!("sessions run on the older subline-terminald ({}): end them for the new one", running.join(", "))));

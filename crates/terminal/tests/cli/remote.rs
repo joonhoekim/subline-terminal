@@ -1,0 +1,121 @@
+//! `remote HOST`: commands on another machine's daemon through ssh. A daemon of the test's own
+//! stands for the other machine, and an `ssh` that runs the command it is given there.
+
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+    sync::atomic::{AtomicU32, Ordering},
+};
+
+use subline_terminal_testkit::{Scratch, daemon::Daemon, output};
+
+use crate::helpers::{Cli, daemon_program, program, said, shows, text};
+
+/// This machine: a folder with no daemon of its own, an `ssh` that reaches `there`, and a
+/// destination of the test's alone, and so its relay. The relay is
+/// ended with it.
+struct Here {
+    dir: Scratch,
+    host: String,
+}
+
+impl Here {
+    /// This machine, its ssh running each command as `there`'s daemon's client with what
+    /// `ssh_says` adds first (an exit, to stand for a machine ssh cannot reach).
+    fn new(there: &Daemon, ssh_says: &str) -> Self {
+        static MADE: AtomicU32 = AtomicU32::new(0);
+        // Short: the relay's socket is under both, and macOS's temporary folder takes half of the 104 bytes a socket's path may have.
+        let dir = Scratch::new("slt-r");
+        let host = format!("h{}x{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed));
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(dir.join("work")).unwrap();
+        let built = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).parent().unwrap();
+        let ssh = format!(
+            "#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -o) shift 2;; --) shift; break;; *) break;; esac; done\nshift\n{ssh_says}\nunset SUBLINE_TERMINAL_REMOTE SUBLINE_TERMINALD LOCAL_ONLY\nexport SUBLINE_TERMINAL_SOCKET='{}' PATH='{}':$PATH\nexec sh -c \"$*\"\n",
+            there.socket().display(),
+            built.display()
+        );
+        program(&bin.join("ssh"), &ssh);
+        // A daemon this machine's client would hot restart the other machine's into, were it to.
+        program(&bin.join("subline-terminald"), "#!/bin/sh\nexit 1\n");
+        Self { dir, host }
+    }
+
+    /// `subline-terminal remote HOST ARGS` from this machine's folder `work`.
+    fn remote(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_subline-terminal"));
+        let path =
+            std::env::join_paths(std::iter::once(self.dir.join("bin")).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap();
+        command
+            .arg("remote")
+            .arg(&self.host)
+            .args(args)
+            .current_dir(self.dir.join("work"))
+            .env("PATH", path)
+            .env("SUBLINE_TERMINAL_SOCKET", self.socket())
+            .env("SUBLINE_TERMINALD", self.dir.join("bin/subline-terminald"))
+            .env("XDG_CONFIG_HOME", &*self.dir)
+            .env("LOCAL_ONLY", "here")
+            .env_remove("SUBLINE_TERMINAL_REMOTE");
+        command
+    }
+
+    /// Where this machine's own daemon would listen.
+    fn socket(&self) -> PathBuf {
+        self.dir.join("sock")
+    }
+}
+
+impl Drop for Here {
+    fn drop(&mut self) {
+        let _ = Command::new("pkill").args(["-f", &format!("remote {} --relay", self.host)]).status();
+    }
+}
+
+/// The other machine: a daemon whose sessions have `THERE` in their environment.
+fn there(name: &str) -> Daemon {
+    Daemon::start_with(&format!("cli-{name}"), &daemon_program(), |d| {
+        d.env("THERE", "there");
+    })
+    .of_this_protocol()
+}
+
+#[test]
+fn a_command_through_remote_is_one_on_the_other_machines_daemon() {
+    let there = there("remote-ls");
+    let here = Here::new(&there, "");
+    assert_eq!(said(&mut here.remote(&["new", "-d", "s"])), Ok("s\n".into()));
+    assert!(there.run(&["ls"]).unwrap().starts_with("s\t"), "the session is the other machine's");
+    assert!(said(&mut here.remote(&["ls"])).unwrap().starts_with("s\t"));
+}
+
+#[test]
+fn a_session_made_through_remote_takes_the_other_machines_environment_and_folder() {
+    let there = there("remote-env");
+    let here = Here::new(&there, "");
+    said(&mut here.remote(&["new", "-d", "s"])).unwrap();
+    there.run(&["send", "s", "echo \"[$LOCAL_ONLY|$THERE|$(pwd -P)]\"", "--enter"]).unwrap();
+    shows(&there, "s", &format!("[|there|{}]", there.dir.canonicalize().unwrap().display()));
+}
+
+#[test]
+fn remote_starts_no_daemon_here_and_does_not_hot_restart_the_one_there() {
+    let there = there("remote-own");
+    let here = Here::new(&there, "");
+    said(&mut here.remote(&["new", "-d", "s"])).unwrap();
+    assert!(there.run(&["ls"]).unwrap().starts_with("s\t"), "the daemon there is the one it was");
+    assert!(!here.socket().exists(), "no daemon here");
+}
+
+#[test]
+fn a_machine_ssh_cannot_reach_is_said_and_nothing_is_started() {
+    let there = there("remote-unreached");
+    let here = Here::new(&there, "echo 'ssh: no such host' >&2; exit 255");
+    let out = output(&mut here.remote(&["ls"]));
+    assert_eq!(out.status.code(), Some(1));
+    let err = text(&out.stderr);
+    assert!(err.contains("ssh: no such host") && err.contains(&format!("ssh could not reach {}", here.host)), "{err}");
+    assert!(!here.dir.join("remote").join(&here.host).join("sock").exists(), "no relay");
+    assert!(!here.socket().exists(), "no daemon here");
+}

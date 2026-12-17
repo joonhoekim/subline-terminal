@@ -1,0 +1,185 @@
+//! Another machine's daemon, reached through ssh. On this machine a relay listens on a socket of
+//! its own for that machine and joins each connection to an `ssh HOST subline-terminal proxy`; on
+//! the other machine `proxy` joins its standard input and output to the daemon's socket. The
+//! daemons open no network: ssh does the authentication and the encryption.
+
+use std::{
+    io::{self, Read, Write},
+    net::Shutdown,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use crate::{Listener, Stream, env::SessionEnv};
+
+/// The variable that names the machine (an ssh destination) whose daemon a process's clients
+/// attach to.
+pub const VAR: &str = "SUBLINE_TERMINAL_REMOTE";
+
+/// How long the relay stays with no connection: a window opened soon after another, or a
+/// command after it, finds it and the ssh connection up.
+const IDLE: Duration = Duration::from_secs(60);
+
+/// The machine whose daemon this process's clients attach to, when it is another.
+pub fn host() -> Option<String> {
+    std::env::var(VAR).ok().filter(|h| !h.is_empty())
+}
+
+/// The relay's folder for `host`, beside this machine's socket `local`: one for each
+/// destination, its name made of what a file name can hold.
+pub fn dir(local: &Path, host: &str) -> PathBuf {
+    let name: String = host.chars().map(|c| if c.is_ascii_alphanumeric() || "._@-".contains(c) { c } else { '_' }).collect();
+    local.parent().unwrap_or(Path::new(".")).join("remote").join(name)
+}
+
+/// The folder new sessions start in when the client gives none of its own: this process's,
+/// unless the daemon is another machine's, which starts them where it starts them.
+pub fn here() -> Option<PathBuf> {
+    if host().is_some() { None } else { std::env::current_dir().ok() }
+}
+
+/// `ssh` to `host` with what every ssh of the relay is given: one connection to the machine for
+/// all, its master socket in the relay's folder `dir` and kept a while after the last, and a
+/// connection that dropped silently noticed.
+pub fn ssh(dir: &Path, host: &str) -> Command {
+    let mut ssh = Command::new("ssh");
+    for option in [
+        "ControlMaster=auto".to_owned(),
+        format!("ControlPath={}", dir.join("ssh").display()),
+        "ControlPersist=60".to_owned(),
+        "ServerAliveInterval=15".to_owned(),
+        "ServerAliveCountMax=2".to_owned(),
+    ] {
+        ssh.arg("-o").arg(option);
+    }
+    ssh.arg("--").arg(host);
+    ssh
+}
+
+/// The program run on the other machine: `subline-terminal` on the PATH an ssh command gets.
+// TODO(미결): a machine whose ssh commands do not find it on that PATH.
+pub const PROGRAM: &str = "subline-terminal";
+
+/// Reaches `host` once with ssh, in the terminal this runs in, where ssh can ask for a password
+/// or a host key; that connection stays up a while for the relay's ssh to share. Fails, saying
+/// why, when ssh cannot reach the machine or finds no [`PROGRAM`] there.
+pub fn reach(host: &str) -> io::Result<()> {
+    let dir = crate::paths::made(&dir(&crate::paths::local_socket_path(), host).join("sock"))?;
+    let status = ssh(&dir, host).arg(format!("{PROGRAM} --version")).stdout(Stdio::null()).status()?;
+    match status.code() {
+        Some(0) => Ok(()),
+        Some(127) => Err(io::Error::other(format!("{host} has no {PROGRAM} on the PATH an ssh command gets"))),
+        Some(255) | None => Err(io::Error::other(format!("ssh could not reach {host}"))),
+        Some(code) => Err(io::Error::other(format!("`{PROGRAM} --version` on {host} ended with {code}"))),
+    }
+}
+
+/// The relay for `host`, on the socket its clients look for, until no connection has come and
+/// gone for [`IDLE`]. A relay already answering there is left to do it. What the ssh it starts
+/// say goes to `relay.log` beside the socket.
+pub fn relay(host: &str) -> io::Result<()> {
+    let path = dir(&crate::paths::local_socket_path(), host).join("sock");
+    let dir = crate::paths::made(&path)?;
+    let listener = match Listener::bind(&path) {
+        Ok(listener) => listener,
+        Err(_) if Stream::connect(&path).is_ok() => return Ok(()),
+        Err(_) => {
+            let _ = std::fs::remove_file(&path);
+            Listener::bind(&path)?
+        }
+    };
+    let log = std::fs::File::create(dir.join("relay.log"))?;
+    let live = Arc::new(AtomicUsize::new(0));
+    let last = Arc::new(Mutex::new(Instant::now()));
+    {
+        let (live, last, path) = (live.clone(), last.clone(), path.clone());
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(1));
+                if live.load(Ordering::SeqCst) == 0 && last.lock().is_ok_and(|t| t.elapsed() > IDLE) {
+                    let _ = std::fs::remove_file(&path);
+                    std::process::exit(0);
+                }
+            }
+        });
+    }
+    for client in listener.incoming() {
+        let Ok(client) = client else { continue };
+        let mut ssh = ssh(&dir, host);
+        ssh.arg(format!("{PROGRAM} proxy")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(log.try_clone()?);
+        let Ok(mut child) = ssh.spawn() else { continue };
+        let (Some(mut to), Some(mut from)) = (child.stdin.take(), child.stdout.take()) else { continue };
+        let Ok(mut reader) = client.try_clone() else { continue };
+        live.fetch_add(1, Ordering::SeqCst);
+        let (live, last) = (live.clone(), last.clone());
+        std::thread::spawn(move || {
+            let _ = copy_flushed(&mut reader, &mut to);
+            // Its end closed: the other machine's proxy reads the end too, and ends.
+            drop(to);
+        });
+        std::thread::spawn(move || {
+            let mut client = client;
+            let _ = copy_flushed(&mut from, &mut client);
+            let _ = client.shutdown(Shutdown::Both);
+            let _ = child.kill();
+            let _ = child.wait();
+            *last.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+            live.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+    Ok(())
+}
+
+/// The other machine's end of a connection: its daemon, started or hot restarted into this
+/// machine's own program as a window would, and then this process's standard input and output
+/// joined to the daemon's socket until either ends. A daemon of another protocol is left for
+/// the client's hello to find.
+pub fn proxy() -> io::Result<()> {
+    if let Err(err) = crate::client::connect_or_start(&SessionEnv { given: Some(Vec::new()), ..SessionEnv::default() }) {
+        eprintln!("subline-terminal proxy: {err}");
+    }
+    let daemon = Stream::connect(crate::paths::socket_path())?;
+    let mut to = daemon.try_clone()?;
+    std::thread::spawn(move || {
+        let _ = copy_flushed(&mut io::stdin().lock(), &mut to);
+        let _ = to.shutdown(Shutdown::Write);
+    });
+    let mut daemon = daemon;
+    copy_flushed(&mut daemon, &mut io::stdout().lock())?;
+    Ok(())
+}
+
+/// What `from` gives, written to `to` piece by piece as it comes, until `from` ends. Not
+/// `io::copy`: on Linux it splices a socket into a pipe, which passed nothing on until the
+/// socket's end.
+fn copy_flushed(from: &mut impl Read, to: &mut impl Write) -> io::Result<()> {
+    let mut buf = vec![0; 64 * 1024];
+    loop {
+        match from.read(&mut buf) {
+            Ok(0) => return Ok(()),
+            Ok(n) => {
+                to.write_all(&buf[..n])?;
+                to.flush()?;
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_destination_has_a_folder_of_its_own_beside_the_socket() {
+        let local = Path::new("/s/subline-terminal/sock");
+        assert_eq!(dir(local, "me@box.lan"), Path::new("/s/subline-terminal/remote/me@box.lan"));
+        assert_eq!(dir(local, "ssh://h:22/x"), Path::new("/s/subline-terminal/remote/ssh___h_22_x"));
+    }
+}
