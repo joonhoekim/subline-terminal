@@ -53,6 +53,7 @@ mod select;
 mod session;
 mod sidebar;
 use sidebar::SidePoint;
+mod instruments;
 mod split;
 #[cfg(test)]
 mod tests;

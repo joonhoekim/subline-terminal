@@ -11,6 +11,21 @@ pub(super) struct Builder<'a> {
     pub(super) under: usize,
 }
 
+/// A title and its annotations share a clip. A title that fills it leaves no space for annotations.
+#[derive(Default)]
+pub(super) struct Inline {
+    end: Option<f32>,
+}
+
+impl Inline {
+    pub(super) fn advance(&mut self, clip: Rect, width: f32, gap: f32) -> Rect {
+        let x = self.end.map_or(clip.x, |end| end + gap).min(clip.right());
+        let w = width.ceil().min(clip.right() - x);
+        self.end = Some(x + w);
+        Rect { x, w, ..clip }
+    }
+}
+
 fn text_of(cell: &Cell) -> String {
     let mut text = String::from(cell.c);
     text.extend(cell.extra.as_deref());
@@ -309,13 +324,28 @@ impl Builder<'_> {
     /// Drawn over the screen as it is, not magnified with it.
     pub(super) fn labels(&mut self, fonts: &mut Fonts, labels: &[Label]) {
         let magnified = std::mem::replace(&mut fonts.draw, fonts.size);
+        let mut inline = Inline::default();
         for label in labels {
             let (x, y, w, h) = label.rect.tuple();
+            if !matches!(label.lettering, crate::style::Lettering::Inline { .. }) {
+                inline = Inline::default();
+            }
             self.quad(label.rect.tuple(), [0.0; 4], [label.bg[0], label.bg[1], label.bg[2], label.alpha], 0.0);
             if label.text.is_empty() || w <= 0.0 || h <= 0.0 {
                 continue;
             }
             match label.lettering {
+                crate::style::Lettering::Inline { size, mono, gap, underline } => {
+                    let line = fonts.panel_line(&label.text, label.bold, mono, size.min(h), h);
+                    let rect = inline.advance(label.rect, line.width, gap);
+                    if rect.w > 0.0 {
+                        self.placed(fonts, &line.glyphs, (rect.x, y.round()), label.fg, Some(rect));
+                        if let Some((stroke, colour)) = underline {
+                            self.rect((rect.x, rect.bottom() - stroke, rect.w, stroke), colour);
+                        }
+                    }
+                    continue;
+                }
                 crate::style::Lettering::Icon(style) => {
                     if let Some(c) = label.text.chars().next()
                         && icons::draw(c, style, label.rect, |r| self.rect(r.tuple(), label.fg))

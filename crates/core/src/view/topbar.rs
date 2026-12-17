@@ -158,12 +158,27 @@ impl View {
         let rest = fit_parts([cwd, program, ended], &name, &marks, room, cw);
         let name_w = (width(&name) + 2.0 * cw).min(room);
         let rest_w = width(&rest).min((room - name_w).max(0.0));
-        let mut words = vec![
-            Label { lettering: Lettering::Cell, text: String::new(), rect: Rect::new(0.0, 0.0, w, h), bg, fg: p.foreground, bold: false, alpha: 1.0 },
-            Label { lettering: ui.title(), text: name, rect: Rect::new(left, 0.0, name_w, h), bg, fg: p.foreground, bold: true, alpha: 0.0 },
-            Label { lettering: ui.text(13.0, true), text: rest, rect: Rect::new(left + name_w - cw, 0.0, rest_w, h), bg, fg: dim, bold: false, alpha: 0.0 },
-        ];
-        if !marks.is_empty() && name_w + rest_w + width(&marks) + cw <= room {
+        let badges = !marks.is_empty() && name_w + rest_w + width(&marks) + cw <= room;
+        let mut words = vec![Label::patch(Rect::new(0.0, 0.0, w, h), bg, 1.0)];
+        if ui.style == config::Style::Editorial {
+            words.push(Label::patch(Rect::new(0.0, h - unit, w, unit), ui.rule, 1.0));
+            let end = if badges { room - width(&marks) - 2.0 * cw } else { room };
+            let rect = Rect::new(left + cw, 0.0, (end - cw).max(0.0), h);
+            words.push(Label { lettering: ui.inline(18.0, false, 8.0, true), text: name, rect, bg, fg: p.foreground, bold: true, alpha: 0.0 });
+            words.push(Label { lettering: ui.inline(13.0, true, 8.0, false), text: rest, rect, bg, fg: dim, bold: false, alpha: 0.0 });
+        } else {
+            words.push(Label { lettering: ui.title(), text: name, rect: Rect::new(left, 0.0, name_w, h), bg, fg: p.foreground, bold: true, alpha: 0.0 });
+            words.push(Label {
+                lettering: ui.text(13.0, true),
+                text: rest,
+                rect: Rect::new(left + name_w - cw, 0.0, rest_w, h),
+                bg,
+                fg: dim,
+                bold: false,
+                alpha: 0.0,
+            });
+        }
+        if badges {
             let mw = width(&marks) + 2.0 * cw;
             words.push(Label {
                 lettering: ui.text(13.0, true),
@@ -175,15 +190,11 @@ impl View {
                 alpha: 0.0,
             });
         }
-        if self.styled() {
+        if machine {
             words.push(Label::patch(Rect::new(0.0, h - unit, w, unit), ui.rule, 1.0));
-            if machine {
-                for (_, button) in &buttons {
-                    let r = button.rect;
-                    words.push(Label::patch(Rect::new(r.x, r.bottom(), r.w, unit), ui.rule, 1.0));
-                }
-            } else {
-                words.push(Label::patch(Rect::new(left, h - 2.0 * unit, name_w, 2.0 * unit), ui.accent, 1.0));
+            for (_, button) in &buttons {
+                let r = button.rect;
+                words.push(Label::patch(Rect::new(r.x, r.bottom(), r.w, unit), ui.rule, 1.0));
             }
         }
         // How far the program says it has come, along the bar's lower edge.

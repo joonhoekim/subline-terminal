@@ -189,6 +189,7 @@ pub struct Words {
     pub(crate) back: &'static str,
     pub(crate) choose: &'static str,
     pub(crate) sessions: &'static str,
+    pub(crate) meter_labels: [&'static str; 4],
 
     // The settings.
     pub(crate) group_text: &'static str,

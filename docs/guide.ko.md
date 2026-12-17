@@ -225,6 +225,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 - 설정에서 `ui.edition`을 검색하고 ←, →로 글꼴·색·창 디자인을 함께 바꾼다. Enter로 목록을 보거나 command palette에서 `editorial`, `editorial-night`, `workstation`, `workstation-day`를 이름으로 고른다. `custom`으로 돌아오면 에디션을 고르기 전의 설정을 쓴다.
 - 에디션을 고른 뒤 글꼴, 크기, 행간, 인터페이스 스타일과 배율, 사이드바 너비, 색상을 바꾸면 그 에디션에만 저장한다. 예를 들어 Workstation에서 바꾼 글자 크기는 `[editions.workstation]`의 `size`에, 제목 글꼴은 `[editions.workstation.ui]`의 `font`에 쓴다. Delete로 에디션의 기본값으로 되돌린다.
 - 설정에서 `ui.style`을 검색하고 ←, →로 인터페이스 스타일을 바꾼다. 상단바, pane 헤더, 사이드바, command palette, 컨텍스트 메뉴와 페이지 탭이 함께 바뀐다. 창이 넓으면 설정 오른쪽에 세션 목록이 읽기 전용 미리보기로 보인다. 글꼴과 색상 테마 설정은 그대로다.
+- Workstation 아래의 막대는 작업 중·입력 대기·완료·오류 세션 수와 현재 pane의 열 × 행 수를 보여 준다. 창이 작거나 `window.topbar`를 끄면 숨긴다.
 - 사이드바의 기본값 `classic`은 터미널 글자 크기를 따라간다(`sessions.sidebar_width`, 16~60칸). `editorial`은 목차처럼 번호와 제목을, `workstation`은 상태등과 진행 막대를 강조한다. 두 스타일은 너비를 논리 픽셀로 저장한다(`ui.sidebar_width`, 184~440). 본문 글꼴 크기를 바꿔도 목록의 폭과 글자 크기는 그대로다.
 - 찾는 말이 있으면 [+ 새 세션]이 그 이름으로 만든다. 찾은 세션이 없으면 Enter도 그렇게 한다.
 - 세션 아래에는 그 세션의 마지막 줄들이 보인다(`sessions.preview_lines`, 기본 2): 가장 새 명령의 출력 끝, 프롬프트 표시가 없으면 화면의 끝이다. Claude Code는 hook을 걸어 두면 보낸 프롬프트와 마지막 답변의 끝이 보인다(걸지 않으면 입력 칸 둘레의 글이 보인다).

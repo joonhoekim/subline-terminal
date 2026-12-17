@@ -114,6 +114,7 @@ pub(crate) static EN: Words = Words {
     sure: "Sure? Once more",
     back: "Back",
     choose: "choose",
+    meter_labels: ["BUSY", "WAITING", "DONE", "ERROR"],
     sessions: "sessions",
 
     group_text: "Text",

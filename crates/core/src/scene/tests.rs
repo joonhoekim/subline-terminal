@@ -446,3 +446,15 @@ fn ui_glyphs_are_clipped_to_the_labels_hit_area() {
         assert!((rect.x..=rect.right()).contains(&v[0]) && (rect.y..=rect.bottom()).contains(&v[1]));
     }
 }
+
+#[test]
+fn inline_words_use_the_shaped_advance_and_stop_at_the_edge() {
+    let mut inline = builder::Inline::default();
+    let clip = Rect::new(15.0, 10.0, 100.0, 30.0);
+    let title = inline.advance(clip, 43.2, 9.0);
+    let note = inline.advance(clip, 89.2, 9.0);
+    assert_eq!((title.x, title.w), (clip.x, 44.0));
+    assert_eq!(note.x, title.right() + 9.0);
+    assert_eq!(note.right(), clip.right());
+    assert_eq!(inline.advance(clip, 42.0, 9.0).w, 0.0);
+}

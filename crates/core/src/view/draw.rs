@@ -51,6 +51,7 @@ impl View {
             }
         });
         bar.chain(preview)
+            .chain(self.instruments(a))
             .chain(ids.iter().flat_map(|&id| self.scrollbar_labels(a, id)))
             .chain(ids.iter().filter_map(|&id| self.badge(a, id)))
             .chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l))
@@ -181,6 +182,12 @@ impl View {
         };
         let words = [mark, Some((pane.name.as_str(), fg, true)), Some((note.unwrap_or(&pane.title), dim, false))];
         for (text, fg, bold) in words.into_iter().flatten().filter(|(text, ..)| !text.is_empty()) {
+            if ui.style == config::Style::Editorial {
+                let rect = Rect { x, w: (right - cw - x).max(0.0), ..rect };
+                let lettering = ui.inline(if bold { 18.0 } else { 12.0 }, !bold, 9.0, false);
+                out.push(Label { lettering, text: text.into(), rect, bg, fg, bold, alpha: 0.0 });
+                continue;
+            }
             let room = ((right - cw - x) / cw).floor().max(0.0) as usize;
             if room < 2 {
                 break;

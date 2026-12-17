@@ -205,3 +205,79 @@ fn a_split_window_has_a_button_that_folds_the_other_panes_and_shows_them_again()
     }
     assert!(with_topbar().view.topbar().unwrap().buttons.iter().all(|(b, _)| *b != TopButton::Fold));
 }
+
+fn workstation() -> Rig {
+    let mut rig = Rig::with(Start::New(None), config::Config { style: config::Style::Workstation, sidebar: false, topbar: true, ..Default::default() });
+    rig.view.set_size((1100, 660));
+    rig.attached(&["$ "], Modes::default());
+    rig
+}
+
+#[test]
+fn the_workstation_meter_counts_only_states_shown_on_the_list() {
+    let mut rig = workstation();
+    let status = |state| Some(proto::Status { state, note: String::new(), since_ms: 0 });
+    rig.window(Notice::Sessions(vec![
+        proto::SessionInfo { status: status(proto::Activity::Busy), ..info("s") },
+        proto::SessionInfo { program: Some("build".into()), notified_ms: 2, ..info("build") },
+        proto::SessionInfo { status: status(proto::Activity::Done), ..info("done") },
+        proto::SessionInfo { status: status(proto::Activity::Error), ended: Some(Exit { code: Some(1) }), ..info("old") },
+        info("idle"),
+    ]));
+    let a = rig.view.arrangement();
+    let meter = rig.view.instruments(&a);
+    for (name, count) in lang::t().meter_labels.iter().zip([1, 1, 1, 0]) {
+        assert!(meter.iter().any(|l| l.text == format!("{name} {count:02}")), "{name}");
+    }
+    let tile = a.tile(rig.view.panes.focus);
+    assert!(meter.iter().any(|l| l.text == format!("{} × {}", tile.cols, tile.rows)));
+    rig.frame();
+}
+
+#[test]
+fn a_page_covers_the_workstation_meter_without_resizing_the_program() {
+    let mut rig = workstation();
+    rig.view.set_scale(1.25);
+    let r = rig.view.meter().unwrap();
+    let size = rig.view.grid_of(rig.view.panes.focus);
+    assert_eq!(r.y, rig.view.area().bottom());
+    let point = middle(&rig, r);
+    assert!(rig.view.off_panes(point));
+    assert!(rig.view.pane_at(point).is_none());
+    rig.view.open_settings();
+    assert!(rig.view.instruments(&rig.view.arrangement()).is_empty());
+    assert_eq!(size, rig.view.grid_of(rig.view.panes.focus));
+}
+
+#[test]
+fn the_meter_leaves_the_whole_terminal_area_to_a_small_window_or_another_style() {
+    let mut rig = workstation();
+    rig.view.set_size((390, 700));
+    assert!(rig.view.meter().is_none());
+    rig.view.set_size((1024, 300));
+    assert!(rig.view.meter().is_none());
+    rig.view.set_size((1100, 660));
+    rig.view.shared.config.topbar = false;
+    assert!(rig.view.meter().is_none());
+    rig.view.shared.config.topbar = true;
+    for style in [config::Style::Classic, config::Style::Editorial] {
+        rig.view.shared.config.style = style;
+        assert!(rig.view.meter().is_none());
+        assert_eq!(rig.view.area().bottom(), rig.view.buffer_size().1 as f32);
+    }
+}
+
+#[test]
+fn editorial_places_the_folder_after_the_shaped_title_before_the_buttons() {
+    let mut rig = bar_rig();
+    rig.view.shared.config.style = config::Style::Editorial;
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, cwd: Some("/work".into()), ..info("s") }]));
+    let bar = rig.view.topbar().unwrap();
+    let heading = bar.words.iter().find(|l| l.text == "s").unwrap();
+    let path = bar.words.iter().find(|l| l.text == " · /work").unwrap();
+    assert!(matches!(heading.lettering, Lettering::Inline { underline: Some(_), .. }));
+    assert!(matches!(path.lettering, Lettering::Inline { mono: true, underline: None, .. }));
+    assert_eq!(heading.rect.tuple(), path.rect.tuple());
+    assert!(bar.buttons[1..].iter().all(|(_, button)| button.rect.x >= path.rect.right()));
+    rig.frame();
+}

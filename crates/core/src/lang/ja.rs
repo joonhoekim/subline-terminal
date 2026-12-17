@@ -111,6 +111,7 @@ pub(crate) static JA: Words = Words {
     sure: "本当に? もう一度",
     back: "戻る",
     choose: "選ぶ",
+    meter_labels: ["実行中", "入力待ち", "完了", "エラー"],
     sessions: "セッション",
 
     group_text: "文字",

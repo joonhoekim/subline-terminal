@@ -10,7 +10,17 @@ use crate::{
 pub(crate) enum Lettering {
     Cell,
     Icon(Style),
-    Text { size: f32, mono: bool },
+    Text {
+        size: f32,
+        mono: bool,
+    },
+    /// Adjacent runs share a box. The first starts at its left edge, the rest follow the shaped advances.
+    Inline {
+        size: f32,
+        mono: bool,
+        gap: f32,
+        underline: Option<(f32, Rgb)>,
+    },
 }
 
 pub(crate) struct Ui<'a> {
@@ -52,6 +62,10 @@ impl<'a> Ui<'a> {
             Style::Editorial => self.text(18.0, false),
             Style::Workstation => self.text(14.0, false),
         }
+    }
+
+    pub(crate) fn inline(&self, size: f32, mono: bool, gap: f32, underline: bool) -> Lettering {
+        Lettering::Inline { size: size * self.scale * self.config.ui_scale, mono, gap: self.px(gap), underline: underline.then(|| (self.px(2.0), self.accent)) }
     }
 
     pub(crate) fn text(&self, size: f32, mono: bool) -> Lettering {

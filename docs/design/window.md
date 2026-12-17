@@ -14,6 +14,10 @@ There are three criteria.
 
 `ui.style` sets the layout and lettering of the window controls independently of the colour theme. Editorial uses fine rules and numbered entries. Workstation uses square buttons, pixel icons and status lights. Both size the topbar and pane headers in logical pixels so zooming the terminal leaves the controls in place.
 
+Editorial places the folder and status after the shaped advances of the topbar and pane titles. The rule under the session name spans only the name.
+
+Workstation reserves a meter below the panes when `window.topbar` is on and the room for panes is at least 400 × 320 logical pixels. It counts busy, waiting, done and error marks as the sessions list does and shows the focused pane’s columns and rows. Settings covers the meter without resizing the PTY.
+
 ## The topbar
 
 The topbar shows the current session in place of the window's title. There is no row of tabs (it would do what the sidebar does).

@@ -111,6 +111,7 @@ pub(crate) static KO: Words = Words {
     sure: "정말? 한 번 더",
     back: "돌아가기",
     choose: "고르기",
+    meter_labels: ["작업 중", "입력 대기", "완료", "오류"],
     sessions: "세션",
 
     group_text: "글자",

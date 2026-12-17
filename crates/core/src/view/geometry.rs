@@ -73,12 +73,32 @@ impl View {
         }
     }
 
-    /// The window less the topbar and the sidebar beside it, buffer pixels: what the panes share.
-    pub(super) fn area(&self) -> Rect {
+    /// The room beside the sidebar and below the title bar, in buffer pixels.
+    fn workspace(&self) -> Rect {
         let (w, h) = self.buffer_size();
         let top = self.bar_height();
         let left = self.docked_width();
         Rect { x: left, y: top, w: (w as f32 - left).max(0.0), h: (h as f32 - top).max(0.0) }
+    }
+
+    /// The meter stays under a covering page so opening Settings never resizes the PTY.
+    pub(super) fn meter(&self) -> Option<Rect> {
+        if self.shared.config.style != config::Style::Workstation || !self.shared.config.topbar {
+            return None;
+        }
+        let room = self.workspace();
+        let ui = self.ui();
+        let h = ui.px(26.0);
+        (room.w >= ui.px(400.0) && room.h >= ui.px(320.0)).then(|| Rect::new(room.x, room.bottom() - h, room.w, h))
+    }
+
+    /// The rectangle shared by the panes, excluding persistent window controls.
+    pub(super) fn area(&self) -> Rect {
+        let mut room = self.workspace();
+        if let Some(meter) = self.meter() {
+            room.h -= meter.h;
+        }
+        room
     }
 
     /// Where the terminal area begins beside a sidebar of `cols` cells, buffer pixels: at the
