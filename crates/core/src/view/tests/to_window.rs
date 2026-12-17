@@ -98,7 +98,7 @@ fn the_marked_that_ended_are_left_out_and_with_none_running_there_is_no_window_t
     mark(&mut rig, "c");
     mark(&mut rig, "s");
     rig.window(Notice::Sessions(tree_list("b", 0, &["b", "c"])));
-    assert_eq!(menu_on(&mut rig, "b"), [context_menu::Item::EndSessions(vec!["b".into(), "c".into()])]);
+    assert!(rig.view.sidebar.list.marked().is_empty());
 }
 
 #[test]

@@ -163,14 +163,12 @@ pub struct Words {
     /// The sidebar's button that gives its search the keys.
     pub(crate) side_find: &'static str,
     pub(crate) side_simple: &'static str,
-    pub(crate) clear_ended: &'static str,
     /// A lock a session holds in the sidebar: its name, and for how long.
     pub(crate) lock_held: fn(&str, &str) -> String,
     /// A lock a session waits for in the sidebar: its name, and who holds it.
     pub(crate) lock_waits: fn(&str, &str) -> String,
     pub(crate) rename_session: &'static str,
     pub(crate) end_session: &'static str,
-    pub(crate) remove_session: &'static str,
     pub(crate) open_window: &'static str,
     /// The sessions marked in a new window, their panes in this one closed.
     pub(crate) move_window: &'static str,
@@ -187,7 +185,6 @@ pub struct Words {
     pub(crate) side_end: &'static str,
     pub(crate) browse_bar: fn(&str) -> String,
     pub(crate) ended_bar: fn(Option<i32>) -> String,
-    pub(crate) dismiss: &'static str,
     pub(crate) sure: &'static str,
     pub(crate) back: &'static str,
     pub(crate) choose: &'static str,

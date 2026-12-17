@@ -648,13 +648,12 @@ fn a_session_ended_from_this_windows_list_takes_its_pane() {
 }
 
 #[test]
-fn a_session_ended_here_in_a_split_window_closes_its_pane_once_cleared() {
+fn a_failed_program_in_a_split_window_closes_its_pane() {
     let mut rig = panes_rig(false);
     let other = rig.beside("t", &["$ "]);
     rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, proto::SessionInfo { attached: 1, id: SessionId(1), ..info("t") }]));
     rig.view.focus_pane(other);
-    rig.view.dismiss();
-    assert!(rig.requests().contains(&Request::named("t", Act::Kill)));
+    rig.window(Notice::Sessions(vec![info("s"), proto::SessionInfo { ended: Some(Exit { code: Some(1) }), id: SessionId(1), ..info("t") }]));
     assert!(!rig.view.panes.all.contains_key(&other));
 }
 

@@ -30,7 +30,7 @@ The keys that run only while one of the terminal's own screens (the list of sess
 | --- | --- | --- | --- |
 | The list of sessions | `list-new` | Ctrl+N | Makes a new session with the words looked for as its name |
 | | `list-rename` | Ctrl+R | Renames the chosen session |
-| | `list-end` | Ctrl+X, Delete | Ends the chosen session (pressed twice). An ended session is cleared away. When there are marked sessions it ends those |
+| | `list-end` | Ctrl+X, Delete | Ends the chosen session (pressed twice). When there are marked sessions it ends those |
 | | `list-end-others` | Ctrl+D | Ends all sessions but the ones this window shows (pressed twice) |
 | | `list-open-window` | Shift+Enter | Shows the chosen session in a new window. When there are marked sessions it shows those in one new window |
 | | `list-open-beside` | Ctrl+Enter | Shows the chosen session in a new pane of this window |
@@ -78,7 +78,7 @@ The help page and the Keys group of the settings page show the keys divided into
 
 - The keys that move through a list and edit a line have no name in `[keys]`: ↑↓, ←→ (changing a value in the settings, folding a group in the list of sessions; the arrows of choosing a colour are changed by the names above), PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab, Space on the help page. They are the same keys on every screen, so they were given no name.
 - In a list (the list of sessions, the settings page, the lists of themes and fonts, the command palette, the command history) ↑↓ go round from one end to the other. PageUp·PageDown and Home·End stop at the ends.
-- The keys that work while one action has the keys have no name either: Enter at the paste question, the label characters of hints, the keys of selecting text with the keyboard ([Input](input.md)), Enter that clears an ended session away, Esc that gives up dragging a pane or a session in the sidebar.
+- The keys that work while one action has the keys have no name either: Enter at the paste question, the label characters of hints, the keys of selecting text with the keyboard ([Input](input.md)), Esc that gives up dragging a pane or a session in the sidebar.
 - P (the preview) when no words are looked for in the list of themes, and A (all fonts) when no words are looked for in the list of fonts, are hardcoded too. They are characters, so they follow the keyboard layout and the input method. The characters at the same places on the two-set Hangul keyboard layout (ㅔ, ㅁ) are taken too.
 
 ## The order keys are taken in
@@ -93,7 +93,7 @@ A key pressed is taken by the first of those below that is up. The paste questio
 6. The command history
 7. The sidebar (while the list has the keys and shows)
 8. Resizing panes (`resize-panes`)
-9. An ended session: of the keys that are not the terminal's it takes only Enter, and clears the session away. The terminal's keys pass on down and run.
+9. While the pane waits for the next session after an exit, only terminal actions work.
 10. Find: the terminal's keys run first, and the rest go to the words looked for.
 11. The session: the terminal's keys run first, and the rest go to the program.
 

@@ -93,16 +93,11 @@ impl PointerState {
 }
 
 impl View {
-    /// A press on a context line: a pane's line gives that pane the keys, and the button of an
-    /// ended session's clears it away.
+    /// A press on a pane's context line gives it the keys.
     pub(super) fn context_press(&mut self, at: (f64, f64)) {
         let lines = self.context_lines(&self.arrangement());
-        let Some(ShownLine { pane, context, labels: line }) = lines.iter().find(|l| self.inside(at, l.labels[0].rect)) else { return };
-        let dismiss = context.tone == Tone::Ended && line.get(2).is_some_and(|b| self.inside(at, b.rect));
-        match *pane {
-            Some(id) if dismiss => self.dismiss_pane(id),
-            Some(id) => self.focus_pane(id),
-            None => {}
+        if let Some(ShownLine { pane: Some(id), .. }) = lines.iter().find(|l| self.inside(at, l.labels[0].rect)) {
+            self.focus_pane(*id);
         }
     }
 
@@ -203,11 +198,7 @@ impl View {
         self.menu_over(at, items);
     }
 
-    /// The menu of the session at `at` in the sidebar, when there is one: renaming it, ending it
-    /// while it runs or taking it off the list once it ended, showing it in a new window or
-    /// beside the focused pane while it runs, taking its pane out of a split window, and folding
-    /// its group. On one of those marked, ending them all, and opening or moving those that run
-    /// in a new window.
+    /// The sidebar menu applies to the marked sessions or to the session at `at`.
     pub(super) fn side_menu(&mut self, at: (f64, f64)) -> bool {
         let Some((row, col)) = self.side_cell(at) else { return false };
         let (cols, rows) = (self.side_shown() as u16, self.full_grid().rows);
@@ -223,17 +214,13 @@ impl View {
             return true;
         }
         let mut items = vec![context_menu::Item::RenameSession(name.clone())];
-        if s.ended.is_some() {
-            items.push(context_menu::Item::RemoveSession(name.clone()));
-        } else {
-            items.push(context_menu::Item::EndSession(name.clone()));
-            items.push(context_menu::Item::OpenWindow(name.clone()));
-            if name != self.pane().name {
-                items.push(context_menu::Item::OpenBeside(name.clone()));
-            }
-            if self.pane_showing(&name).is_none() {
-                items.push(context_menu::Item::ShowHere(name.clone()));
-            }
+        items.push(context_menu::Item::EndSession(name.clone()));
+        items.push(context_menu::Item::OpenWindow(name.clone()));
+        if name != self.pane().name {
+            items.push(context_menu::Item::OpenBeside(name.clone()));
+        }
+        if self.pane_showing(&name).is_none() {
+            items.push(context_menu::Item::ShowHere(name.clone()));
         }
         if self.panes.all.len() > 1 && self.pane_showing(&name).is_some() {
             items.push(context_menu::Item::TakeOut(name.clone()));
@@ -291,7 +278,7 @@ impl View {
                 self.side_focus();
                 self.sidebar.list.rename(&name);
             }
-            Some(context_menu::Item::EndSession(name) | context_menu::Item::RemoveSession(name)) => self.choose(picker::Choice::Kill(name)),
+            Some(context_menu::Item::EndSession(name)) => self.choose(picker::Choice::Kill(name)),
             Some(context_menu::Item::OpenWindow(name)) => self.choose(picker::Choice::Open(name)),
             Some(context_menu::Item::TakeOut(name)) => {
                 if let Some(pane) = self.pane_showing(&name) {

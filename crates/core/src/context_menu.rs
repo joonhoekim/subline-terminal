@@ -25,7 +25,6 @@ pub(crate) enum Item {
     ShowHere(String),
     RenameSession(String),
     EndSession(String),
-    RemoveSession(String),
     OpenWindow(String),
     /// The session's pane in this window closed, as `close-pane` closes it.
     TakeOut(String),
@@ -59,7 +58,6 @@ impl Item {
             Item::ShowHere(_) => crate::lang::t().show_here,
             Item::RenameSession(_) => crate::lang::t().rename_session,
             Item::EndSession(_) => crate::lang::t().end_session,
-            Item::RemoveSession(_) => crate::lang::t().remove_session,
             Item::OpenWindow(_) => crate::lang::t().open_window,
             Item::TakeOut(_) => crate::lang::t().take_out,
             Item::Fold(_, true) => crate::lang::t().fold,

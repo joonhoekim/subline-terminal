@@ -55,7 +55,7 @@ pub(crate) enum Choice {
     Kill(String),
     /// The remote dialog.
     Remote,
-    /// These sessions: every one but this window's, or those that ended.
+    /// The marked sessions or every session outside this window.
     KillAll(Vec<String>),
     Rename {
         from: String,
@@ -191,7 +191,6 @@ pub(crate) enum Hit {
     Fold(usize),
     New,
     Find,
-    ClearEnded,
     Simple,
     Remote,
 }
@@ -627,11 +626,6 @@ impl Picker {
         };
         let round = running.iter().cycle().skip(from).take(running.len()).filter(|s| s.name != name);
         round.filter_map(|s| wants(s).map(|rank| (rank, s))).min_by_key(|(rank, _)| *rank).map(|(_, s)| s.name.clone())
-    }
-
-    /// The sessions whose program ended, as the list has them.
-    pub(crate) fn ended(&self) -> Vec<String> {
-        self.sessions.iter().filter(|s| s.ended.is_some()).map(|s| s.name.clone()).collect()
     }
 
     /// What the list says along the pane's bottom while it has the keys.

@@ -128,7 +128,7 @@ pub(super) struct Pane {
     pub(super) find: Option<find::Find>,
     /// The commands typed in the session, over its right side, while they are shown.
     pub(super) command_history: Option<CommandHistory>,
-    /// How the session shown ended, once it has: its last screen stays under a bar.
+    /// The exit notice while the pane waits for the session list or its next attachment.
     pub(super) ended: Option<Exit>,
     /// The session went from the list before it told the pane it ended:
     /// once it does, the pane goes on as when it is cleared away.

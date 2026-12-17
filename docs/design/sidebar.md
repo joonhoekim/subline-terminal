@@ -9,7 +9,7 @@ The sidebar deals with sessions only. The settings and help are pages that cover
 ## Shape
 
 - The list of sessions is at the left and the attached session at the right. Pressing a session in the list goes to that session on the right ([A view for each tree](panes.md#a-view-for-each-tree)), and the list stays up.
-- The top row is the title and the number of sessions (`Sessions · N`, ended sessions count too), with the `Simple` button (`간단히` on the Korean screens) at the right end. Below it come the new session button, the find line, the sessions, and at the very bottom the help and settings buttons ([Buttons and menus](#buttons-and-menus)).
+- The top row is the title and the number of sessions (`Sessions · N`), with the `Simple` button (`간단히` on the Korean screens) at the right end. Below it come the new session button, the find line, the sessions, and at the very bottom the help and settings buttons ([Buttons and menus](#buttons-and-menus)).
 - The width is `sessions.sidebar_width` (16–60 cells, default 28). Dragging the list's right side changes it, and the width is written to the settings when the side is let go. During the drag the session keeps its size, and when the side is let go the session takes the room that is left.
 
 ## Where the keys are
@@ -62,7 +62,7 @@ The keys below follow the list's order and count running sessions only. The orde
 
 - A window opens with the most recent session or a new session attached at the right, as `start` says. The right is never empty. `start` is in [Sessions](sessions.md).
 - The most recent session is the one last used (`used_ms`) among the running sessions that no window shows. When there is none, a new session is made.
-- When the session being shown ends and is removed from the list (the user ended it, or it [ended by itself and does not stay](sessions.md#a-session-that-ended-by-itself)), another session is shown at once. When it stays as ended, its screen is left as it is and the context line shows "Ended (code N)" and [Clear away]. It stays until the user clears it away or chooses another session. An ended session takes no keys (the terminal's keys run), and Enter clears it away. Which session is shown after it is removed or after it is cleared away is in [Panes](panes.md).
+- The window lists only running sessions. When a session ends, its [pane](panes.md) closes or shows another session automatically.
 
 ## Badges and notifications
 
@@ -80,12 +80,12 @@ The keys below follow the list's order and count running sessions only. The orde
 - Below it the session's [last lines](#last-lines) are shown in `sessions.preview_lines` rows (0–4, default 2, none with 0).
 - At the very bottom comes the divider from the next session. The divider belongs to no session (pressing it does nothing).
 - An item's height is the same for every session (3 + `sessions.preview_lines`).
-- The status dot is a red `✕` for an ended session, a green `●` for a session this window shows, a yellow `●` for a session another window shows, and `○` for a session no window shows. A session this window shows also has a vertical bar drawn at the left end (in the accent colour for the focused pane's session, in a dim colour for another pane's session).
+- The status dot is a green `●` for a session this window shows, a yellow `●` for a session another window shows, and `○` for a session no window shows. A session this window shows also has a vertical bar drawn at the left end (in the accent colour for the focused pane's session, in a dim colour for another pane's session).
 - When two neighbouring items both have a bar, the bar goes on through the divider's row between them. The bar shows the range of the sessions this window shows, so it is not broken at each item. On the divider's row the bar is dim: the accent colour is used only on the rows of the focused pane's session, so an accent bar and a dim bar join too, and the colour tells the focus. When the next item has no bar, the bar ends at the item's last row.
 - The time is the time since the last output, written short as a badge: `now`, `10min`, `3h`, `2d` (in Korean `방금`, `10분`, `3시간`, `2일`). It is drawn in one row of cells, so it is not outlined: it is a filled shape with round ends.
 - A numeric name given by the daemon (`1`, `2`, …) is not shown in the first row when there is a title: the title takes its place (and the second row is the folder). Find, `attach` and the keys for the nth session still use the name and the order.
 - In the list, the spinner character at the front of a title (Braille, ◐◑, ✳ and the like) is left out. So a turning spinner alone does not make the daemon send the list again.
-- When the chosen session ends or leaves the list while the list has the keys, the session that moves up into its place (the next session, or the one just before when it was the last) becomes the chosen one. The choice does not follow the session down to the ended sessions.
+- When the chosen session ends or leaves the list while the list has the keys, the session that moves up into its place (the next session, or the one just before when it was the last) becomes the chosen one.
 - A child session's item is indented as [The tree](#the-tree) says. Its height is the same.
 
 ## Status marks
@@ -143,13 +143,11 @@ s5
 ### When a parent ends
 
 - When a parent ends or is removed from the list, its children become top-level sessions. The children go on running.
-- An ended parent that stays in the list keeps no children. Ended sessions gather at the bottom of the list, and running children are not to follow it down there.
-- An ended child keeps its parent and comes after its running siblings in the group. When a harness's member ends, its result is still seen under the orchestrator.
 
 ### The tree's order
 
-- The top-level sessions are in the order of the daemon's list, running sessions before ended ones.
-- Children come right under their parent in the order of the daemon's list, running children first. Children's children likewise.
+- The top-level sessions are in the order of the daemon's list.
+- Children come right under their parent in the order of the daemon's list. Children's children likewise.
 - There is one order, the daemon's list. Siblings come in the order they have in the daemon's list.
 
 ### A child's row
@@ -182,7 +180,7 @@ s5
 
 - The list's order is the daemon's. A window changes it by sending `Act::Move { before }` with session numbers: the session goes before `before`, or to the very end when there is none.
 - At first it is the order the sessions were made in, and a new session goes at the very end.
-- A window moves running sessions only. The ended sessions stay together at the bottom of the top level and of each group.
+- A window moves running sessions only.
 - Moving a parent takes its descendants along. Their place is under the parent.
 - Nothing is moved while there are words looked for.
 - A window changes its own list first, without waiting for the daemon's answer.
@@ -225,7 +223,7 @@ s5
 - While the list has the keys, Shift+↑↓ (PageUp·PageDown too, and Home·End when there are no words looked for) marks from the session it started on to the session moved to. Shift+↑↓ stop at the ends of the list instead of going round to the other end, which would mark every session between. Pressing them without Shift unmarks.
 - Marking a folded row marks the one session of that row.
 - The menu of marked sessions has [End all marked], [View in a new window] and [Move to a new window]. The two that open a new window are in [Marked sessions in a new window](#marked-sessions-in-a-new-window).
-- [End all marked] removes from the list the marked sessions that have already ended. Ending a marked parent does not end its children: they become top-level sessions.
+- Ending a marked parent does not end its children: they become top-level sessions.
 - Ending from the list (`list-end`, `end-session`) asks once and then ends all the marked sessions.
 - A press without a modifier, Esc, the keys going back to the terminal and a change of the words looked for all unmark.
 - A session is opened in a new window from its menu and with the list's `list-open-window` (Shift+Enter). When sessions are marked, `list-open-window` opens all of them in one new window, as [View in a new window] does. This is so that the menu and the key do the same.
@@ -272,15 +270,13 @@ At the very top:
 
 At the very bottom:
 
-- [? Help KEY], below it [⚙ Settings KEY], and beside settings [✕ Clear ended N] (only when there are ended sessions). The settings button is the one button kept always in sight.
+- [? Help KEY] sits above [⚙ Settings KEY].
 - Beside help is [⇄ Remote]. Pressing it brings up [Opening a remote window](window.md#opening-a-remote-window). On a window on another machine it has that host's name in place of `Remote`, so it also shows whose list it is. When it does not fit on the line, it goes on a line above the bottom ones.
-- When they do not fit on one line, the clear button goes on a line above help.
-- Pressing the clear button removes every ended session from the list without asking.
 
 The session menu:
 
 - A right click opens it. A finger opens it with a long press on the session (a touch device has no right click).
-- It has [Rename]; for a running session also [End]·[View in a new window] and (when it is not the focused pane's session) [Open beside]; for an ended session [Remove from list].
+- The menu offers [Rename], [End] and [View in a new window]. It also offers [Open beside] for any session except the one in the focused pane.
 - A running session that no pane of this window shows has [Show here]. The focused pane shows that session, and the view does not change ([A view for each tree](panes.md#a-view-for-each-tree)).
 - For a session a pane of this window shows, when there are two panes or more, it has [Take out of window]. It closes that pane as `close-pane` does ([Closing a pane](panes.md#closing-a-pane)).
 - A session with children has [Fold] or [Unfold].

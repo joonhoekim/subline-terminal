@@ -72,7 +72,6 @@ impl View {
             Action::MoveSessionUp => self.move_session(-1),
             Action::MoveSessionDown => self.move_session(1),
             Action::RenameSession => self.rename_shown(),
-            Action::EndSession if self.pane().ended.is_some() => self.dismiss(),
             Action::EndSession => self.ask_to_end_shown(),
 
             Action::History => self.open_history(),

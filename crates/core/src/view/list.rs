@@ -90,8 +90,8 @@ impl View {
     }
 
     /// The list came anew, `sessions`: the views left and the panes follow what changed in it,
-    /// and the list is set. The panes whose sessions went from it are as cleared away, but for
-    /// those this window cleared; a lone one whose session has not told it ended yet waits for it to.
+    /// and the list is set. The panes whose sessions went from it are as cleared away, once
+    /// the last pane has its exit notice.
     pub(super) fn list_came(&mut self, sessions: &[proto::SessionInfo]) {
         let change = ListChange::of(&self.sidebar.list.sessions, sessions);
         self.views_follow(&change);
@@ -113,12 +113,21 @@ impl View {
         self.follow_tree();
     }
 
-    /// The list set to `sessions`, without those `gone`: the panes whose sessions went from it,
-    /// but for those this window cleared away.
+    /// The list set to `sessions`, without those `gone`: the panes whose sessions went from it.
     fn sessions_went(&mut self, gone: &[SessionId], sessions: &[proto::SessionInfo]) -> Vec<PaneId> {
-        let away: Vec<PaneId> =
-            self.panes.tree.panes().into_iter().filter(|p| self.info_of(*p).is_some_and(|s| gone.contains(&s.id) && !self.clearing.contains(&s.id))).collect();
-        self.clearing.retain(|id| !gone.contains(id));
+        let away: Vec<PaneId> = self
+            .panes
+            .tree
+            .panes()
+            .into_iter()
+            .filter(|p| {
+                let pane = &self.panes.all[p];
+                match self.info_of(*p) {
+                    Some(s) => gone.contains(&s.id),
+                    None => pane.ended.is_some() && pane.awaited == 0 && !sessions.iter().any(|s| s.name == pane.name),
+                }
+            })
+            .collect();
         // Its place in the list as it comes: after those before it that stay.
         let was = |name: &str| {
             let at = self.sidebar.list.sessions.iter().position(|s| s.name == name)?;

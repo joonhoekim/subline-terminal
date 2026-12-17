@@ -59,22 +59,15 @@ fn a_press_on_a_session_takes_it_up_and_the_settings_button_is_at_the_bottom() {
 }
 
 #[test]
-fn the_ended_sessions_go_at_once_by_a_button_beside_the_settings_or_above_them() {
+fn the_footer_keeps_help_and_settings_on_the_last_two_rows() {
     let mut p = picker();
     p.keys.settings = Some("^⇧,".into());
-    let wide = p.side_screen(50, 20, true).text();
-    assert!(wide[19].contains("⚙ 설정") && wide[19].contains("✕ 끝난 세션 정리 1"), "beside: {:?}", wide[19]);
-    let at = width(&wide[19][..wide[19].find('✕').unwrap()]);
-    assert_eq!(p.side_tap(19, at, 50, 20, Press::Plain), Some(Choice::KillAll(vec!["old".into()])));
-    assert_eq!(p.side_tap(19, 2, 50, 20, Press::Plain), Some(Choice::Settings));
-    let narrow = side(&p);
-    assert!(narrow[17].contains("✕ 끝난 세션 정리 1") && narrow[18].contains("? 도움말") && narrow[19].contains("⚙ 설정"), "stacked: {narrow:#?}");
-    assert!(narrow[19].trim_end().ends_with("^⇧,\u{e0b4} │"), "the settings keep their key: {:?}", narrow[19]);
-    assert_eq!(p.side_tap(17, 3, 30, 20, Press::Plain), Some(Choice::KillAll(vec!["old".into()])));
-    p.set_sessions(vec![session("main", 1, None)]);
-    let none = side(&p);
-    assert!(!none.join("\n").contains('✕'), "none ended, no button: {none:#?}");
-    assert!(none[19].contains("⚙ 설정"));
+    for cols in [30, 50] {
+        let rows = p.side_screen(cols, 20, true).text();
+        assert!(rows[18].contains("? 도움말") && rows[19].contains("⚙ 설정"));
+        assert!(!rows[17..].join("").contains("끝난 세션 정리"));
+        assert_eq!(p.side_tap(19, 2, cols, 20, Press::Plain), Some(Choice::Settings));
+    }
 }
 
 #[test]

@@ -56,7 +56,7 @@ The window's title:
 - Going to a match and selecting text with the keyboard count the covered rows as not shown.
 - While a line takes text (find, the command palette, renaming), the input method's cursor is put on that line. On a device with an on-screen keyboard the compositor can move the window above it.
 - While the settings or help page is up, no line is shown.
-- Pressing a pane's line gives that pane the keys. Pressing [Clear away] on the ended line clears that session away.
+- Pressing a pane's line gives that pane the keys.
 
 ### The pane's line
 
@@ -68,7 +68,6 @@ Each pane's line shows one thing: the first, in this order, of what is up in tha
 4. hints
 5. The command history
 6. Find
-7. Ended
 
 ### The window's line
 
@@ -84,7 +83,7 @@ The window's line shows one thing: the first, in this order, of what is up in th
 
 The window's line comes in the same place as the lines of the panes at the very bottom of the terminal area. Where they overlap, the one that comes earlier in the order below is shown and the later one is not drawn.
 
-The paste question > selecting text with the keyboard > hints > the command palette > the command history > find > the list's refusal, question and name > what the window tells for a moment > resizing panes > the preview > the list's keys > ended
+The paste question > selecting text with the keyboard > hints > the command palette > the command history > find > the list's refusal, question and name > what the window tells for a moment > resizing panes > the preview > the list's keys
 
 - The window's line is not shown at all when any of the panes' lines it overlaps comes earlier.
 - When the window's line comes earlier, only the panes' lines that overlap it are not shown. The lines of the panes that do not overlap it stay.
@@ -99,7 +98,7 @@ What takes the keys is decided separately from the order of the lines ([Keys](ke
 | Selecting text with the keyboard and hints | hints | Selecting text with the keyboard |
 | Resizing panes and hints | hints | Resizing panes |
 | Resizing panes and the command history | The command history | Resizing panes |
-| An ended session and find | The ended session (it takes only Enter and the terminal's keys) | Find |
+| An ended session and find | The ended session (only terminal actions work) | Find |
 | The list that has the keys and find (when the pane's line overlaps the window's line) | The list | Find |
 | A page and, in a pane under it, the paste question, hints or selecting text with the keyboard | The paste question, hints or selecting text with the keyboard | None |
 

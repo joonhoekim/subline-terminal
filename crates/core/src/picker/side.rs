@@ -81,7 +81,6 @@ impl Picker {
                 self.simple = !self.simple;
                 None
             }
-            Hit::ClearEnded => Some(Choice::KillAll(self.ended())),
             Hit::Remote => Some(Choice::Remote),
             _ => None,
         }
@@ -202,29 +201,13 @@ impl Picker {
         }
     }
 
-    /// At the bottom: help over the settings, always in sight, the machines beside help (the
-    /// machine's name on a window of another), and clearing the ended sessions beside the
-    /// settings when there are; what does not fit beside goes above. The rows they take.
+    /// The rows taken by help, settings and machines at the bottom.
     fn side_footer(&self, c: &mut Canvas<Hit>, end: usize) -> usize {
         let (left, right) = (1, end.saturating_sub(2).max(3));
         let last = c.rows - 1;
         let settings = format!("⚙ {}", t().tab_settings.trim());
         let help = format!("? {}", t().tab_help.trim());
-        let ended = self.sessions.iter().filter(|s| s.ended.is_some()).count();
-        let clear = (ended > 0).then(|| format!("✕ {} {ended}", t().clear_ended));
-        let beside = clear.as_ref().is_some_and(|w| pill_width(&settings, None) + 1 + pill_width(w, None) <= right + 1 - left);
-        let (settings_right, bottom_rows) = match &clear {
-            Some(words) if beside => {
-                let at = right + 1 - pill_width(words, None);
-                pill(c, last, (at, right), words, None, Hit::ClearEnded);
-                (at - 2, 2)
-            }
-            Some(words) => {
-                pill(c, last - 2, (left, right), words, None, Hit::ClearEnded);
-                (right, 3)
-            }
-            None => (right, 2),
-        };
+        let bottom_rows = 2;
         let machines = format!("⇄ {}", self.machine.as_deref().unwrap_or(t().side_remote));
         let machines_key = self.keys.remote.as_deref();
         let help_row = last - 1;
@@ -238,7 +221,7 @@ impl Picker {
         };
         let bottom_rows = if help_right == right { bottom_rows + 1 } else { bottom_rows };
         pill(c, help_row, (left, help_right), &help, self.keys.help.as_deref(), Hit::Tab(Tab::Help));
-        pill(c, last, (left, settings_right), &settings, self.keys.settings.as_deref(), Hit::Tab(Tab::Settings));
+        pill(c, last, (left, right), &settings, self.keys.settings.as_deref(), Hit::Tab(Tab::Settings));
         bottom_rows
     }
 

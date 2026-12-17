@@ -241,10 +241,7 @@ pub struct View {
     state_file: PathBuf,
     /// This program's file, and its size and time when it started.
     exe: (std::path::PathBuf, String),
-    /// The ended sessions this window cleared away, by id: their panes have gone on before
-    /// the list comes without them.
-    clearing: Vec<SessionId>,
-    /// The sessions of this window's panes that went from the list uncleared, and
+    /// The sessions of this window's panes that went from the list, and
     /// where in it each was: the nearest to there is what its pane shows next.
     went: Vec<(String, usize)>,
     /// The pane the paste asked for goes to once the text comes, and where it comes from.
@@ -299,7 +296,6 @@ impl View {
             panes: PaneSet::new(focus, pane, mode),
             resize: Resizing::default(),
             opening: Opening::Unsent(start),
-            clearing: Vec::new(),
             went: Vec::new(),
             state_file: config::state_path(),
             font_size,

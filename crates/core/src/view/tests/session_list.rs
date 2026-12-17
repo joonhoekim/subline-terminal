@@ -332,21 +332,6 @@ fn beside_the_list_long_lines_and_the_magnified_page_keep_to_the_pane() {
 }
 
 #[test]
-fn the_lists_line_lies_over_an_ended_pane_and_the_pane_shows_its_own_again_after() {
-    let mut rig = beside_sidebar(&["other"]);
-    rig.notice(Notice::Exited(Exit { code: Some(1) }));
-    let words = |rig: &Rig| rig.view.context().map(|c| c.words);
-    assert_eq!(words(&rig), Some((lang::t().ended_bar)(Some(1))));
-    rig.hold(ctrl_shift());
-    rig.key(&key('L'));
-    rig.hold(Modifiers::default());
-    assert_eq!(words(&rig).as_deref(), Some(rig.view.sidebar.list.side_keys().as_str()), "the window's line over the pane's");
-    assert_eq!(rig.view.context_lines(&rig.view.arrangement()).len(), 1, "one line where they meet");
-    press_key(&mut rig, Keysym::Escape);
-    assert_eq!(words(&rig), Some((lang::t().ended_bar)(Some(1))));
-}
-
-#[test]
 fn beside_the_list_the_wheel_turns_it_and_the_input_method_follows_the_keys() {
     let mut rig = beside_sidebar(&["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n"]);
     let (ox, oy) = rig.view.side_origin();
@@ -440,7 +425,7 @@ fn menu_words(rig: &Rig) -> Vec<&'static str> {
 }
 
 #[test]
-fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
+fn a_session_in_the_sidebar_has_a_menu_to_rename_or_end_it() {
     let mut rig = Rig::sided(Start::New(None));
     rig.attached(&["$ "], Modes::default());
     let gone = proto::SessionInfo { ended: Some(Exit { code: Some(0) }), ..info("gone") };
@@ -456,13 +441,7 @@ fn a_session_in_the_sidebar_has_a_menu_to_rename_end_or_remove_it() {
     rig.pointer(((end.x + 1.0) as f64 / 2.0, (end.y + 1.0) as f64 / 2.0), Pointer::Press(Some(mouse::Button::Left)));
     assert!(rig.requests().contains(&Request::named("build", Act::Kill)));
     assert!(rig.view.pointer.menu.is_none());
-    // On an ended one: rename or take it off the list.
-    let at = on_side(&mut rig, "gone");
-    rig.pointer(at, Pointer::Press(Some(mouse::Button::Right)));
-    assert_eq!(menu_words(&rig), [t.rename_session, t.remove_session]);
-    rig.view.menu_do(Some(context_menu::Item::RenameSession("gone".into())));
-    assert!(rig.view.sidebar.focused, "the keys to the list, to type the name");
-    assert!(matches!(rig.view.sidebar.list.say(), picker::Say::Typing { text, .. } if text == "gone"), "{:?}", rig.view.sidebar.list.say());
+    assert!(rig.view.sidebar.list.by_name("gone").is_none());
     // A finger held on a session: the same menu, and letting go does nothing more.
     let mut rig = beside_sidebar(&["build"]);
     let at = on_side(&mut rig, "build");

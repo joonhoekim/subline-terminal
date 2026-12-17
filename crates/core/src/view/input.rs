@@ -21,8 +21,7 @@ pub(super) enum KeysTo {
     Sidebar,
     /// Sizing and placing the panes.
     Resize,
-    /// The focused pane's session ended: Enter clears it away, and only the terminal's own
-    /// keys go on to what is below.
+    /// Waiting for the next session after an exit.
     Ended,
     /// Finding in the focused pane, after the terminal's own keys.
     Find,
@@ -114,11 +113,7 @@ impl View {
             KeysTo::History => self.history_key(event, action),
             KeysTo::Sidebar => self.side_key(event, action),
             KeysTo::Resize => self.resize_key(event),
-            KeysTo::Ended if action.is_none() => {
-                if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter) {
-                    self.dismiss();
-                }
-            }
+            KeysTo::Ended if action.is_none() => {}
             KeysTo::Ended | KeysTo::Find | KeysTo::Session => {
                 let to = if to == KeysTo::Ended { self.keys_past_ended() } else { to };
                 if let Some(action) = action

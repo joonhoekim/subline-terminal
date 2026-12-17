@@ -17,30 +17,52 @@ fn the_title_follows_the_session_and_a_screen_asks_for_a_frame() {
 }
 
 #[test]
-fn a_session_that_ends_stays_under_a_bar_until_it_is_cleared_away() {
-    let mut rig = beside_sidebar(&["other"]);
+fn a_program_that_exits_before_the_first_list_waits_for_a_running_session() {
+    let mut rig = Rig::sided(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
     rig.notice(Notice::Exited(Exit { code: Some(1) }));
-    assert!(!rig.view.exited() && rig.view.pane().ended == Some(Exit { code: Some(1) }));
-    assert!(rig.view.labels(&rig.view.arrangement()).iter().any(|l| l.text.contains("코드 1") || l.text.contains("code 1")));
-    rig.key(&key('a'));
-    assert!(rig.inputs().is_empty(), "no keys to an ended session");
-    rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
-    let requests = rig.requests();
-    assert!(requests.contains(&Request::named("s", Act::Kill)));
-    assert_eq!(attach_asked(&requests).as_deref(), Some("other"));
+    assert_eq!(rig.requests(), [Request::List]);
+    rig.window(Notice::Sessions(vec![info("other")]));
+    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("other"));
+    rig.window(Notice::Sessions(vec![info("other")]));
+    assert_eq!(attach_asked(&rig.requests()), None);
+}
+
+#[test]
+fn a_failed_program_leaves_the_window_once_in_either_notice_order() {
+    for exit_first in [true, false] {
+        let mut rig = beside_sidebar(&["other"]);
+        let other = proto::SessionInfo { id: SessionId(7), ..info("other") };
+        rig.window(Notice::Sessions(vec![info("s"), other.clone()]));
+        rig.requests();
+        let exit = Exit { code: Some(1) };
+        if exit_first {
+            rig.notice(Notice::Exited(exit));
+        }
+        rig.window(Notice::Sessions(vec![other.clone(), proto::SessionInfo { ended: Some(exit), ..info("s") }]));
+        if !exit_first {
+            rig.notice(Notice::Exited(exit));
+        }
+        assert!(rig.view.sidebar.list.by_name("s").is_none());
+        let requests = rig.requests();
+        assert_eq!(attach_asked(&requests).as_deref(), Some("other"));
+        assert!(!requests.contains(&Request::named("s", Act::Kill)));
+        rig.window(Notice::Sessions(vec![other]));
+        assert_eq!(attach_asked(&rig.requests()), None);
+    }
 }
 
 #[test]
 fn a_session_cleared_away_gives_its_place_to_the_next_on_the_list_not_the_one_used_last() {
-    let used = |name: &str, used_ms: u64| proto::SessionInfo { used_ms, ..info(name) };
+    let used = |name: &str, used_ms: u64| proto::SessionInfo { id: SessionId(used_ms), used_ms, ..info(name) };
     let own = || proto::SessionInfo { attached: 1, ..info("s") };
     for (list, next) in [(vec![used("a", 90), own(), used("c", 20), used("d", 80)], "c"), (vec![used("a", 90), used("c", 20), own()], "c")] {
         let mut rig = Rig::sided(Start::New(None));
         rig.attached(&["$ "], Modes::default());
-        rig.window(Notice::Sessions(list));
+        rig.window(Notice::Sessions(list.clone()));
         rig.requests();
         rig.notice(Notice::Exited(Exit { code: Some(0) }));
-        rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+        rig.window(Notice::Sessions(list.into_iter().filter(|s| s.name != "s").collect()));
         assert_eq!(attach_asked(&rig.requests()).as_deref(), Some(next));
     }
 }
@@ -161,22 +183,6 @@ fn ending_the_session_shown_is_asked_on_the_list_and_the_second_press_ends_it_th
     rig.notice(Notice::Exited(Exit { code: None }));
     rig.window(Notice::Sessions(vec![other()]));
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("other"));
-}
-
-#[test]
-fn the_key_that_ends_a_session_clears_one_that_ended_away() {
-    let mut rig = beside_sidebar(&["other"]);
-    let other = || proto::SessionInfo { id: SessionId(7), ..info("other") };
-    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, other()]));
-    rig.notice(Notice::Exited(Exit { code: Some(1) }));
-    rig.requests();
-    rig.hold(ctrl_shift());
-    rig.key(&key('Q'));
-    let requests = rig.requests();
-    assert!(requests.contains(&Request::named("s", Act::Kill)));
-    assert_eq!(attach_asked(&requests).as_deref(), Some("other"));
-    rig.window(Notice::Sessions(vec![other()]));
-    assert_eq!(attach_asked(&rig.requests()), None, "it has gone on once already");
 }
 
 #[test]

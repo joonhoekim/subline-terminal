@@ -131,7 +131,7 @@ A session whose program ended by itself is removed from the list at once when th
 
 - A shell's exit code is its last command's and does not mean an error. So a shell's code is not looked at.
 - The sessions that stay are to be read later: the output of a program that ended with an error, the result of work run with `run -d` (`capture`, `wait --exit-code`).
-- A session that stayed as ended is not removed when a window opens it.
+- The CLI can read retained results. The window [moves on](panes.md#a-pane-whose-session-ended) whatever the exit code.
 - Before it is removed, the list is sent once with the session ended and its exit code. A `wait` or `events` that is running gets the exit code from there.
 
 ## Where the daemon lives

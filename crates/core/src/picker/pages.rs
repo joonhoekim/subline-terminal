@@ -115,7 +115,6 @@ impl Picker {
                 self.simple = !self.simple;
                 None
             }
-            Hit::ClearEnded => Some(Choice::KillAll(self.ended())),
             Hit::Fold(_) => None,
         }
     }

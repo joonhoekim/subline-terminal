@@ -3,8 +3,7 @@
 
 use super::*;
 
-/// What a context line is up for: a pane's (what has its keys for a moment, or its session
-/// ended) along its bottom, or the window's along the terminal area's. Where the window's lies
+/// What a context line is up for: a pane's (what has its keys for a moment) along its bottom, or the window's along the terminal area's. Where the window's lies
 /// over a pane's, the one first here shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Line {
@@ -23,7 +22,6 @@ pub(super) enum Line {
     Resize,
     Browse,
     ListKeys,
-    Ended,
 }
 
 /// The context lines shown: the window's, and the panes' that it does not lie over.
@@ -60,7 +58,6 @@ pub(super) enum Tone {
     Plain,
     Look,
     Alarm,
-    Ended,
 }
 
 impl View {
@@ -83,7 +80,7 @@ impl View {
         } else if pane.find.is_some() {
             Some(Line::Find)
         } else {
-            pane.ended.map(|_| Line::Ended)
+            None
         }
     }
 
@@ -149,7 +146,7 @@ impl View {
 
     /// What the line along the focused pane's bottom says, its own or the window's: what has
     /// the keys for a moment (finding, the list's refusals, questions and a name being typed),
-    /// else the session looked at from the list, the list's keys, or the session shown ended.
+    /// else the session looked at from the list, or the list's keys.
     #[cfg(test)]
     pub(super) fn context(&self) -> Option<Context> {
         self.focused_line().map(|(line, _)| self.context_of(line, self.panes.focus))
@@ -228,7 +225,6 @@ impl View {
                 let name = self.sidebar.browse.as_ref().map_or("", |(name, _)| name.as_str());
                 Context { words: (t.browse_bar)(name), right: String::new(), tone: Tone::Look, caret: None }
             }
-            Line::Ended => Context { words: (t.ended_bar)(pane.ended.and_then(|exit| exit.code)), right: t.dismiss.into(), tone: Tone::Ended, caret: None },
         }
     }
 
@@ -260,7 +256,7 @@ impl View {
         let (bg, fg) = match tone {
             Tone::Plain => (p.mix(0.12), p.foreground),
             Tone::Look => (p.cursor, p.background),
-            Tone::Alarm | Tone::Ended => (p.rgb(proto::Color::Indexed(1)), p.background),
+            Tone::Alarm => (p.rgb(proto::Color::Indexed(1)), p.background),
         };
         let cw = self.shared.fonts.cell_width;
         let h = rect.h;
@@ -273,24 +269,17 @@ impl View {
         ];
         if right_w > 0.0 && right_w + text_w <= rect.w {
             let right = right.clone();
-            out.push(match tone {
-                Tone::Ended => Label {
-                    text: right,
-                    rect: Rect::new(rect.x + rect.w - right_w - cw, rect.y + 0.1 * h, right_w, 0.8 * h),
-                    bg: p.background,
-                    fg: p.foreground,
-                    bold: true,
-                    alpha: 1.0,
-                },
-                _ if right.starts_with('⚠') => Label {
+            out.push(if right.starts_with('⚠') {
+                Label {
                     text: right,
                     rect: Rect::new(rect.x + rect.w - right_w, rect.y, right_w, h),
                     bg,
                     fg: p.rgb(proto::Color::Indexed(1)),
                     bold: true,
                     alpha: 0.0,
-                },
-                _ => Label { text: right, rect: Rect::new(rect.x + rect.w - right_w, rect.y, right_w, h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 },
+                }
+            } else {
+                Label { text: right, rect: Rect::new(rect.x + rect.w - right_w, rect.y, right_w, h), bg, fg: p.mix(0.55), bold: false, alpha: 0.0 }
             });
         }
         out

@@ -49,7 +49,8 @@ impl View {
     /// What the window's own connection is told: the sessions, and what of them no pane shows.
     fn window_notice(&mut self, notice: Notice) {
         match notice {
-            Notice::Sessions(sessions) => {
+            Notice::Sessions(mut sessions) => {
+                sessions.retain(|s| s.ended.is_none());
                 self.list_came(&sessions);
                 if !self.sidebar.focused {
                     self.sidebar.list.choose_current();
@@ -115,8 +116,6 @@ impl View {
                 }
                 self.set_title();
             }
-            // The session shown ended: its last screen stays under a bar until another is
-            // chosen, it is cleared away or the list comes without it.
             Notice::Exited(exit) => {
                 let pane = self.panes.all.get_mut(&id).expect("held above");
                 pane.ended = Some(exit);
@@ -126,6 +125,9 @@ impl View {
                 }
                 if pane.gone {
                     return self.cleared(id);
+                }
+                if self.sidebar.list.by_name(&pane.name).is_none() {
+                    self.conns.window.send(&Request::List);
                 }
                 self.changed();
             }

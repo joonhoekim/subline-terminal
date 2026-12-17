@@ -141,7 +141,7 @@ fn sizing_the_panes_takes_the_keys_and_another_key_ends_it_unheard() {
 }
 
 #[test]
-fn an_ended_session_takes_no_key_but_enter_and_the_terminals_own() {
+fn an_ended_session_takes_no_input_while_waiting_for_the_list() {
     let mut rig = beside_sidebar(&["other"]);
     rig.notice(Notice::Exited(Exit { code: Some(0) }));
     rig.requests();
@@ -153,7 +153,7 @@ fn an_ended_session_takes_no_key_but_enter_and_the_terminals_own() {
     assert!(rig.view.palette.is_some(), "the terminal's own keys go on");
     rig.key(&escape());
     rig.key(&enter());
-    assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("other"), "Enter clears it away");
+    assert_eq!(attach_asked(&rig.requests()), None);
 }
 
 #[test]
@@ -252,7 +252,7 @@ fn what_takes_the_keys_alone_is_what_the_focused_panes_line_is_up_for() {
         (|rig| rig.view.open_settings(), KeysTo::Page, None),
         (|rig| rig.view.open_palette(), KeysTo::Palette, Some(Line::Palette)),
         (|rig| rig.view.open_history(), KeysTo::History, Some(Line::History)),
-        (|rig| rig.notice(Notice::Exited(Exit { code: Some(0) })), KeysTo::Ended, Some(Line::Ended)),
+        (|rig| rig.notice(Notice::Exited(Exit { code: Some(0) })), KeysTo::Ended, None),
         (
             |rig| {
                 rig.view.perform(bindings::Action::Find);

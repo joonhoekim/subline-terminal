@@ -426,7 +426,7 @@ Dragging a session of the [sidebar](sidebar.md#dragging) into the terminal area 
 - Different windows can show the same session ([Sessions](sessions.md)).
 - Choosing a session shown in another pane of this window, in the sidebar, with Ctrl+1–9 or with `next-waiting`, moves the focus to that pane.
 - The command palette does not list the sessions shown in this window.
-- Choosing the most recent session (`start = recent`) and choosing the session to go to after [Clear away] leave out the sessions shown in this window.
+- Choosing the most recent session (`start = recent`) and choosing the session to go to after an exit leave out the sessions shown in this window.
 - The list's `list-end-others` (ending all but this window's) keeps every session shown in a pane of this window.
 
 ### What the focused pane takes
@@ -473,7 +473,7 @@ Views left:
 Views left and changes to the sessions:
 
 - A session renamed has its new name in the views left too.
-- The pane of a session taken off the list (`kill`, [Clear away], [Remove from list]) is taken out of the views left. The rule is `SavedLayout::retain`, as for a closed window's layout, and a view with no pane left is dropped.
+- The pane of a session taken off the list is taken out of the views left. The rule is `SavedLayout::retain`, as for a closed window's layout, and a view with no pane left is dropped.
 - The pane of a session that ended but is not taken off stays.
 - When a parent changes (dragging in the list, closing a pane, `--parent`, another window), the panes of the views left stay as they are. Only the tree the view belongs to changes. The rules of [The list and the layout](#the-list-and-the-layout) apply to the view shown alone.
 - The pane of a session another window shows stays in a view left too, and attaches again on coming back. Both windows show the session ([Open questions](../open-questions.md#a-view-left-with-the-pane-of-a-session-another-window-shows)).
@@ -482,22 +482,22 @@ Views left and changes to the sessions:
 
 - Closing a pane detaches from its session (the session lives on). It means the same as closing a window.
 - When a pane is closed with `close-pane` or the header's close button, the window's context line shows "The session stays in the list. KEY ends it" for 4 seconds (KEY is the key bound to `end-session`). When no key is bound it shows the first sentence only. This is for users used to Windows Terminal, where closing a pane ends the shell too.
-- When a pane is closed by `pane-to-window`, [Move to a new window] of the marked sessions ([Marked sessions in a new window](sidebar.md#marked-sessions-in-a-new-window)) or [Clear away] there is no such hint.
+- When a pane is closed by `pane-to-window`, [Move to a new window] of the marked sessions ([Marked sessions in a new window](sidebar.md#marked-sessions-in-a-new-window)) or a session ending there is no such hint.
 - Closing the last pane closes the window.
 - When a pane is closed by `close-pane`, the header's close button, or [Take out of window] in the sidebar's session menu, and the parent of its session is shown in this window, the parent is cleared (`Act::SetParent(None)`). The session becomes a top-level session and goes on running.
   - That pane was the group's place in this window. In another window a session is only shown, so closing it in a window that does not show the parent does not change the group.
-  - Closing the window, [Clear away] and the panes left out when a layout is restored do not change the parent.
+  - Closing the window, a session ending and the panes left out when a layout is restored do not change the parent.
   - `pane-to-window` and [Move to a new window] do not change the parent either. Moving a session to another window is seeing its group elsewhere, not leaving the group.
 
 ### A pane whose session ended
 
-- When a pane's session ends and [stays](sessions.md#a-session-that-ended-by-itself) as ended, the screen stays as it is and that pane's context line shows "Ended (code N)" and [Clear away].
-- Clearing it away removes the session from the list.
+- A session leaves the window as soon as it ends, even when the daemon keeps its [result](sessions.md#a-session-that-ended-by-itself) for the CLI.
+- When a session ends or leaves the list, its pane follows these rules.
   - With several panes, that pane is closed.
   - With a single pane, it shows the session nearest to that session in the list: the next session below, or when there is none the session just above (among those that are running and that no window shows).
   - If every running session is shown elsewhere, the same order applies to those sessions. A new session opens only when none is running.
   - Only when the session cleared away is not in the list does the pane go to the most recently used session.
-- When the session is removed from the list in any other way (ended in this window or another, `kill`, [Clear away] in another window, ended by itself and not staying), the pane that showed it does the same as when it is cleared away: with several panes it is closed, and a single pane shows the nearest session. A single pane does so after it gets the notice that the session ended.
+- A single pane waits for the exit notice and the updated list. The two connections may deliver them in either order.
 
 ### The list and the layout
 
@@ -616,7 +616,7 @@ Hot restart:
 | Selection, find, hints, selecting text with the keyboard | The menu, the tooltip |
 | The command history panel | The text size, the theme |
 | The new output badge, the notification badge | The window's context line |
-| The paste question, the ended mark | The place of the drop while docking |
+| The paste question | The place of the drop while docking |
 | The pane's context line | |
 
 - The command history panel covers the right of its pane. When the pane is too narrow to hold the panel (fewer than 24 cells), it covers the right of the terminal area. The panel's rules are in [Around the terminal](window.md).
@@ -625,9 +625,9 @@ Hot restart:
 
 There are two context lines.
 
-- The pane's is put up at the bottom of that pane. When one pane has several to show, the one that comes first in this order shows: the paste question, selecting text with the keyboard, resizing panes (in the focused pane only), hints, the command history, find, ended.
+- The pane's is put up at the bottom of that pane. When one pane has several to show, the one that comes first in this order shows: the paste question, selecting text with the keyboard, resizing panes (in the focused pane only), hints, the command history, find.
 - The window's is put up at the bottom of the terminal area, at its width. When there are several, the one that comes first in this order shows: the command palette, the list's refusal, question and renaming, what the window tells for a moment, the preview, the list's key hints.
-- What the window tells for a moment is the message about refused input, the hint on closing a pane, the hint at the first split, the reason a split, a drop, starting beside, opening a session in the view or a change of layout was not done, that the session to go to is shown in another window, the message that it is connecting to the daemon again, and the reason a file or the settings could not be written.
+- What the window tells for a moment is the message about refused input, the hint on closing a pane, the hint at the first split, the reason a split, a drop, starting beside, opening a session in the view or a change of layout was not done, the message that it is connecting to the daemon again, and the reason a file or the settings could not be written.
 - Where the window's line and a pane's line overlap, only one of the two shows. That order is in [Around the terminal](window.md).
 - The order in which the context lines show is decided separately from the order keys are taken in, so when two are up together the line that shows may not be the line of what takes the keys.
 - While the settings or help page is up, no line is put up.
