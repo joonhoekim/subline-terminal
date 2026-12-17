@@ -29,7 +29,7 @@
 - **아는 것**: `send --mark`의 MARK는 CLI가 제 시계로 찍고, `wait --since`는 그것을 데몬이 제 시계로 적은 상태의 시각과 견준다. 기계가 다르면 두 시계가 어긋난 만큼 빨리 끝난 상태를 놓치거나 지난 상태를 센다. MARK를 대상 데몬의 시계로 받아야 하고, 여러 기계의 세션을 함께 기다리면 MARK가 기계마다 다르다.
 - **아는 것**: 세션 사이의 메시지 표시는 한 창의 pane 사이에만 그린다. 기계가 다른 pane 사이의 메시지를 어떻게 보일지 정해야 한다.
 - **아는 것**: ssh 연결이 조용히 끊긴 것을 알아챌 방법이 필요하다.
-- **문서**: [상태를 기다리는 명령](design/status.ko.md#상태를-기다리는-명령), [세션 사이의 메시지](design/flow.ko.md), [passthrough attach](design/attach-here.ko.md)
+- **문서**: [다른 기계의 세션](design/remote.ko.md), [상태를 기다리는 명령](design/status.ko.md#상태를-기다리는-명령), [세션 사이의 메시지](design/flow.ko.md), [passthrough attach](design/attach-here.ko.md)
 
 ## 다른 터미널 안에서 붙기
 

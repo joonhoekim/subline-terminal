@@ -29,7 +29,7 @@ This document collects what is not decided yet. Until it is decided, the "Now" w
 - **Known**: `send --mark` takes MARK by the CLI's clock, and `wait --since` compares it with the times of states the daemon wrote by its own clock. On different machines, by as much as the two clocks differ, a state that finished fast is missed or an earlier state is counted. MARK has to come from the target daemon's clock, and waiting for sessions on several machines at once has a different MARK for each machine.
 - **Known**: the marks of messages between sessions are drawn only between the panes of one window. How a message between panes of different machines shows is to be decided.
 - **Known**: a way to notice an ssh connection that dropped silently is needed.
-- **Documents**: [The command that waits for a status](design/status.md#the-command-that-waits-for-a-status), [Messages between sessions](design/flow.md), [passthrough attach](design/attach-here.md)
+- **Documents**: [Sessions on another machine](design/remote.md), [The command that waits for a status](design/status.md#the-command-that-waits-for-a-status), [Messages between sessions](design/flow.md), [passthrough attach](design/attach-here.md)
 
 ## Attaching inside another terminal
 

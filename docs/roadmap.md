@@ -24,7 +24,7 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 - Pictures: sixel and iTerm2's picture protocol, animated pictures, cropping a picture and `z` ([Pictures](design/pictures.md)).
 - Working with Orca ([Working with Orca](design/orca.md)):
   - An Orca plugin, in a repository of its own, not this one. It shows a workspace's sessions (those whose `tree` in `ls --json` is that worktree) in Orca's sidebar, and opens one with `orca terminal create --command "subline-terminal attach --here NAME"`. When the plugin gets the event of a workspace removed, it ends the sessions there in place of the archive script.
-- Attaching to another machine's daemon: the daemon opens no network. A window attaches to another machine's daemon socket forwarded by ssh, and the sidebar shows the sessions of several daemons together. What is to be decided first is in [Open questions](open-questions.md#attaching-to-another-machines-daemon).
+- Attaching to another machine's daemon: the daemon opens no network. A window attaches to another machine's daemon socket forwarded by ssh, and the sidebar shows the sessions of several daemons together. The order is in [Sessions on another machine](design/remote.md), and what is to be decided first in [Open questions](open-questions.md#attaching-to-another-machines-daemon).
 - To do when there is a use for them: the events' `seq`, the daemon's incarnation id, checking the socket's peer, "not now" for `next-waiting`.
 
 ## Ideas
@@ -32,6 +32,8 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 They are not decided, and are not implemented before they are.
 
 Showing a session as busy as soon as another agent has answered its permission request. It stays `waiting` until that tool ends, as [the Claude Code hook](design/status.md#claude-code-hook) tells busy only after it.
+
+Seeing another machine's sessions from a phone. So that the app is not tied to the protocol's version, it gets the sessions and their status from the JSON that keeps a promise between versions (`ls --json`, `events`) and the screen from the bytes of `attach --here`. It is told of a session that waits for input and answers it there. What works now and the ways to attach are in [Sessions on another machine](design/remote.md).
 
 Starting another program (a browser and so on) inside subline-terminal and giving its inside (the DOM and so on) to an agent. The directions looked at:
 

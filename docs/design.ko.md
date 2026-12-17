@@ -96,6 +96,7 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다: 세션이 
 - [세션의 상태](design/status.ko.md): 알린 상태와 짐작한 상태, OSC 7501, `status`·`peers`·`wait`·`say`, Claude Code hook
 - [에이전트에게 제공하는 것](design/agents.ko.md): 에이전트에게 명령을 가르치는 skill, 설치하는 방법, 한 에이전트만을 위한 것
 - [Orca와 함께 쓰기](design/orca.ko.md): Orca와의 역할 분담, Orca 에이전트가 띄우는 세션, Orca를 보는 방법, 하네스와 오케스트레이션, 제안과 열린 질문
+- [다른 기계의 세션](design/remote.ko.md): 지금 되는 것, 데몬 소켓을 ssh로 포워딩해 붙는 방향과 그 순서
 
 **플랫폼**
 
