@@ -1,0 +1,23 @@
+about = "Gameboy: dark olive ink on a green pocket LCD"
+background = "#c6d892"
+foreground = "#172e20"
+cursor = "#283d22"
+selection = "#a4bd70"
+palette = [
+    "#102518",
+    "#46311b",
+    "#164022",
+    "#443c12",
+    "#233841",
+    "#393046",
+    "#123d37",
+    "#26371d",
+    "#394622",
+    "#532b14",
+    "#0d431d",
+    "#493712",
+    "#11331f",
+    "#432843",
+    "#0c403b",
+    "#192e19",
+]

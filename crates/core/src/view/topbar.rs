@@ -80,6 +80,7 @@ impl View {
         let p = &self.shared.palette;
         let ui = self.ui();
         let machine = ui.style == config::Style::Workstation;
+        let pocket = ui.style == config::Style::Gameboy;
         let bg = if self.styled() { ui.surface } else { p.mix(0.08) };
         let dim = if self.styled() { ui.muted } else { p.mix(0.55) };
         let cw = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height)).0;
@@ -93,7 +94,13 @@ impl View {
         let step = h.min(((w - lead).max(0.0) / (right.len() + 1) as f32).floor());
         let unit = ui.px(1.0);
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
-        let idle = if machine { p.mix(0.17) } else { bg };
+        let idle = if pocket {
+            p.background
+        } else if machine {
+            p.mix(0.17)
+        } else {
+            bg
+        };
         let lit = |which| {
             let pressed = self.pointer.pressed == Some(Target::Top(which));
             p.mix(match (machine, pressed) {
@@ -105,11 +112,30 @@ impl View {
         };
         let button = |at: f32, which: TopButton| {
             let on = which == TopButton::Fold && self.others_folded();
-            let bg = if on || self.pointer.pressed.or(self.pointer.hover) == Some(Target::Top(which)) { lit(which) } else { idle };
+            let selected = on || self.pointer.pressed.or(self.pointer.hover) == Some(Target::Top(which));
+            let bg = if pocket && selected {
+                p.foreground
+            } else if selected {
+                lit(which)
+            } else {
+                idle
+            };
             let icon = if on { crate::boxes::UNFOLD } else { which.icon() };
-            let inset = if machine { ui.px(3.0) } else { 0.0 };
+            let inset = if pocket {
+                ui.px(5.0)
+            } else if machine {
+                ui.px(3.0)
+            } else {
+                0.0
+            };
             let rect = Rect::new(at, 0.0, step, h).inset(inset);
-            let fg = if self.styled() && (on || which == TopButton::Sidebar) { ui.accent } else { p.foreground };
+            let fg = if pocket && selected {
+                p.background
+            } else if self.styled() && (on || which == TopButton::Sidebar) {
+                ui.accent
+            } else {
+                p.foreground
+            };
             (which, Label { lettering: Lettering::Icon(ui.style), text: icon.into(), rect, bg, fg, bold: true, alpha: 1.0 })
         };
         let mut buttons = vec![button(lead, TopButton::Sidebar)];
@@ -165,6 +191,7 @@ impl View {
         } else {
             (name, cwd)
         };
+        let name = if pocket { format!("▶ {name}") } else { name };
         let rest = fit_parts([cwd, program, ended], &name, &marks, room, cw);
         let name_w = (width(&name) + 2.0 * cw).min(room);
         let rest_w = width(&rest).min((room - name_w).max(0.0));
@@ -219,6 +246,17 @@ impl View {
                 bold: true,
                 alpha: 0.0,
             });
+        }
+        if pocket {
+            let edge = ui.px(2.0);
+            words.push(Label::patch(Rect::new(0.0, h - edge, w, edge), p.foreground, 1.0));
+            for (_, button) in &buttons {
+                let r = button.rect;
+                if r.w > edge {
+                    words.push(Label::patch(Rect::new(r.x - edge, r.y - edge, r.w + 2.0 * edge, r.h + 2.0 * edge), p.foreground, 1.0));
+                    words.push(Label::patch(Rect::new(r.x + edge, r.bottom() + edge, r.w, unit), ui.rule, 1.0));
+                }
+            }
         }
         if machine {
             words.push(Label::patch(Rect::new(0.0, h - unit, w, unit), ui.rule, 1.0));

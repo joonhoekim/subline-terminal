@@ -169,6 +169,7 @@ impl Shared {
                 config::Style::Silence if self.config.decorations != config::Decorations::Client => 0.0,
                 config::Style::Silence | config::Style::Instrument => (30.0 * self.scale as f32).round(),
                 config::Style::Garden => (44.0 * self.scale as f32).round(),
+                config::Style::Gameboy => (38.0 * self.scale as f32).round(),
             }
         } else {
             0.0

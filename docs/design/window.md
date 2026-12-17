@@ -14,7 +14,7 @@ There are three criteria.
 
 Previewing an edition leaves the settings and the PTY size alone until the choice is saved. The preview keeps a fixed width so the list stays still. Classic uses the current window’s cell size.
 
-`ui.style` sets the layout and lettering of the window controls independently of the colour theme. Editorial uses fine rules and numbered entries. Workstation uses square buttons, pixel icons and status lights. All styles except Classic size the topbar and pane headers in logical pixels so zooming the terminal leaves the controls in place.
+`ui.style` sets the layout and lettering of the window controls independently of the colour theme. Editorial uses fine rules and numbered entries. Workstation uses square buttons, pixel icons and status lights. Gameboy reverses the active pane title and shows progress as a four-segment battery so the marks remain distinct across colour themes. All styles except Classic size the topbar and pane headers in logical pixels so zooming the terminal leaves the controls in place.
 
 Editorial places the folder and status after the shaped advances of the topbar and pane titles. The rule under the session name spans only the name.
 

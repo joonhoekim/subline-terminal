@@ -51,6 +51,7 @@ impl<'a> Ui<'a> {
             Style::Silence => (tui::ACCENT, 0.0, 0.0),
             Style::Garden => (tui::GREEN, 0.05, 0.16),
             Style::Instrument => (tui::ACCENT, 0.075, 0.31),
+            Style::Gameboy => (tui::ACCENT, 0.09, 0.82),
             Style::Workstation | Style::Classic => (tui::ACCENT, 0.105, 0.42),
         };
         Self { style, scale, config, accent: p.rgb(accent), surface: p.mix(surface), rule: p.mix(rule), muted: p.mix(0.69) }
@@ -69,6 +70,7 @@ impl<'a> Ui<'a> {
             Style::Classic => Lettering::Cell,
             Style::Editorial => self.text(18.0, false),
             Style::Workstation | Style::Silence => self.text(14.0, false),
+            Style::Gameboy => self.text(16.0, false),
             Style::Garden => self.text(19.0, false),
             Style::Instrument => self.text(15.0, false),
         }

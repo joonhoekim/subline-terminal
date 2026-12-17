@@ -3,7 +3,7 @@
 use super::*;
 use crate::config::Style;
 
-const STYLED: [Style; 5] = [Style::Editorial, Style::Workstation, Style::Silence, Style::Garden, Style::Instrument];
+const STYLED: [Style; 6] = [Style::Editorial, Style::Workstation, Style::Silence, Style::Garden, Style::Instrument, Style::Gameboy];
 
 #[test]
 fn the_terminals_keys_work_while_finding_and_paste_into_what_is_found() {
@@ -234,7 +234,7 @@ fn history_uses_the_editions_lettering_and_row_density_independently_of_terminal
         rig.view.set_font_size(32.0);
         assert_eq!(sample(&rig), before);
         let expected = match style {
-            Style::Garden | Style::Editorial => 16.0,
+            Style::Gameboy | Style::Garden | Style::Editorial => 16.0,
             Style::Silence => 12.0,
             Style::Instrument => 13.0,
             _ => 14.0,
@@ -244,6 +244,20 @@ fn history_uses_the_editions_lettering_and_row_density_independently_of_terminal
     }
     assert!(heights[0] > heights[1], "Workstation fits more commands in the same space");
     assert!(heights[3] > heights[2] && heights[2] > heights[4], "Garden leaves more space than Silence; Instrument is the densest");
+}
+
+#[test]
+fn gameboy_history_reverses_the_chosen_command_without_reversing_its_status_or_copy_button() {
+    let mut rig = history_in(Style::Gameboy);
+    rig.view.set_size((1600, 800));
+    press_key(&mut rig, Keysym::Up);
+    let p = &rig.view.shared.palette;
+    let rows = rig.view.history_rows(&rig.view.arrangement(), rig.view.panes.focus).unwrap();
+    let chosen = &rows[1].labels;
+    let words: Vec<_> = chosen.iter().take(4).map(|l| l.text.as_str()).collect();
+    assert_eq!(words, ["✓", "ls", "5ms", lang::t().copy]);
+    assert_eq!((chosen[1].fg, chosen[1].bg), (p.background, p.foreground));
+    assert_eq!((chosen[0].fg, chosen[3].fg, rows[0].labels[1].fg), (p.foreground, p.foreground, p.foreground));
 }
 
 #[test]
@@ -403,6 +417,32 @@ fn the_pointer_over_a_row_of_the_palette_lights_that_row() {
     assert_ne!(lit, before);
     rig.pointer((0.0, 0.0), Pointer::Leave);
     assert_eq!(rig.view.palette_rows().unwrap().into_iter().find(|(k, _)| k == i).unwrap().1[0].bg, before);
+}
+
+#[test]
+fn gameboy_palette_moves_its_stepped_pointer_and_reverse_video_with_the_selection() {
+    let mut rig = Rig::with(Start::New(None), config::Config { style: Style::Gameboy, ..alone() });
+    rig.view.open_palette();
+    press_key(&mut rig, Keysym::Down);
+    let found = rig.view.palette.as_ref().unwrap().found();
+    let rows = rig.view.palette_rows().unwrap();
+    let p = &rig.view.shared.palette;
+    for i in [0, 1] {
+        let labels = &rows.iter().find(|(index, _)| *index == i).unwrap().1;
+        assert_eq!(labels[1].text, found[i].0.words);
+        assert_eq!((labels[0].bg, labels[2].bg), (p.background, p.background));
+        let chosen = i == 1;
+        assert_eq!((labels[1].bg, labels[1].fg), if chosen { (p.foreground, p.background) } else { (p.background, p.foreground) });
+        let mid = labels[0].rect.y + labels[0].rect.h / 2.0;
+        let marker: Vec<_> = labels[3..].iter().filter(|l| l.rect.right() <= labels[1].rect.x && l.rect.y <= mid && mid < l.rect.bottom()).collect();
+        if chosen {
+            assert_eq!(marker.len(), 3);
+            assert!(marker.windows(2).all(|pair| pair[0].rect.right() == pair[1].rect.x && pair[0].rect.h > pair[1].rect.h));
+        } else {
+            assert_eq!(marker.len(), 1);
+            assert_eq!(marker[0].rect.w, marker[0].rect.h);
+        }
+    }
 }
 
 #[test]

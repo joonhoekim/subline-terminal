@@ -29,12 +29,13 @@ fn row_spacing(style: Style) -> f32 {
         Style::Silence => 1.6,
         Style::Garden => 2.0,
         Style::Instrument => 1.1,
+        Style::Gameboy => 1.25,
     }
 }
 
 fn words_size(style: Style) -> f32 {
     match style {
-        Style::Garden | Style::Editorial => 16.0,
+        Style::Gameboy | Style::Garden | Style::Editorial => 16.0,
         Style::Silence => 12.0,
         Style::Instrument => 13.0,
         _ => 14.0,
@@ -46,6 +47,19 @@ fn panel_marker(labels: &mut Vec<Label>, ui: &Ui<'_>, slot: Rect, number: usize,
     let unit = ui.px(1.0).min(slot.w / 4.0).min(slot.h / 4.0);
     let ink = if active { ui.accent } else { ui.rule };
     match ui.style {
+        Style::Gameboy => {
+            let dot = ui.px(2.0).min(slot.w / 3.0).min(slot.h / 5.0);
+            let x = slot.x + ((slot.w - 3.0 * dot) / 2.0).floor().max(0.0);
+            let y = slot.y + ((slot.h - 5.0 * dot) / 2.0).floor().max(0.0);
+            if active {
+                for column in 0..3 {
+                    let step = column as f32 * dot;
+                    labels.push(Label::patch(Rect::new(x + step, y + step, dot, 5.0 * dot - 2.0 * step), ink, 1.0));
+                }
+            } else {
+                labels.push(Label::patch(Rect::new(x + dot, y + 2.0 * dot, dot, dot), ink, 1.0));
+            }
+        }
         Style::Garden => {
             let centre = slot.x + slot.w * 0.38;
             let leaf = (slot.w * if active { 0.58 } else { 0.42 }).min(slot.h * 0.4);
@@ -67,6 +81,20 @@ fn panel_marker(labels: &mut Vec<Label>, ui: &Ui<'_>, slot: Rect, number: usize,
             Label::patch(Rect { w: 2.0 * unit, ..slot }, ink, 1.0),
         ]),
         _ => {}
+    }
+}
+
+/// Only the outer rows carry the inset rule and its square corners.
+fn lcd_caps(labels: &mut Vec<Label>, ui: &Ui<'_>, rect: Rect, top: bool, bottom: bool) {
+    let dot = ui.px(2.0).min(rect.w / 6.0).min(rect.h / 4.0);
+    for (draw, y) in [(top, rect.y), (bottom, rect.bottom() - dot)] {
+        if draw {
+            labels.extend([
+                Label::patch(Rect::new(rect.x + dot, y, dot, dot), ui.accent, 1.0),
+                Label::patch(Rect::new(rect.x + 2.0 * dot, y, rect.w - 4.0 * dot, ui.px(1.0).min(dot)), ui.rule, 1.0),
+                Label::patch(Rect::new(rect.right() - 2.0 * dot, y, dot, dot), ui.accent, 1.0),
+            ]);
+        }
     }
 }
 
@@ -236,7 +264,11 @@ impl View {
                     held: pressed.filter(|(row, _)| *row == i).map(|(_, copy)| copy),
                     over: hovered.filter(|(row, _)| *row == i).map(|(_, copy)| copy),
                 };
-                self.history_row(&ui, rect, layout.button(rect), &h.commands[i], state)
+                let mut row = self.history_row(&ui, rect, layout.button(rect), &h.commands[i], state);
+                if ui.style == Style::Gameboy {
+                    lcd_caps(&mut row.labels, &ui, rect, k + 1 == layout.count, k == 0);
+                }
+                row
             })
             .collect();
         Some(rows)
@@ -248,6 +280,8 @@ impl View {
         let book = ui.style == Style::Editorial;
         let silence = ui.style == Style::Silence;
         let instrument = ui.style == Style::Instrument;
+        let lcd = ui.style == Style::Gameboy;
+        let reverse = lcd && (entry.chosen || entry.held == Some(false));
         let p = &self.shared.palette;
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let tint = |colour: Rgb, weight: f32| std::array::from_fn(|j| ui.surface[j] + weight * (colour[j] - ui.surface[j]));
@@ -257,6 +291,8 @@ impl View {
             (true, _, true, _) => p.mix(0.24),
             (true, _, _, true) => p.mix(0.16),
             (true, _, _, _) => p.mix(0.1),
+            (_, _, _, true) if lcd => p.mix(0.16),
+            _ if lcd => p.background,
             (_, true, _, _) => tint(ui.accent, 0.24),
             (_, _, true, true) => tint(ui.accent, 0.19),
             (_, _, true, _) => tint(ui.accent, 0.13),
@@ -272,7 +308,11 @@ impl View {
             _ => 0.09,
         };
         let quiet_copy = silence && !copy_held && !copy_over;
-        let copy_bg = if classic {
+        let copy_bg = if lcd && copy_held {
+            p.foreground
+        } else if lcd {
+            p.mix(if copy_over { 0.24 } else { 0.08 })
+        } else if classic {
             p.mix(weight)
         } else if quiet_copy {
             ui.surface
@@ -320,14 +360,21 @@ impl View {
         } else {
             (width(&text) + cw).min(words.w)
         };
+        let detail_size = if lcd { 16.0 } else { 12.0 };
         let alpha = if classic { 0.97 } else { 1.0 };
         let mut labels = vec![
             Label {
-                lettering: ui.text(12.0, true),
+                lettering: ui.text(detail_size, true),
                 text: mark,
                 rect: Rect::new(rect.x + gutter, rect.y, mark_w, rect.h),
                 bg,
-                fg: if silence && c.done && c.status.unwrap_or(0) == 0 { muted } else { colour },
+                fg: if lcd {
+                    p.foreground
+                } else if silence && c.done && c.status.unwrap_or(0) == 0 {
+                    muted
+                } else {
+                    colour
+                },
                 bold: true,
                 alpha,
             },
@@ -335,13 +382,19 @@ impl View {
                 lettering: ui.text(words_size(ui.style), false),
                 text,
                 rect: Rect { w: word_w, ..words },
-                bg,
-                fg: if silence && !entry.chosen { muted } else { p.foreground },
+                bg: if reverse { p.foreground } else { bg },
+                fg: if reverse {
+                    p.background
+                } else if silence && !entry.chosen {
+                    muted
+                } else {
+                    p.foreground
+                },
                 bold: entry.chosen,
                 alpha,
             },
             Label {
-                lettering: ui.text(if instrument { 14.0 } else { 12.0 }, true),
+                lettering: ui.text(if instrument { 14.0 } else { detail_size }, true),
                 text: time,
                 rect: Rect::new(copy.x - time_w, rect.y, time_w, rect.h),
                 bg: if instrument { tint(ui.rule, 0.18) } else { bg },
@@ -350,11 +403,13 @@ impl View {
                 alpha,
             },
             Label {
-                lettering: ui.text(12.0, !silence),
+                lettering: ui.text(detail_size, !silence),
                 text: lang::t().copy.to_owned(),
                 rect: copy,
                 bg: copy_bg,
-                fg: if classic {
+                fg: if lcd && copy_held {
+                    p.background
+                } else if lcd || classic {
                     p.foreground
                 } else if quiet_copy {
                     muted
@@ -385,11 +440,12 @@ impl View {
                         let lamp = (unit * 4.0).min(rect.h / 2.0).min(rect.w / 2.0);
                         labels.push(Label::patch(Rect::new(rect.x + (gutter - lamp) / 2.0, rect.y + (rect.h - lamp) / 2.0, lamp, lamp), colour, 1.0));
                     } else {
-                        panel_marker(&mut labels, ui, rect, entry.index + 1, entry.chosen || entry.held.is_some());
+                        let active = if lcd { reverse } else { entry.chosen || entry.held.is_some() };
+                        panel_marker(&mut labels, ui, rect, entry.index + 1, active);
                     }
                 }
             }
-            if matches!(ui.style, Style::Silence | Style::Garden) {
+            if matches!(ui.style, Style::Gameboy | Style::Silence | Style::Garden) {
                 return HistoryRow { labels };
             }
             let rule = if entry.chosen || entry.held.is_some() { ui.accent } else { ui.rule };
@@ -418,7 +474,7 @@ impl View {
         }
         let p = &self.shared.palette;
         let (bg, fg, alpha) = if ui.style == Style::Classic { (p.mix(0.06), p.mix(0.55), 0.97) } else { (ui.surface, ui.muted, 1.0) };
-        let size = if matches!(ui.style, Style::Silence | Style::Garden | Style::Instrument) { words_size(ui.style) } else { 14.0 };
+        let size = if matches!(ui.style, Style::Gameboy | Style::Silence | Style::Garden | Style::Instrument) { words_size(ui.style) } else { 14.0 };
         Some(Label { lettering: ui.text(size, false), text: text.to_owned(), rect, bg, fg, bold: false, alpha })
     }
 
@@ -530,18 +586,23 @@ impl View {
             let content = found.iter().map(|(item, _)| width(&item.words) + width(&item.side)).fold(0.0, f32::max);
             let layout = PaletteLayout::new(ui.style, line, top, (cw, ch), content);
             let digits = found.len().max(10).ilog10() as usize + 1;
+            let first = commands.selected.saturating_sub(layout.fit.saturating_sub(1));
+            let count = layout.fit.min(found.len().saturating_sub(first));
             return Some(
                 found
                     .iter()
                     .enumerate()
-                    .skip(commands.selected.saturating_sub(layout.fit.saturating_sub(1)))
-                    .take(layout.fit)
+                    .skip(first)
+                    .take(count)
                     .rev()
                     .enumerate()
                     .map(|(k, (i, (item, _)))| {
                         let chosen = i == commands.selected;
                         let rect = layout.row(k);
-                        let labels = self.styled_palette_row(&ui, rect, item, (i, digits), chosen);
+                        let mut labels = self.styled_palette_row(&ui, rect, item, (i, digits), chosen);
+                        if ui.style == Style::Gameboy {
+                            lcd_caps(&mut labels, &ui, rect, k + 1 == count, k == 0);
+                        }
                         (i, labels)
                     })
                     .collect(),
@@ -611,6 +672,8 @@ impl View {
         let unit = ui.scale.round().max(1.0).min(rect.w / 2.0).min(rect.h / 2.0);
         let pressed = self.pointer.pressed == Some(Target::Palette(i));
         let hovered = self.pointer.pressed.is_none() && self.pointer.hover == Some(Target::Palette(i));
+        let lcd = ui.style == Style::Gameboy;
+        let reverse = lcd && (chosen || pressed);
         let weight = if pressed {
             0.24
         } else if chosen {
@@ -621,13 +684,15 @@ impl View {
             0.0
         };
         let tint = if chosen || pressed { ui.accent } else { p.foreground };
-        let bg = std::array::from_fn(|j| ui.surface[j] + (tint[j] - ui.surface[j]) * weight);
+        let bg =
+            if lcd { if hovered { p.mix(0.16) } else { p.background } } else { std::array::from_fn(|j| ui.surface[j] + (tint[j] - ui.surface[j]) * weight) };
         let patch = |rect, colour| Label::patch(rect, colour, 1.0);
         let word_width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let pad = (if matches!(ui.style, Style::Editorial | Style::Silence | Style::Garden) { cw } else { cw / 2.0 }).min(rect.w / 8.0);
         let gutter = match ui.style {
             Style::Silence => 0.0,
             Style::Garden => 2.6 * cw,
+            Style::Gameboy => 1.4 * cw,
             Style::Editorial | Style::Instrument => digits as f32 * cw + 2.0 * pad,
             _ => 5.0 * unit + pad,
         };
@@ -639,7 +704,13 @@ impl View {
         let words_w = (word_width(&item.words) + cw / 2.0).min(inner - side_w);
         let divider = if matches!(ui.style, Style::Workstation | Style::Instrument) { unit.min(side_w / 3.0) } else { 0.0 };
         let side = Rect::new(right - side_w + divider, rect.y, side_w - divider, rect.h);
-        let side_fg = if item.alarm { p.rgb(proto::Color::Indexed(1)) } else { ui.muted };
+        let side_fg = if lcd && item.alarm {
+            p.foreground
+        } else if item.alarm {
+            p.rgb(proto::Color::Indexed(1))
+        } else {
+            ui.muted
+        };
         let reading = ui.style == Style::Instrument;
         let mut labels = vec![
             patch(rect, bg),
@@ -647,13 +718,19 @@ impl View {
                 lettering: ui.text(words_size(ui.style), false),
                 text: item.words.clone(),
                 rect: Rect::new(left, rect.y, words_w, rect.h),
-                bg,
-                fg: if ui.style == Style::Silence && !chosen { ui.muted } else { p.foreground },
+                bg: if reverse { p.foreground } else { bg },
+                fg: if reverse {
+                    p.background
+                } else if ui.style == Style::Silence && !chosen {
+                    ui.muted
+                } else {
+                    p.foreground
+                },
                 bold: chosen,
-                alpha: 0.0,
+                alpha: if reverse { 1.0 } else { 0.0 },
             },
             Label {
-                lettering: ui.text(12.0, ui.style != Style::Silence),
+                lettering: ui.text(if lcd { 16.0 } else { 12.0 }, ui.style != Style::Silence),
                 text: if side_w > 0.0 { item.side.clone() } else { String::new() },
                 rect: side,
                 bg: if reading { ui.rule } else { bg },
@@ -662,7 +739,7 @@ impl View {
                 alpha: if reading { 0.25 } else { 0.0 },
             },
         ];
-        if matches!(ui.style, Style::Silence | Style::Garden | Style::Instrument) {
+        if matches!(ui.style, Style::Gameboy | Style::Silence | Style::Garden | Style::Instrument) {
             if gutter > 0.0 {
                 panel_marker(&mut labels, ui, Rect::new(rect.x + pad, rect.y, gutter, rect.h), i + 1, chosen || pressed);
             }
@@ -787,7 +864,7 @@ mod palette_tests {
 
     #[test]
     fn the_styled_palette_width_fits_its_results_up_to_the_prompt_width() {
-        for style in [Style::Editorial, Style::Workstation, Style::Silence, Style::Garden, Style::Instrument] {
+        for style in [Style::Editorial, Style::Workstation, Style::Silence, Style::Garden, Style::Instrument, Style::Gameboy] {
             let line = Rect::new(80.0, 300.0, 500.0, 32.0);
             let width = |content| PaletteLayout::new(style, line, 30.0, (10.0, 20.0), content).row(0).w;
             assert!(width(60.0) < width(360.0));
@@ -798,7 +875,7 @@ mod palette_tests {
     #[test]
     fn a_short_window_keeps_the_styled_palette_rows_between_the_top_and_the_prompt() {
         let line = Rect::new(80.0, 50.0, 120.0, 32.0);
-        for style in [Style::Editorial, Style::Workstation, Style::Silence, Style::Garden, Style::Instrument] {
+        for style in [Style::Editorial, Style::Workstation, Style::Silence, Style::Garden, Style::Instrument, Style::Gameboy] {
             let layout = |top| PaletteLayout::new(style, line, top, (10.0, 20.0), 300.0);
             assert_eq!(layout(34.0).fit, 0);
             let one = layout(30.0);

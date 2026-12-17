@@ -18,15 +18,16 @@ pub(super) fn draw(c: char, style: Style, rect: Rect, mut fill: impl FnMut(Rect)
         CLOSE => "......../.##..##./..####../...##.../...##.../..####../.##..##./........",
         _ => return false,
     };
+    let bitmap = matches!(style, Style::Workstation | Style::Gameboy);
     let grid = match style {
         Style::Classic => return false,
-        Style::Workstation => 8.0,
+        Style::Workstation | Style::Gameboy => 8.0,
         Style::Editorial | Style::Garden | Style::Silence | Style::Instrument => 15.0,
     };
     let (left, top, right, bottom) = (rect.x.ceil(), rect.y.ceil(), rect.right().floor(), rect.bottom().floor());
     let available = (right - left).min(bottom - top);
     let side = rect.w.min(rect.h);
-    let size = if style == Style::Workstation { (side / (2.0 * grid)).round() * grid } else { (side * 0.44).round() }.max(grid).min(available);
+    let size = if bitmap { (side / (2.0 * grid)).round() * grid } else { (side * 0.44).round() }.max(grid).min(available);
     if size < grid {
         return true;
     }
@@ -34,7 +35,7 @@ pub(super) fn draw(c: char, style: Style, rect: Rect, mut fill: impl FnMut(Rect)
     let y = (rect.y + (rect.h - size) * 0.5).round().clamp(top, bottom - size);
     let snap = |n: u8| (f32::from(n) * size / grid).round();
     let mut ink = |i, j, w, h| fill(Rect::new(x + snap(i), y + snap(j), snap(i + w) - snap(i), snap(j + h) - snap(j)));
-    if style == Style::Workstation {
+    if bitmap {
         for (j, row) in tiles.split('/').enumerate() {
             let mut i = 0;
             for run in row.as_bytes().chunk_by(|a, b| a == b) {
@@ -138,7 +139,7 @@ mod tests {
     #[test]
     fn icons_fit_on_whole_pixels_inside_the_button() {
         for button in [Rect::new(2.7, 4.3, 24.0, 34.0), Rect::new(1.5, 3.2, 68.0, 70.0)] {
-            for style in [Style::Workstation, Style::Editorial] {
+            for style in [Style::Workstation, Style::Editorial, Style::Gameboy] {
                 for c in ICONS {
                     let mut count = 0;
                     assert!(draw(c, style, button, |r| {

@@ -179,13 +179,21 @@ impl Picker {
         let (cols, rows) = (cols.max(24) as usize, rows.max(8) as usize);
         let mut c = Canvas::new(cols, rows);
         let bottom = rows - 2;
-        let line = |n: usize| if self.style == Style::Silence { " ".repeat(n) } else { "─".repeat(n) };
+        let line = |n: usize| {
+            match self.style {
+                Style::Silence => " ",
+                Style::Gameboy => "═",
+                _ => "─",
+            }
+            .repeat(n)
+        };
         use crate::config::Style;
         let (corners, accent) = match self.style {
             Style::Classic => (['╭', '╮', '╰', '╯'], ACCENT),
             Style::Silence => ([' '; 4], ACCENT),
             Style::Garden => (['╭', '╮', '╰', '╯'], crate::tui::GREEN),
             Style::Instrument => (['┏', '┓', '┗', '┛'], ACCENT),
+            Style::Gameboy => (['╔', '╗', '╚', '╝'], ACCENT),
             Style::Editorial => ([' ', ' ', ' ', ' '], RED),
             Style::Workstation => (['┌', '┐', '└', '┘'], ACCENT),
         };
@@ -199,6 +207,7 @@ impl Picker {
                 Style::Silence => name.trim().to_owned(),
                 Style::Garden => format!(" · {} · ", name.trim()),
                 Style::Instrument => format!(" {} ", name.trim().to_uppercase()),
+                Style::Gameboy => format!("◂ {} ▸", name.trim()),
                 Style::Classic => name.to_owned(),
             };
             (tab, name.trim(), label)
@@ -219,9 +228,10 @@ impl Picker {
             col += 1;
         }
         if !matches!(self.style, Style::Editorial | Style::Silence) {
+            let wall = if self.style == Style::Gameboy { "║" } else { "│" };
             for r in 1..bottom {
-                c.put(r, 0..cols, "│", DIM, Color::Background, 0);
-                c.put(r, cols - 1..cols, "│", DIM, Color::Background, 0);
+                c.put(r, 0..cols, wall, DIM, Color::Background, 0);
+                c.put(r, cols - 1..cols, wall, DIM, Color::Background, 0);
             }
         }
         c.put(bottom, 0..cols, &format!("{bl}{}{br}", line(cols - 2)), DIM, Color::Background, 0);

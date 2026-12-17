@@ -90,14 +90,37 @@ impl Layout<'_> {
         })
     }
 
+    fn text_size(&self, size: f32, height: f32) -> f32 {
+        let size = if self.style == Style::Gameboy { 16.0 } else { size };
+        (size * self.scale).min(height)
+    }
+
     fn line(&mut self, rect: Rect, text: impl Into<String>, size: f32, fg: Rgb, role: Role) {
         let text = text.into();
         if !text.is_empty() && rect.w > 0.0 {
-            let mono = matches!(role, Role::Detail | Role::End) && self.style != Style::Silence;
-            let bold = matches!(role, Role::Title);
+            let mono = matches!(role, Role::Detail | Role::End) && !matches!(self.style, Style::Silence | Style::Gameboy);
+            let bold = matches!(role, Role::Title) && self.style != Style::Gameboy;
             let right = matches!(role, Role::End);
-            let size = (size * self.scale).min(rect.h);
+            let size = self.text_size(size, rect.h);
             self.panel.paint.push(Paint::Text { rect, text, fg, size, mono, bold, right });
+        }
+    }
+
+    fn pixel_tile(&mut self, r: Rect, rim: Rgb, face: Rgb) {
+        self.fill(Rect::new(r.x + 2.0, r.y, r.w - 4.0, r.h), rim);
+        self.fill(Rect::new(r.x, r.y + 2.0, r.w, r.h - 4.0), rim);
+        self.fill(r.inset(2.0), face);
+    }
+
+    fn battery(&mut self, x: f32, mid: f32, percent: u8) {
+        let p = self.palette;
+        let body = Rect::new(x, mid - 5.0, 19.0, 10.0);
+        self.fill(body, p.mix(0.70));
+        self.fill(Rect::new(body.right(), mid - 2.0, 2.0, 4.0), p.mix(0.70));
+        self.fill(body.inset(1.0), p.background);
+        for i in 0..4u8 {
+            let segment = Rect::new(x + 2.0 + f32::from(i) * 4.0, mid - 3.0, 3.0, 6.0);
+            self.fill(segment, if percent >= (i + 1) * 25 { p.foreground } else { p.mix(0.17) });
         }
     }
 
@@ -108,6 +131,12 @@ impl Layout<'_> {
         let inverted = selected || hot.is_some_and(|(_, down)| down);
         let accent = self.accent();
         match self.style {
+            Style::Gameboy => {
+                let rim = if inverted || hot.is_some() { accent } else { p.mix(0.56) };
+                self.pixel_tile(rect, rim, if inverted { p.foreground } else { p.mix(if hot.is_some() { 0.18 } else { 0.06 }) });
+                self.line(Rect::new(rect.x + 5.0, rect.y, rect.w - 9.0, rect.h), words, 16.0, if inverted { p.background } else { p.foreground }, Role::Name);
+                return;
+            }
             Style::Silence => {
                 if selected || hot.is_some() {
                     self.shape(rect.inset(1.0), p.mix(if inverted { 0.11 } else { 0.06 }), Shape::Capsule);
@@ -278,6 +307,7 @@ impl Picker {
             68.0
         } else {
             match style {
+                Style::Gameboy => 84.0,
                 Style::Silence => 94.0,
                 Style::Garden => 108.0,
                 Style::Instrument => 76.0,
@@ -293,6 +323,7 @@ impl Picker {
             46.0
         };
         let (simple, base, line) = match style {
+            Style::Gameboy => (30.0, 56.0, 18.0),
             Style::Silence => (38.0, 66.0, 17.0),
             Style::Garden => (38.0, 74.0, 17.0),
             Style::Instrument => (27.0, 55.0, 15.0),
@@ -316,7 +347,7 @@ impl Picker {
         l.fill(
             Rect::new(0.0, 0.0, w, h),
             p.mix(match style {
-                Style::Silence => 0.0,
+                Style::Gameboy | Style::Silence => 0.0,
                 Style::Instrument => 0.064,
                 Style::Workstation => 0.045,
                 _ => 0.017,
@@ -365,7 +396,7 @@ impl Picker {
         let (p, w, h, top) = (l.palette, l.width, l.height, l.panel.top);
         let accent = l.accent();
         let pad = match l.style {
-            Style::Instrument => 8.0,
+            Style::Gameboy | Style::Instrument => 8.0,
             Style::Workstation => 10.0,
             Style::Silence => 18.0,
             _ => 15.0,
@@ -374,6 +405,16 @@ impl Picker {
         let title = t().tab_sessions.trim();
         let title = if matches!(l.style, Style::Instrument | Style::Workstation) { title.to_uppercase() } else { title.to_owned() };
         let mut x = pad;
+        if l.style == Style::Gameboy {
+            l.pixel_tile(Rect::new(x, y - 11.0, w - x - 74.0, 22.0), if focused { accent } else { p.mix(0.68) }, p.foreground);
+            for row in 0..3 {
+                for col in 0..3 {
+                    let dot = Rect::new(x + 5.0 + col as f32 * 4.0, y - 5.0 + row as f32 * 4.0, 2.0, 2.0);
+                    l.fill(dot, if row == col || row + col == 2 { p.background } else { p.mix(0.62) });
+                }
+            }
+            x += 20.0;
+        }
         if l.style == Style::Garden {
             l.shape(Rect::new(x, y - 7.0, 13.0, 15.0), accent, Shape::Leaf);
             x += 20.0;
@@ -384,8 +425,9 @@ impl Picker {
             l.line(r.inset(2.0), format!("{:02}", self.sessions.len()), 13.0, p.background, Role::Detail);
             x += 32.0;
         }
+        let title_h = if l.style == Style::Gameboy { 18.0 } else { y * 2.0 };
         l.line(
-            Rect::new(x, 0.0, w - x - 80.0, y * 2.0),
+            Rect::new(x, y - title_h * 0.5, w - x - 80.0, title_h),
             title,
             match l.style {
                 Style::Silence => 16.0,
@@ -394,7 +436,13 @@ impl Picker {
                 Style::Workstation => 17.0,
                 _ => 24.0,
             },
-            if focused { accent } else { p.foreground },
+            if l.style == Style::Gameboy {
+                p.background
+            } else if focused {
+                accent
+            } else {
+                p.foreground
+            },
             if l.style == Style::Silence {
                 Role::Name
             } else if l.style == Style::Instrument {
@@ -411,7 +459,9 @@ impl Picker {
         l.button(Rect::new(x, y, split - x - 3.0, 24.0), &format!("+ {new}"), Hit::New, false);
         if focused || !self.query.is_empty() {
             let input = Rect::new(split, y, w - split - x, 24.0);
-            if matches!(l.style, Style::Silence | Style::Garden) {
+            if l.style == Style::Gameboy {
+                l.pixel_tile(input, if focused { accent } else { p.mix(0.56) }, p.background);
+            } else if matches!(l.style, Style::Silence | Style::Garden) {
                 l.shape(input, p.mix(0.07), Shape::Capsule);
             } else {
                 l.fill(input, p.mix(0.09));
@@ -423,8 +473,8 @@ impl Picker {
                 rect: input.inset(4.0),
                 text: format!("{}{}", self.query, if focused { preedit } else { "" }),
                 fg: p.foreground,
-                size: (12.0 * l.scale).min(16.0),
-                mono: !matches!(l.style, Style::Silence | Style::Garden),
+                size: l.text_size(12.0, 16.0),
+                mono: !matches!(l.style, Style::Silence | Style::Garden | Style::Gameboy),
                 bold: false,
                 right: false,
             });
@@ -434,8 +484,12 @@ impl Picker {
         }
         if !matches!(l.style, Style::Silence | Style::Garden) {
             let rule = if l.machine || l.style == Style::Instrument { p.mix(0.35) } else { p.mix(0.7) };
-            l.fill(Rect::new(pad, top - 8.0, w - pad * 2.0, 1.0), rule);
-            l.fill(Rect::new(pad, h - footer, w - pad * 2.0, 1.0), rule);
+            for y in [top - 8.0, h - footer] {
+                l.fill(Rect::new(pad, y, w - pad * 2.0, 1.0), rule);
+                if l.style == Style::Gameboy {
+                    l.fill(Rect::new(pad + 2.0, y + 3.0, w - pad * 2.0 - 4.0, 1.0), p.mix(0.36));
+                }
+            }
         }
         let y = h - footer * 0.5 - 11.0;
         let mut at = x;
@@ -461,10 +515,10 @@ impl Picker {
         let here = shown == Some(ACCENT);
         let accent = l.accent();
         let fg = p.foreground;
-        let dim = p.mix(0.67);
+        let dim = p.mix(if l.style == Style::Gameboy { 0.80 } else { 0.67 });
         let indent = l.indent(row.depth);
         let left = match l.style {
-            Style::Instrument => 7.0,
+            Style::Gameboy | Style::Instrument => 7.0,
             Style::Workstation => 9.0,
             _ => 14.0,
         };
@@ -472,7 +526,9 @@ impl Picker {
         l.panel.hits.push((bound, Hit::Item(k)));
         l.item_surface(bound, chosen, hot, shown);
         let status = crate::activity::shown(s);
-        let colour = if s.ended.is_some() {
+        let colour = if l.style == Style::Gameboy {
+            fg
+        } else if s.ended.is_some() {
             p.rgb(RED)
         } else if let Some(progress) = s.progress {
             p.rgb(match progress.kind {
@@ -486,7 +542,7 @@ impl Picker {
         };
         let title_h = if self.simple || step < 52.0 {
             step
-        } else if l.style == Style::Instrument {
+        } else if matches!(l.style, Style::Gameboy | Style::Instrument) {
             22.0
         } else if l.style == Style::Silence {
             28.0
@@ -506,12 +562,37 @@ impl Picker {
             Some("•")
         } else if s.ended.is_some() {
             Some("×")
+        } else if l.style == Style::Gameboy && (self.simple || step < 52.0) {
+            match s.progress.map(|p| p.kind) {
+                Some(subline_terminal_proto::ProgressKind::Error) => Some("✕"),
+                Some(subline_terminal_proto::ProgressKind::Paused) => Some("‖"),
+                _ => status.map(|(_, mark)| mark),
+            }
         } else {
             None
         };
         let mid = title_y + title_h * 0.5;
         let at = left + indent;
         let x = match l.style {
+            Style::Gameboy => {
+                if let Some(progress) = s.progress {
+                    if progress.kind == subline_terminal_proto::ProgressKind::Indeterminate {
+                        for i in 0..3 {
+                            l.fill(Rect::new(at + 2.0 + i as f32 * 5.0, mid - 1.0, 3.0, 3.0), fg);
+                        }
+                    } else {
+                        l.battery(at, mid, progress.percent);
+                    }
+                } else if chosen || here {
+                    for i in 0..3 {
+                        let half = (3 - i) as f32 * 2.0 - 1.0;
+                        l.fill(Rect::new(at + 4.0 + i as f32 * 2.0, mid - half, 2.0, half * 2.0), accent);
+                    }
+                } else {
+                    l.fill(Rect::new(at + 5.0, mid - 2.0, 4.0, 4.0), if status.is_some() { accent } else { p.mix(0.38) });
+                }
+                at + 25.0
+            }
             Style::Silence => {
                 if let Some(flag) = flag {
                     l.line(Rect::new(at, title_y, 12.0, title_h), flag, 11.0, accent, Role::Name);
@@ -555,20 +636,22 @@ impl Picker {
             }
         };
         let end = w - left;
-        let mut right = end - 36.0;
-        l.line(Rect::new(right, title_y, 36.0, title_h), ago(s.active_ms), 11.0, dim, Role::End);
-        if matches!(l.style, Style::Garden | Style::Instrument)
+        let time_width = if l.style == Style::Gameboy { 48.0 } else { 36.0 };
+        let mut right = end - time_width;
+        l.line(Rect::new(right, title_y, time_width, title_h), ago(s.active_ms), 11.0, dim, Role::End);
+        if matches!(l.style, Style::Gameboy | Style::Garden | Style::Instrument)
             && let Some(flag) = flag
         {
-            right -= 13.0;
-            l.line(Rect::new(right, title_y, 12.0, title_h), flag, 12.0, accent, Role::Detail);
+            let width = if l.style == Style::Gameboy { 16.0 } else { 12.0 };
+            right -= width + 1.0;
+            l.line(Rect::new(right, title_y, width, title_h), flag, 12.0, if l.style == Style::Gameboy { fg } else { accent }, Role::Detail);
         }
         if !under.is_empty() {
             right -= 32.0;
             let r = Rect::new(right, title_y, 31.0, title_h);
             let text = format!("{}{}", if s.folded { "+" } else { "−" }, under.len());
             l.panel.hits.push((r, Hit::Fold(k)));
-            l.line(r, text, 12.0, accent, Role::Detail);
+            l.line(r, text, 12.0, if l.style == Style::Gameboy { fg } else { accent }, Role::Detail);
         }
         let numbered = !s.title.is_empty() && s.name.chars().all(|c| c.is_ascii_digit());
         let title = if numbered { &s.title } else { &s.name };
@@ -588,7 +671,7 @@ impl Picker {
             heading,
             title,
             size,
-            if here {
+            if here && l.style != Style::Gameboy {
                 accent
             } else if l.style == Style::Silence {
                 p.mix(0.84)
@@ -633,6 +716,7 @@ impl Picker {
         }
         l.line(Rect::new(x, sub, detail_end - x, 18.0), parts.join(" "), 12.0, if status.is_some() { colour } else { dim }, Role::Detail);
         let line = match l.style {
+            Style::Gameboy => 18.0,
             Style::Workstation => 16.0,
             Style::Instrument => 15.0,
             _ => 17.0,
@@ -644,7 +728,7 @@ impl Picker {
             }
             l.line(Rect::new(x, from, end - x, line), text, 11.5, if crate::activity::said_before_change(s) { p.mix(0.48) } else { dim }, Role::Detail);
         }
-        if !matches!(l.style, Style::Garden | Style::Silence)
+        if !matches!(l.style, Style::Gameboy | Style::Garden | Style::Silence)
             && let Some(progress) = s.progress.filter(|p| p.kind != subline_terminal_proto::ProgressKind::Indeterminate)
         {
             let n = match l.style {
@@ -687,11 +771,45 @@ mod tests {
     #[test]
     fn styled_row_names_and_fold_counts_pick_the_drawn_sessions() {
         let picker = Picker { sessions: listed(&["root", "child<root"]), ..Picker::default() };
-        for style in [Style::Silence, Style::Garden, Style::Instrument] {
+        for style in [Style::Gameboy, Style::Silence, Style::Garden, Style::Instrument] {
             let panel = panel(&picker, style);
             assert_eq!(text_hit(&panel, "root"), Some(Hit::Item(0)));
             assert_eq!(text_hit(&panel, "child"), Some(Hit::Item(1)));
             assert_eq!(text_hit(&panel, "−1"), Some(Hit::Fold(0)));
+        }
+    }
+
+    #[test]
+    fn compact_gameboy_controls_keep_their_labels_and_search_target() {
+        let config = Config { style: Style::Gameboy, ..Config::default() };
+        let picker = Picker { query: "abc".into(), ..Picker::default() };
+        let panel = picker.panel(Rect::new(0.0, 0.0, 184.0, 300.0), 1.0, &config, &config.palette, true, "");
+        assert_eq!(text_hit(&panel, t().side_simple), Some(Hit::Simple));
+        assert_eq!(text_hit(&panel, "abc"), Some(Hit::Find));
+        assert_eq!(text_hit(&panel, t().tab_settings.trim()), Some(Hit::Tab(Tab::Settings)));
+        assert!(panel.paint.iter().all(|p| !matches!(p, Paint::Text { size, bold, .. } if *size != 16.0 || *bold)));
+    }
+
+    #[test]
+    fn a_gameboy_battery_lights_one_segment_per_quarter_in_either_row_size() {
+        let config = Config { style: Style::Gameboy, ..Config::default() };
+        let mut picker = Picker { sessions: listed(&["sample"]), ..Picker::default() };
+        for simple in [true, false] {
+            picker.simple = simple;
+            for (percent, expected) in [(0, 0), (25, 1), (74, 2), (100, 4)] {
+                picker.sessions[0].progress = Some(Progress { kind: ProgressKind::Normal, percent });
+                let panel = picker.panel(Rect::new(0.0, 0.0, 256.0, 320.0), 1.0, &config, &config.palette, false, "");
+                let segments: Vec<_> = panel
+                    .paint
+                    .iter()
+                    .filter_map(|p| match p {
+                        Paint::Fill(r, colour) if r.w == 3.0 && r.h == 6.0 && panel.hit(r.x, r.y) == Some(Hit::Item(0)) => Some(*colour),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(segments.len(), 4);
+                assert_eq!(segments.iter().filter(|&&c| c == config.palette.foreground).count(), expected);
+            }
         }
     }
 

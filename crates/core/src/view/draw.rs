@@ -141,8 +141,11 @@ impl View {
         let active = id == self.panes.focus;
         let machine = ui.style == config::Style::Workstation;
         let quiet = ui.style == config::Style::Silence;
+        let pocket = ui.style == config::Style::Gameboy;
         let garden = ui.style == config::Style::Garden;
-        let (bg, fg, dim) = if quiet {
+        let (bg, fg, dim) = if pocket && active {
+            (p.foreground, p.background, p.mix(0.18))
+        } else if quiet {
             (p.background, if active { p.foreground } else { ui.muted }, ui.muted)
         } else if self.styled() {
             let paper = if active { ui.surface } else { p.mix(0.02) };
@@ -155,7 +158,9 @@ impl View {
         let mut x = if self.styled() { rect.x + ui.px(if machine { 8.0 } else { 14.0 }) } else { x };
         if !quiet && !garden && self.styled() {
             out.push(Label::patch(Rect::new(rect.x, rect.bottom() - unit, rect.w, unit), ui.rule, 1.0));
-            if machine {
+            if pocket {
+                out.push(Label::patch(Rect::new(rect.x, rect.bottom() - 3.0 * unit, rect.w, unit), if active { p.mix(0.72) } else { ui.rule }, 1.0));
+            } else if machine {
                 out.push(Label::patch(Rect { w: unit.min(close.w), ..close }, ui.rule, 1.0));
             } else if active {
                 out.push(Label::patch(Rect { w: ui.px(3.0).min(rect.w), ..rect }, ui.accent, 1.0));
@@ -179,7 +184,7 @@ impl View {
                 text: "!".into(),
                 rect: Rect::new(right, rect.y, 2.0 * cw, rect.h),
                 bg,
-                fg: p.rgb(tui::YELLOW),
+                fg: if pocket && active { fg } else { p.rgb(tui::YELLOW) },
                 bold: true,
                 alpha: 0.0,
             });
@@ -196,7 +201,9 @@ impl View {
             };
             (mark, p.rgb(colour), true)
         });
-        let mark = if machine {
+        let mark = if pocket && active {
+            Some((mark.map_or("▶", |m| m.0), fg, true))
+        } else if machine {
             let side = ui.px(8.0).min(rect.h);
             if right - x > side + cw {
                 let lamp = Rect::new(x, (rect.y + (rect.h - side) / 2.0).round(), side, side);

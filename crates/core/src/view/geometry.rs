@@ -28,6 +28,7 @@ impl View {
             config::Style::Workstation => self.ui().px(26.0),
             config::Style::Silence => self.ui().px(24.0),
             config::Style::Garden => self.ui().px(36.0),
+            config::Style::Gameboy => self.ui().px(28.0),
             config::Style::Instrument => self.ui().px(28.0),
         }
     }

@@ -43,6 +43,7 @@ pub(crate) const COLOR_THEMES: &[(&str, &str)] = &[
     ("paper-dark", include_str!("../colors/paper-dark.toml")),
     ("newsprint-dark", include_str!("../colors/newsprint-dark.toml")),
     ("silence", include_str!("../colors/silence.toml")),
+    ("gameboy", include_str!("../colors/gameboy.toml")),
     ("garden", include_str!("../colors/garden.toml")),
     ("instrument", include_str!("../colors/instrument.toml")),
 ];

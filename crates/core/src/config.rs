@@ -137,6 +137,7 @@ choice! {
         Silence = "silence",
         Garden = "garden",
         Instrument = "instrument",
+        Gameboy = "gameboy",
     }
 }
 
