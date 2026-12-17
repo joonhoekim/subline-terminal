@@ -106,6 +106,23 @@ class Runs(unittest.TestCase):
         self.assertEqual([t['attempts'][0]['outcome'] for t in graph['tasks']],
                          ['try', 'submit', 'passed', 'revise', 'submit', 'passed', 'accept', 'stop'])
 
+    def test_another_discovery_needs_time_for_a_reviewed_candidate(self):
+        self.turns(('try', 'one', ''), ('submit', '', 'edit'), ('accept', '', ''))
+        with patch.object(autonomy.worklog, 'now', side_effect=[x * 20000 for x in range(11)]):
+            self.assertEqual(self.runbook.execute(2), 0)
+        state = json.loads((self.runbook.folder / 'work.json').read_text())
+        self.assertEqual(state['budget_stop']['shortest_reviewed_ms'], 80000)
+        self.assertNotIn('2.discover', state['tasks'])
+        self.assertEqual(state['candidates'], {'1': 'for-review'})
+
+    def test_cleanup_cannot_mask_a_timeout(self):
+        with patch.object(autonomy.tempfile, 'mkdtemp', return_value=str(self.runbook.folder)), \
+                patch.object(autonomy.shutil, 'rmtree', side_effect=OSError('cleanup')), \
+                patch.object(sys, 'stderr', io.StringIO()) as errors:
+            with self.assertRaises(TimeoutError), autonomy.scratch():
+                raise TimeoutError
+            self.assertIn('cleanup', errors.getvalue())
+
     def test_map_during_a_turn_has_a_running_attempt_then_records_the_timeout(self):
         def timeout(*args):
             state = json.loads((self.runbook.folder / 'work.json').read_text())

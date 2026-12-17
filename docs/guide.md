@@ -606,7 +606,7 @@ tools/autonomy.py diff            # the latest run's reviewed changes
 
 - The sidebar shows the current stage. `--ko` gives the report in Korean. `--minutes 15 --tasks 3` are the defaults. A parked task counts towards the limit. A single Freehand turn or build has at most four minutes.
 - `tools/autonomy.py map` prints JSON with timings and outcomes for discovery, work, checks and reviews in the latest run. Add `--html` for the same record in a browser. Neither calls a model.
-- Each search sees earlier results, recent step durations and the remaining time budget. It can stop early, leave a task for a decision, or find another task without waiting. Each attempt starts with a copy of the starting commit and the patches accepted in this run, not your uncommitted changes.
+- Each search sees earlier results, recent step durations and the remaining time budget. Before a new search the runner stops if the remaining time is less than the shortest sum of stage durations from discovery through an accepted review. It can stop early, leave a task for a decision, or find another task without waiting. Each attempt starts with a copy of the starting commit and the patches accepted in this run, not your uncommitted changes.
 - A patch needs clean whitespace and formatting, a passing core unit suite and a review in another Freehand conversation. A worker gets at most one more turn for repairs. Review is not proof of completion.
 - The folder printed at the start holds the report, check logs and, if there are changes for review, `review.patch`. The runner does not apply the patch to your checkout. Inspect it before applying it. `report` and `diff` need no model calls.
 

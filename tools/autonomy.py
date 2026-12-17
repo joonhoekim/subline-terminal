@@ -2,7 +2,8 @@
 """Find, test and review small core patches on a disposable copy of HEAD."""
 
 import argparse
-from contextlib import suppress
+from contextlib import contextmanager, suppress
+import errno
 import json
 import os
 import re
@@ -101,6 +102,39 @@ def sidebar(state, message):
                    timeout=2, capture_output=True)
 
 
+@contextmanager
+def scratch():
+    """A build can still write while its worker exits. Preserve the original failure."""
+    path = Path(tempfile.mkdtemp(prefix='autonomy-'))
+    try:
+        yield path
+    finally:
+        pending = sys.exc_info()[0] is not None
+        until = time.monotonic() + 2
+        while True:
+            try:
+                shutil.rmtree(path)
+                break
+            except OSError as error:
+                if error.errno == errno.ENOTEMPTY and time.monotonic() < until:
+                    time.sleep(.05)
+                    continue
+                if not pending:
+                    raise
+                print(f'Cleanup: {error}', file=sys.stderr)
+                break
+
+
+def shortest_reviewed_ms(graph, outcomes):
+    """Only complete candidates provide a cost for another discovery through review."""
+    costs = {n: 0 for n, outcome in outcomes.items() if outcome == 'for-review'}
+    for row in graph['tasks']:
+        candidate = row['id'].partition('.')[0]
+        if candidate in costs:
+            costs[candidate] += row['duration_ms']
+    return min(costs.values(), default=0)
+
+
 class Run:
     def __init__(self, folder, minutes, ko):
         self.folder = folder
@@ -111,13 +145,15 @@ class Run:
         self.count = 0
         self.graph = worklog.Work({})
         self.outcomes = {}
+        self.budget_stop = None
         self.patch = folder / 'review.patch'
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(('SUBLINE_', 'GIT_', 'FREEHAND_SESSION'))}
         self.env.update(CARGO_NET_OFFLINE='true', GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
 
     def publish(self, phase):
         draft = self.folder / 'work.pending'
-        draft.write_text(json.dumps(dict(tasks=self.graph.tasks, phase=phase, candidates=self.outcomes)), encoding='utf-8')
+        data = dict(tasks=self.graph.tasks, phase=phase, candidates=self.outcomes, budget_stop=self.budget_stop)
+        draft.write_text(json.dumps(data), encoding='utf-8')
         draft.replace(self.folder / 'work.json')
 
     def measure(self, key, owner, operation, *args):
@@ -273,10 +309,18 @@ class Run:
         base = self.git('rev-parse', 'HEAD', cwd=ROOT).strip().decode()
         self.show(self.text('Working on a copy of ', '작업 기준: ') + base[:10])
         for number in range(1, limit + 1):
+            timing = self.graph.report()
+            shortest = shortest_reviewed_ms(timing, self.outcomes)
+            remaining = int((self.deadline - time.monotonic()) * 1000)
+            if remaining <= 0:
+                raise TimeoutError
+            if remaining < shortest:
+                self.budget_stop = dict(remaining_ms=remaining, shortest_reviewed_ms=shortest)
+                return self.text(f'{remaining} ms left, shortest reviewed candidate took {shortest} ms',
+                                 f'남은 시간 {remaining} ms, 검토를 통과한 가장 짧은 작업 {shortest} ms')
             self.show(f'[{number}/{limit}] ' + self.text('Looking for the next task', '다음 작업 탐색 중'))
-            with tempfile.TemporaryDirectory(prefix='autonomy-') as temp:
-                self.checkout(Path(temp), base)
-                timing = self.graph.report()
+            with scratch() as temp:
+                self.checkout(temp, base)
                 budget = dict(remaining_s=max(0, int(self.deadline - time.monotonic())),
                               last_steps_ms={t['id']: t['duration_ms'] for t in timing['tasks'][-7:]})
                 prompt = ('Use the observed durations and remaining budget to choose a tractable task. '
@@ -357,7 +401,8 @@ def main():
                 parser.error('No work graph in the latest run')
             state = json.loads(snapshot.read_text(encoding='utf-8'))
             graph = worklog.Work(state).report()
-            graph.update(phase=state['phase'], candidates=state['candidates'], provisional=state['phase'] != 'stopped')
+            graph.update(phase=state['phase'], candidates=state['candidates'], budget_stop=state.get('budget_stop'),
+                         provisional=state['phase'] != 'stopped')
             print(worklog.html(graph) if args.html else json.dumps(graph))
             return 0
         path = report if args.action == 'report' else report.with_name('review.patch')

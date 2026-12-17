@@ -94,6 +94,11 @@ if (report.candidates) {
     const outcomes=Object.entries(report.candidates).map(([n,value])=>`${n} · ${statusText(value)}`);
     if (outcomes.length) add($('#note'),'p',t('Candidates: ','후보: ')+outcomes.join(' / '));
 }
+if (report.budget_stop) {
+    const b=report.budget_stop;
+    add($('#note'),'p',t('Stopped before discovery: ','다음 탐색 전 중단: ')+time(b.remaining_ms)+
+        t(' left, shortest reviewed candidate ',' 남음 · 검토를 통과한 가장 짧은 작업 ')+time(b.shortest_reviewed_ms));
+}
 if (!tasks.length) {
     $('section').hidden = true;
     add($('#note'),'p',t('No tasks planned yet.','계획된 작업이 없습니다.'));
