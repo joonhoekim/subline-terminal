@@ -480,6 +480,7 @@ subline-terminal say                               # 다시 화면의 끝을 보
   subline-terminal events >> harness-events.jsonl &   # 누가 언제 무엇을 보냈는지 남긴다
   ```
 - `events`가 너무 늦게 읽어 놓친 것이 있으면 그렇다고 오류를 찍고 1로 끝난다. 다시 띄우고 `ls --json`으로 따라잡는다.
+- 한 세션 트리의 동시 작업과 잠금 대기를 브라우저에서 보려면 저장소의 [Work map 예제](testing.ko.md#work-map)를 쓴다.
 - JSON을 읽는 쪽은 모르는 필드와 모르는 `event`를 무시한다. 한 버전 안에서 필드는 더해지기만 한다([바깥 프로그램이 읽는 JSON](design/protocol.ko.md#바깥-프로그램이-읽는-json)).
 
 어떤 에이전트든 제 hook 체계에서 이 명령들을 부르면 된다: 시작할 때 `status idle ''`와 `peers`, 프롬프트마다 `status busy`와 `peers --changed`(찍은 것을 맥락에 넣는다), 파일을 쓴 뒤 `status busy --edited FILE`, 끝나면 `status idle`.

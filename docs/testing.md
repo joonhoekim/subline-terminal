@@ -105,6 +105,21 @@ The example harness (`examples/harness/`, [its README](../examples/harness/READM
 - The test does not look at a window. After changing what the example shows in a window (the panes, the marks along the borders), run it in a [probe](#probe) window and take a picture, or take the README's figure of it again ([The README's figures](#the-readmes-figures)).
 - Where shellcheck is installed, `shellcheck examples/harness/*.sh` checks the scripts.
 
+## Work map
+
+This example records one session and its descendants as a timeline and a graph in a single HTML file. In the repository the first command makes a demo without a daemon. The second watches a running session named `lead` for 60 seconds. Open the file in a browser when the command finishes.
+
+```sh
+cargo run --example work-map -- --demo > demo.html
+cargo run --example work-map -- lead 60 > report.html
+```
+
+- Select a session to isolate its links. Click a lane or a record below to move in time. The left links show parentage at the cursor. The right links show inputs and reads up to that point and current lock waits from waiter to holder. Inputs and reads do not establish task assignments.
+- Overlap counts time with at least two sessions other than the root reporting `busy`. This can include lock waits. `waiting` alone identifies no blocker. [Inferred states](design/status.md) have hatching and do not count towards totals. Times are relative to receipt. There is no earlier history.
+- The daemon sends session lists including last lines and notes. The example extracts the fields it needs on receipt. Reports include the last observed session names but not output, commands, message text, status notes or lock names.
+
+`cargo test --example work-map` checks the totals. In the demo, select the lock wait for `tests` to see the link to `renderer`. Move to 26 seconds and the link disappears.
+
 ## The autonomous runner
 
 `python3 tools/goal-test.py` checks [slt-goal](guide.md#continuing-towards-a-goal) with scripted replies and a stand-in for the terminal. A live check on a test socket uses a short writing goal: check that consecutive refusals have different Freehand session IDs and leave no consultant running.

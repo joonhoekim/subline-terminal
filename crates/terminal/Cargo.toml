@@ -79,3 +79,7 @@ embed-resource = "3.0.12"
 [[example]]
 name = "design-lab"
 test = true
+
+[[example]]
+name = "work-map"
+test = true

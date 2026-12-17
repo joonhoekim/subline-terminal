@@ -480,6 +480,7 @@ subline-terminal say                               # shows the end of the screen
   subline-terminal events >> harness-events.jsonl &   # who sent what when
   ```
 - When `events` read too slowly and missed something, it prints an error that says so and ends with 1. Start it again and catch up with `ls --json`.
+- To inspect parallel work and lock waits in one session tree in a browser, use the [Work map example](testing.md#work-map) in the repository.
 - A program that reads the JSON ignores the fields and the `event`s it does not know. Within a version fields are only added ([The JSON programs outside read](design/protocol.md#the-json-programs-outside-read)).
 
 Any agent can call these commands from its own hooks: `status idle ''` and `peers` when it starts, `status busy` and `peers --changed` at every prompt (what is printed goes into the context), `status busy --edited FILE` after writing a file, `status idle` when it is finished.

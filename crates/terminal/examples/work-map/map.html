@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Work map · subline-terminal</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#162f36;--muted:#536b70;--line:#d3dedb;--paper:#fffefa;--busy:#007f76;--waiting:#ebb03e;--done:#9ac59a;--idle:#dce4e4;--error:#b33141;--ended:#8b999d;--typed:#395bbb;--read:#8351a7;--lock:#c04925;--mono:ui-monospace,monospace}
+body{margin:0;background:#eff3f1;font:14px/1.55 system-ui,sans-serif;color:var(--ink);word-break:keep-all}
+main{margin:0 auto;padding:30px clamp(12px,4vw,64px);max-width:1540px}
+header,nav,.keys,.head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{font:600 12px var(--mono);letter-spacing:.07em}
+header:before{content:'';background:var(--busy);width:10px;height:15px}
+header span{background:#d4e7de;padding:5px 9px;border-radius:4px}
+#lang{margin-left:auto}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;cursor:pointer;padding:6px 12px}
+button:hover,button:focus-visible{background:#e3eeec}
+button[aria-pressed=true]{background:var(--ink);color:white}
+h1{font-size:clamp(24px,3vw,36px);letter-spacing:-.04em;margin:22px 0 1px;overflow-wrap:anywhere}
+p{margin:4px 0;color:var(--muted)}
+#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,46%),1fr));gap:12px;margin:22px 0}
+#stats div,.sheet{border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+#stats div{padding:13px 17px;color:var(--muted);font-size:13px}
+#stats b{display:block;font:600 26px var(--mono);letter-spacing:-.035em;color:var(--ink);margin-top:5px}
+#stats div:first-child{background:var(--ink);color:#cae6df}#stats div:first-child b{color:#a7efcd}
+nav,.keys,.head{padding:15px 18px}nav{border-bottom:1px solid var(--line)}
+nav output{font:600 14px var(--mono);min-width:74px}input{accent-color:var(--busy);flex:1;min-width:110px;cursor:ew-resize}
+#scroll{overflow:auto;max-height:62vh}
+.row{display:grid;grid-template-columns:280px minmax(300px,1fr) repeat(3,84px);align-items:center;min-width:850px;height:74px;border-bottom:1px solid #e5ebe9;padding-right:12px}
+.row.picked{background:#eaf4f1}
+.scale{height:43px;font-size:12px;color:var(--muted);position:sticky;top:0;background:var(--paper);z-index:2}
+.scale strong{padding-left:18px}.ticks{display:flex;justify-content:space-between;font:11px var(--mono)}
+.row>span{text-align:right}.value{font:13px var(--mono);font-variant-numeric:tabular-nums}.zero{color:#9aaaae}
+#grid{min-width:850px;position:relative}
+.node{margin-left:60px;width:152px;text-align:left;border:1px solid var(--line);background:var(--paper);line-height:1.45}
+.node b,.node small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.node small{font:11px/1.5 var(--mono);opacity:.85}
+.track{height:100%;position:relative;cursor:crosshair;background:repeating-linear-gradient(to right,#dae2df 0 1px,transparent 1px 25%)}
+.bar,.block,.cursor,.mark{position:absolute;top:23px;height:26px}
+.bar{border-right:1px solid var(--paper)}.guess{background-image:repeating-linear-gradient(120deg,transparent 0 3px,#fff9 3px 6px)}
+.block{top:51px;height:6px;background:var(--lock)}
+.cursor{top:0;bottom:0;height:auto;border-left:1px solid var(--ink);pointer-events:none}
+.mark{top:12px;width:7px;height:7px;transform:translateX(-50%) rotate(45deg)}
+#edges{position:absolute;top:0;left:0;pointer-events:none}
+.keys{gap:10px 16px;font-size:12px;color:var(--muted)}.keys span{display:flex;align-items:center;gap:6px}.keys i{width:16px;height:10px;border-radius:2px}
+.keys .wire{width:19px;height:0;border-top:2px solid}.keys .read{border-top-style:dashed}
+#now{font:13px var(--mono);min-width:115px}#detail{margin-top:16px;padding:16px 18px}#detail h2{font-size:16px;margin:0 0 4px;overflow-wrap:anywhere}
+#links{display:flex;gap:8px;flex-wrap:wrap;overflow:auto;max-height:168px;margin-top:12px}
+#links button{font:12px/1.5 var(--mono);text-align:left;overflow-wrap:anywhere;border-left:3px solid;white-space:pre-wrap}
+footer{margin:14px 2px;font-size:12px}summary{cursor:pointer;color:var(--muted)}
+</style>
+<main>
+<header>SUBLINE-TERMINAL / WORK MAP <span id="source"></span><button id="lang"></button></header>
+<h1 id="root"></h1><p id="instructions"></p>
+<section id="stats"></section>
+<section class="sheet">
+<nav><button id="all"></button><label for="time" id="label"></label><input id="time" type="range" min="0" step="1"><output id="clock" for="time"></output><b id="now"></b></nav>
+<div id="scroll"><div class="row scale"><strong id="relations"></strong><div class="ticks"></div><span>busy</span><span>waiting</span><span id="locks"></span></div>
+<div id="grid"><div id="rows"></div><svg id="edges" width="280"></svg></div></div>
+<div class="keys" id="key"></div>
+</section>
+<section class="sheet" id="detail"><h2 id="selection"></h2><p id="hint"></p><div id="links"></div></section>
+<footer><p id="scope"></p><details><summary id="how"></summary><p id="limits"></p></details></footer>
+</main>
+<script type="application/json" id="data">__TRACE__</script>
+<script>
+'use strict';
+const {end,lanes,messages,parallel,peak,demo}=JSON.parse(document.querySelector('#data').textContent);
+const $=id=>document.getElementById(id);
+const seconds=ms=>Number((ms/1000).toFixed(3))+'s';
+const pos=ms=>100*ms/end+'%';
+const name=i=>i===null?tr('Outside / unknown','외부 또는 미상'):String(i+1).padStart(2,'0')+' '+lanes[i].name;
+let korean=navigator.language.startsWith('ko'), selected=null;
+const tr=(en,ko)=>korean?ko:en;
+function add(parent,tag,text='',cls=''){
+  const e=document.createElement(tag);e.textContent=text;e.className=cls;parent.append(e);return e;
+}
+function jump(ms){$('time').value=ms;inspect()}
+function focus(i){selected=selected===i?null:i;draw()}
+const touches=(a,b)=>selected===null||a===selected||b===selected;
+function init(){
+  document.documentElement.lang=korean?'ko':'en';
+  $('lang').textContent=tr('한국어','English');
+  $('source').textContent=demo?tr('DEMO · SYNTHETIC','시연 · 가상 데이터'):tr('RECORDED','실제 관찰');
+  $('root').textContent=lanes[0].name+' / '+tr('Work distribution','작업 분담');
+  $('instructions').textContent=tr('Select a session to isolate its links. Click a lane or move the slider to inspect a moment.', '세션을 누르면 해당 연결만 보입니다. 시간 막대를 누르거나 슬라이더로 시점을 옮겨 보세요.');
+  $('label').textContent=tr('Inspect','시점');$('relations').textContent=tr('Relations at cursor','선택 시점의 관계');$('locks').textContent=tr('Lock wait','잠금 대기');
+  $('all').textContent=tr('All sessions','전체 세션');
+  $('scope').textContent=tr('Totals cover the whole recording. Overlap and peak count members reporting busy, excluding the root. Busy may overlap lock waits. Hatched estimates do not count.', '합계는 전체 관찰 기준입니다. 동시 작업은 루트를 제외한 두 세션 이상이 busy를 보고한 시간입니다. 잠금 대기와 겹칠 수 있습니다. 빗금은 추정치로 합계에서 제외합니다.');
+  $('how').textContent=tr('What do the links mean?', '선과 시간 읽는 법');
+  $('limits').textContent=tr('Left: parent → child at the cursor. Right: typed and read flows up to the cursor, and current lock waits pointing to holders. A read can be a capture or wait result. A parent is not an assignment. Waiting does not identify a blocker. Lock waits may overlap busy. Gaps are unobserved. Times are relative to receipt, not execution. Names are the last observed.','왼쪽은 해당 시점의 부모 → 자식, 오른쪽은 그때까지의 입력·읽기 방향과 현재 잠금 대기자 → 보유자입니다. 읽기에는 화면 조회나 wait 결과도 포함됩니다. 부모가 업무를 배정했다고 단정할 수 없고, waiting만으로 대기 상대를 알 수 없습니다. 잠금 대기는 busy와 겹칠 수 있습니다. 빈칸은 관찰 밖입니다. 시간은 수신 기준이고 이름은 마지막으로 관찰한 값입니다.');
+  $('stats').replaceChildren();
+  for(const [label,value] of [[tr('Member overlap','동시 작업'),seconds(parallel)],[tr('Peak busy members','최대 동시 세션 수'),peak],[tr('Sessions incl. root','전체 세션 수'),lanes.length],[tr('Typed / read','입력 / 읽기'),['typed','read'].map(k=>messages.filter(m=>m.kind===k).length).join(' / ')],[tr('Observation','관찰 시간'),seconds(end)]]){
+    add(add($('stats'),'div',label),'b',value);
+  }
+  const ticks=document.querySelector('.ticks');ticks.replaceChildren();
+  for(let i=0;i<=4;i++)add(ticks,'span',seconds(end*i/4));
+  $('key').replaceChildren();
+  for(const state of ['busy','waiting','idle','done','error','ended','guess','parent','typed','read','lock']){
+    const label={guess:tr('Inferred','추정'),parent:tr('Parent → child','부모 → 자식'),typed:tr('Typed','입력'),read:tr('Read','읽기'),lock:tr('Lock wait → holder','잠금 대기 → 보유자')}[state]||state;
+    const item=add($('key'),'span');const mark=add(item,'i');item.append(label);
+    if(['parent','typed','read','lock'].includes(state)){
+      mark.className='wire '+state;mark.style.borderColor=colour(state);
+    }else{mark.className=state;mark.style.backgroundColor=colour(state)}
+  }
+  draw();
+}
+const colour=key=>'var(--'+({parent:'muted',guess:'ended'}[key]||key)+')';
+function wire(a,b,kind){
+  if(b===null||!touches(a,b))return;
+  const left=kind==='parent', x=left?60:212, sign=left?-1:1;
+  const shift={typed:-8,read:8,lock:16,parent:0}[kind];
+  const y=a*74+37+shift,z=b*74+37+shift;
+  const bend=x+sign*(22+Math.min(46,Math.abs(a-b)*9)+shift*.55);
+  const line=document.createElementNS('http://www.w3.org/2000/svg','path');
+  line.setAttribute('d',`M${x},${y} C${bend},${y} ${bend},${z} ${x+sign*5},${z} M${x+sign*6},${z-3} L${x+sign},${z} L${x+sign*6},${z+3}`);
+  line.setAttribute('stroke',colour(kind));line.setAttribute('stroke-width',kind==='lock'?3:1.5);
+  line.setAttribute('fill','none');if(kind==='read')line.setAttribute('stroke-dasharray','5 3');$('edges').append(line);
+}
+function inspect(){
+  const at=Number($('time').value);
+  $('clock').textContent=seconds(at);
+  $('edges').replaceChildren();
+  const pairs=new Set();
+  for(const m of messages){
+    if(m.at>at)break;
+    const key=[m.from,m.to,m.kind].join(':');
+    if(!pairs.has(key))wire(m.from,m.to,m.kind);
+    pairs.add(key);
+  }
+  let busy=0,locked=0;
+  lanes.forEach((lane,i)=>{
+    const row=$('rows').children[i];
+    row.querySelector('.cursor').style.left=pos(at);
+    const s=lane.spans.find(s=>s.start<=at&&(at<s.end||s.end===end));
+    const label=row.querySelector('small');
+    label.textContent=tr('Not observed','관찰 밖');
+    if(!s)return;
+    label.textContent=statusOf(s)+(s.holders.length?' + lock':'');
+    if(i!==0&&s.told&&s.state==='busy')busy++;
+    if(s.holders.length)locked++;
+    if(s.parent!==null)wire(s.parent,i,'parent');
+    for(const holder of s.holders)wire(i,holder,'lock');
+  });
+  $('now').textContent=`${busy} busy · ${locked} lock`;
+}
+function statusOf(s){return (!s.told&&s.state!=='ended'?'~ ':'')+s.state}
+function draw(){
+  $('rows').replaceChildren();$('links').replaceChildren();
+  $('edges').setAttribute('height',74*lanes.length);
+  $('all').setAttribute('aria-pressed',selected===null);
+  $('selection').textContent=(selected===null?tr('All links', '전체 연결'):name(selected))+' / '+tr('Jump to an observation','기록으로 이동');
+  $('hint').textContent=tr('Lock waits first, then inputs and reads in time order. Arrows follow the flow of data, not task ownership.', '잠금 대기 구간을 먼저, 입력과 읽기를 시간순으로 표시합니다. 화살표는 데이터의 흐름이며 업무 배정을 뜻하지 않습니다.');
+  const dots=lanes.map(()=>[]);
+  for(const m of messages)if(touches(m.from,m.to))dots[m.to].push(m);
+  function link(a,b,k,text,ms){
+    if(!touches(a,b))return;
+    const button=add($('links'),'button',`${text}   ${name(a)} → ${name(b)}`);
+    button.style.borderLeftColor=colour(k);button.onclick=()=>jump(ms);
+  }
+  lanes.forEach((lane,i)=>{
+    const row=add($('rows'),'div','','row'+(selected===i?' picked':''));
+    const node=add(row,'button','','node');node.title=name(i);node.setAttribute('aria-pressed',selected===i);
+    node.onclick=()=>{focus(i);$('rows').children[i].querySelector('button').focus({preventScroll:true})};
+    add(node,'b',name(i));add(node,'small');
+    const track=add(row,'div','','track');
+    track.onclick=e=>jump(Math.round(end*(e.clientX-track.getBoundingClientRect().left)/track.clientWidth));
+    function band(cls,ms,width){
+      const e=add(track,'div','',cls);e.style.left=pos(ms);
+      if(width)e.style.width=pos(width);
+      return e;
+    }
+    const waits=[];
+    const lastWait=new Map();
+    for(const s of lane.spans){
+      const bar=band(statusOf(s).startsWith('~')?'bar guess':'bar',s.start,s.end-s.start);
+      bar.style.backgroundColor=colour(s.state);
+      bar.title=seconds(s.start)+'–'+seconds(s.end)+' · '+statusOf(s);
+      for(const holder of s.holders){
+        const prev=lastWait.get(holder);
+        if(prev&&prev.end===s.start){prev.end=s.end;continue}
+        const wait={start:s.start,end:s.end,holder};
+        waits.push(wait);lastWait.set(holder,wait);
+      }
+    }
+    for(const w of waits){
+      const text=seconds(w.start)+'–'+seconds(w.end)+' · lock';
+      band('block',w.start,w.end-w.start).title=text+' → '+name(w.holder);
+      link(i,w.holder,'lock',text,w.start);
+    }
+    for(const m of dots[i]){
+      const mark=band('mark',m.at);mark.style.backgroundColor=colour(m.kind);mark.title=seconds(m.at)+' '+m.kind+' · '+name(m.from)+' → '+name(i);
+    }
+    band('cursor',0);
+    for(const v of [lane.busy,lane.waiting,lane.locked])add(row,'span',v?seconds(v):'—','value'+(v?'':' zero'));
+    if(lane.busyLocked){
+      const overlap=add(row.lastChild,'small',tr('in busy ','busy 중 ')+seconds(lane.busyLocked));
+      overlap.style.cssText='display:block;color:var(--lock)';
+    }
+  });
+  for(const m of messages)link(m.from,m.to,m.kind,seconds(m.at)+' · '+m.kind,m.at);
+  if(!$('links').childElementCount)$('hint').textContent=tr('No lock waits, inputs or reads observed for this selection.', '선택 범위에서 잠금 대기, 입력, 읽기가 관찰되지 않았습니다.');
+  inspect();
+}
+$('time').max=end;$('time').value=demo?18000:end;$('time').oninput=inspect;
+$('all').onclick=()=>focus(null);$('lang').onclick=()=>{korean=!korean;init()};init();
+</script>
+</html>
