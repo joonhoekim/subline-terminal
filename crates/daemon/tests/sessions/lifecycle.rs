@@ -19,13 +19,15 @@ fn names(c: &mut Client) -> Vec<String> {
 }
 
 #[test]
-fn a_name_taken_is_numbered_and_a_session_without_one_is_named_by_a_number() {
+fn a_name_taken_is_numbered_and_an_unnamed_shell_gets_a_free_name() {
     let daemon = start("names");
     let mut a = daemon.client();
     made(&mut a, &["x"]);
     make(&mut a, Some("x"), Vec::new());
     make(&mut a, None, Vec::new());
-    assert_eq!(names(&mut a), ["x", "x-1", "1"]);
+    let sessions = names(&mut a);
+    assert_eq!(sessions[..2], ["x", "x-1"]);
+    assert_eq!(proto::names::free(1, |n| n != sessions[2]).unwrap(), [sessions[2].as_str()]);
 }
 
 #[test]

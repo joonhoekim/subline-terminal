@@ -78,7 +78,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | How to use one command | `subline-terminal help COMMAND` (`COMMAND --help`) |
 | The version and its release date (also the protocol and the build of the daemon it starts) | `subline-terminal --version` |
 
-- When no name is given, the first free number (`1`, `2`, …) is the name. A session of `run` has the program's file name as its name. When another session uses the name given, `-1`, `-2` is added after it.
+- An unnamed shell gets a random free name from `names`, such as `turing` or `noether`. If all are taken, it gets the first free number. A session of `run` has the program's file name as its name. When another session uses the name given, `-1`, `-2` is added after it.
 - Where a command takes a NAME, `.` or `#N` can be given in its place. `.` is the session the command is called from (`$SUBLINE_TERMINAL_ID`; outside a session it is an error), and `#N` the session numbered N (`id` in `ls --json`). The number stays when the session is renamed, so text is not typed into the wrong session when another took the old name meanwhile. A number without `#` (`52`) is a name.
 - Exit codes: words a command does not take (no such command, an unknown or wrong option, a word missing) end it with 2, and it prints the command's usage on stderr. A session that is not there and other failures end with 1, a time to wait that ran out with 124 (as `timeout` does).
 - Closing a pane or a window (Ctrl+Shift+W, on macOS also Cmd+W. With one pane the window closes) only detaches from the session. Attach again with `subline-terminal` or `attach NAME`. On attaching again, the screen and the scrollback are as the daemon kept them.

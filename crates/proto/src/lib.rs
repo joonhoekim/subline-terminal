@@ -17,6 +17,7 @@
 
 pub mod client;
 pub mod env;
+pub mod names;
 pub mod paths;
 pub mod program;
 pub mod remote;

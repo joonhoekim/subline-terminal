@@ -17,7 +17,7 @@ use std::{
     thread::JoinHandle,
 };
 
-use subline_terminal_proto::{Notice, SessionInfo};
+use subline_terminal_proto::{self as proto, Notice, SessionInfo};
 
 use self::clients::{Client, Feed};
 use crate::{
@@ -162,7 +162,7 @@ impl Daemon {
         self.sessions.iter().map(info).collect()
     }
 
-    /// `wanted` if free and not empty, else the first free number.
+    /// A free name from `names` for an unnamed shell, with numbers as a fallback.
     fn free_name(&self, wanted: Option<&str>) -> String {
         if let Some(name) = wanted.map(str::trim).filter(|n| !n.is_empty())
             && self.by_name(name).is_none()
@@ -170,6 +170,11 @@ impl Daemon {
             return name.to_owned();
         }
         let base = wanted.map(str::trim).filter(|n| !n.is_empty());
+        if base.is_none()
+            && let Ok(names) = proto::names::free(1, |n| self.by_name(n).is_some())
+        {
+            return names[0].to_owned();
+        }
         (1..)
             .map(|n| match base {
                 Some(b) => format!("{b}-{n}"),

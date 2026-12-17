@@ -112,7 +112,7 @@ pub fn cols() -> Vec<u8> {
     line("tput cols", "powershell -NoProfile -Command [Console]::WindowWidth")
 }
 
-/// A session of [`SIZE`] in the daemon's folder: `name`, else numbered, running `command`, else
+/// A session of [`SIZE`] in the daemon's folder: `name`, else chosen at random, running `command`, else
 /// the shell.
 pub fn new_session(name: Option<&str>, command: Vec<String>) -> Request {
     Request::New { name: name.map(str::to_owned), size: SIZE, cwd: None, command }
