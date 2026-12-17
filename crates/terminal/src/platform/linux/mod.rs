@@ -38,7 +38,7 @@ use subline_terminal_core::{
     mouse,
     start::Start,
     view::{self, Effect, Pointer, View},
-    window::{DEFAULT_SIZE, MIN_SIZE, listen, new_window, open_with, probe, spawn_detached},
+    window::{DEFAULT_SIZE, MIN_SIZE, listen, machine_window, new_window, open_with, probe, spawn_detached},
 };
 use subline_terminal_proto::Notice;
 use wayland_client::{
@@ -155,6 +155,7 @@ impl App {
             // The compositor's title bar is its own, and a topbar is drawn inside the window.
             Effect::Colors { .. } | Effect::Topbar(_) => {}
             Effect::NewWindow { args, cwd } => drop(spawn_detached(&mut new_window(self.view.program(), args, cwd))),
+            Effect::OpenMachine(host) => drop(spawn_detached(&mut machine_window(self.view.program(), host.as_deref()))),
             Effect::Become(exe, args) => {
                 use std::os::unix::process::CommandExt;
                 let err = std::process::Command::new(&exe).args(args).exec();

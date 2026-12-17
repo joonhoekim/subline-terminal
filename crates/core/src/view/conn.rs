@@ -39,6 +39,16 @@ pub trait Connector {
     /// When the daemon went for another build's: that build's client, to take the window's
     /// place, when it is not `own`.
     fn client_of_running_daemon(&self, own: &Path) -> Option<PathBuf>;
+
+    /// The machine whose daemon the window is on, when it is another
+    /// ([`proto::remote::host`]).
+    fn machine(&self) -> Option<String>;
+
+    /// The machines a window may be opened on, not the window's own.
+    fn machines(&self) -> Vec<String>;
+
+    /// What reaches `host` with ssh, run on a thread of its own: why it could not.
+    fn reacher(&self, host: &str) -> Box<dyn FnOnce() -> Result<(), String> + Send>;
 }
 
 /// The daemon of a window on the desktop: the window's connection starts it when none answers
@@ -55,6 +65,19 @@ impl Connector for Daemon {
 
     fn client_of_running_daemon(&self, own: &Path) -> Option<PathBuf> {
         proto::client::client_of_running_daemon(own, std::env::var_os("PATH").as_deref())
+    }
+
+    fn machine(&self) -> Option<String> {
+        proto::remote::host()
+    }
+
+    fn machines(&self) -> Vec<String> {
+        crate::machines::known(proto::remote::host().as_deref())
+    }
+
+    fn reacher(&self, host: &str) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
+        let host = host.to_owned();
+        Box::new(move || proto::remote::reach_quietly(&host))
     }
 }
 
@@ -121,6 +144,31 @@ impl Conns {
 
     pub(super) fn client_of_running_daemon(&self, own: &Path) -> Option<PathBuf> {
         self.opener.connector.client_of_running_daemon(own)
+    }
+
+    pub(super) fn machine(&self) -> Option<String> {
+        self.opener.connector.machine()
+    }
+
+    pub(super) fn machines(&self) -> Vec<String> {
+        self.opener.connector.machines()
+    }
+
+    /// `host` reached with ssh on a thread of its own, what it comes to read as a connection's
+    /// (`Effect::Listen`): `Notice::Error` with why it could not, then the end; the end alone
+    /// when it was reached.
+    pub(super) fn reach(&mut self, host: &str, out: &mut Vec<Effect>) -> io::Result<ConnId> {
+        let (ours, mut theirs) = proto::Stream::pair()?;
+        let reach = self.opener.connector.reacher(host);
+        std::thread::spawn(move || {
+            if let Err(why) = reach() {
+                let _ = proto::write(&mut theirs, &proto::Notice::Error(why));
+            }
+        });
+        self.opener.made += 1;
+        let id = ConnId(self.opener.made);
+        out.push(Effect::Listen(id, ours));
+        Ok(id)
     }
 }
 

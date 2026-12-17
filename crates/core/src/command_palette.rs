@@ -1,5 +1,6 @@
 //! The command palette (Ctrl+Shift+P, the topbar's ⋯): what the terminal does, the other
-//! sessions, the settings and the colour themes, found by typing and done with Enter.
+//! sessions, the settings, the colour themes and the machines to open a window on, found by
+//! typing and done with Enter.
 
 use crate::{
     bindings::{self, Action},
@@ -19,6 +20,10 @@ pub(crate) enum Entry {
     Beside(String),
     Setting(&'static str),
     Theme(String),
+    /// A window on this machine's daemon, the window being on another's.
+    ThisMachine,
+    /// A window on another machine's daemon: an ssh destination.
+    Machine(String),
 }
 
 /// An entry as listed: its words, what is said at the right (the key, or what kind it is), and
@@ -46,7 +51,9 @@ pub(crate) struct Commands {
 }
 
 impl Commands {
-    pub(crate) fn new(keymap: &bindings::Keymap, sessions: &[String], themes: Vec<String>) -> Self {
+    /// The entries: `machines` to open a window on, and this machine when the window is on
+    /// another (`remote`).
+    pub(crate) fn new(keymap: &bindings::Keymap, sessions: &[String], themes: Vec<String>, machines: &[String], remote: bool) -> Self {
         let actions = bindings::ACTIONS.iter().filter(|b| !matches!(b.action, Action::GoTo(_) | Action::Palette)).map(|b| Item {
             entry: Entry::Action(b.action),
             words: (t().action)(b.action).to_owned(),
@@ -67,12 +74,19 @@ impl Commands {
         });
         let settings = config::KNOBS.iter().map(|k| Item { entry: Entry::Setting(k.key), words: k.key.to_owned(), side: t().kind_setting.into(), also: "" });
         let themes = themes.into_iter().map(|name| Item { entry: Entry::Theme(name.clone()), words: name, side: t().kind_theme.into(), also: "" });
-        Self { query: String::new(), items: actions.chain(layouts).chain(sessions).chain(settings).chain(themes).collect(), selected: 0 }
+        let this = remote.then(|| Item { entry: Entry::ThisMachine, words: t().open_this_machine.into(), side: t().kind_machine.into(), also: "" });
+        let machines = machines.iter().map(|host| machine(host));
+        Self {
+            query: String::new(),
+            items: actions.chain(layouts).chain(sessions).chain(this).chain(machines).chain(settings).chain(themes).collect(),
+            selected: 0,
+        }
     }
 
     /// What the query finds, best first (in the list's order while it is empty), with the
-    /// characters of the words it matched.
-    pub(crate) fn found(&self) -> Vec<(&Item, Vec<usize>)> {
+    /// characters of the words it matched; last, a window on the machine the query names, when
+    /// it can be an ssh destination that is not listed.
+    pub(crate) fn found(&self) -> Vec<(Item, Vec<usize>)> {
         let q = tui::query(&self.query);
         let mut found: Vec<(i32, usize, Vec<usize>)> = self
             .items
@@ -85,7 +99,16 @@ impl Commands {
             })
             .collect();
         found.sort_by_key(|(score, i, _)| (-score, *i));
-        found.into_iter().map(|(_, i, at)| (&self.items[i], at)).collect()
+        let mut found: Vec<(Item, Vec<usize>)> = found.into_iter().map(|(_, i, at)| (self.items[i].clone(), at)).collect();
+        let host = self.query.trim();
+        let listed = self.items.iter().any(|item| item.entry == Entry::Machine(host.to_owned()));
+        let destination = host.chars().all(|c| c.is_ascii_alphanumeric() || "._-@:[]%".contains(c));
+        // A word alone would add a window on that machine to what any word finds.
+        let meant = host.contains(['@', '.', ':']) || found.is_empty();
+        if !host.is_empty() && !listed && destination && meant {
+            found.push((machine(host), Vec::new()));
+        }
+        found
     }
 
     pub(crate) fn chosen(&self) -> Option<Entry> {
@@ -130,13 +153,18 @@ impl Commands {
     }
 }
 
+/// The entry that opens a window on `host`, its words holding the name it is found by.
+fn machine(host: &str) -> Item {
+    Item { entry: Entry::Machine(host.to_owned()), words: (t().open_machine)(host), side: t().kind_machine.into(), also: "" }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn commands() -> Commands {
         crate::lang::set(crate::lang::Lang::Ko);
-        Commands::new(&bindings::Keymap::default(), &["build".into()], vec!["nord".into(), "dracula".into()])
+        Commands::new(&bindings::Keymap::default(), &["build".into()], vec!["nord".into(), "dracula".into()], &[], false)
     }
 
     fn key(c: &mut Commands, sym: Keysym, text: Option<&str>) -> Option<Done> {
@@ -188,5 +216,26 @@ mod tests {
         key(&mut c, Keysym::Down, None);
         assert_eq!(c.selected, 0);
         assert_eq!(c.press(0), Some(Done::Run(Entry::Setting("window.topbar"))));
+    }
+
+    #[test]
+    fn the_machines_are_offered_and_a_destination_typed_is_one_too() {
+        crate::lang::set(crate::lang::Lang::Ko);
+        let machine = |h: &str| Entry::Machine(h.into());
+        let mut c = Commands::new(&bindings::Keymap::default(), &[], Vec::new(), &["box".into()], true);
+        let all = c.found();
+        assert!(all.iter().any(|(i, _)| i.entry == machine("box")));
+        assert!(all.iter().any(|(i, _)| i.entry == Entry::ThisMachine), "the window is on another machine");
+        c.typed("box");
+        assert_eq!(c.chosen(), Some(machine("box")), "by the machine's name");
+        assert_eq!(c.found().iter().filter(|(i, _)| i.entry == machine("box")).count(), 1, "listed once");
+        c.query.clear();
+        c.typed("me@new.lan");
+        assert_eq!(c.found().last().map(|(i, _)| i.entry.clone()), Some(machine("me@new.lan")), "one not listed");
+        c.query.clear();
+        c.typed("copy");
+        assert!(c.found().iter().all(|(i, _)| i.entry != machine("copy")), "a word alone that finds other things");
+        let here = Commands::new(&bindings::Keymap::default(), &[], Vec::new(), &[], false);
+        assert!(here.found().iter().all(|(i, _)| i.entry != Entry::ThisMachine), "the window is on this machine");
     }
 }

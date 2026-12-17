@@ -612,6 +612,8 @@ subline-terminal remote myserver ls              # 그 기계의 세션 목록
 ```
 
 - HOST는 `ssh HOST`에 쓰는 이름이다(`~/.ssh/config`의 Host, `user@host`). 처음 한 번은 명령을 친 터미널에서 접속하므로, 비밀번호나 호스트 키를 거기서 묻는다.
+- 창에서는 command palette(Ctrl+Shift+P)에 기계 이름을 치고 "HOST에 창 열기"를 고른다. 이전에 붙은 기계와 `~/.ssh/config`의 Host가 나오고, 목록에 없으면 `user@host`를 그대로 친다. 창에서 붙을 때는 터미널이 없으므로 ssh 키나 에이전트가 있어야 한다. 못 붙으면 그 이유가 창 아래 줄에 뜬다.
+- 다른 기계의 창은 상단바와 제목에 `HOST: `가 붙는다. 그 창의 command palette에서 "이 기계에 창 열기"로 이 기계의 창을 연다.
 - 그 기계에는 같은 버전의 subline-terminal이 ssh 명령의 PATH에 있어야 한다(`ssh HOST subline-terminal --version`이 되어야 한다). 데몬이 없으면 띄우고, 그 기계에 새로 설치한 것이 있으면 그것으로 핫 리스타트한다.
 - 새 세션은 그 기계의 홈 폴더에서, 그 기계 데몬의 환경으로 시작한다. 이 기계의 환경 변수와 폴더는 가지 않는다.
 - 연결이 끊기면 창이 다시 붙는다. 세션은 그 기계에 남는다.

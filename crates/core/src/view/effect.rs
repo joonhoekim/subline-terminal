@@ -84,6 +84,9 @@ pub enum Effect {
         args: Vec<String>,
         cwd: Option<PathBuf>,
     },
+    /// A window on another machine's daemon, reached already (`subline-terminal remote HOST`),
+    /// or with none, on this machine's (`window::machine_window`).
+    OpenMachine(Option<String>),
     /// This program was installed anew: its new file takes the window's place with these
     /// arguments. When that fails, `View::reconnect`.
     Become(PathBuf, Vec<String>),

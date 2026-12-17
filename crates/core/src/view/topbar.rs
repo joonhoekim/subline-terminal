@@ -100,7 +100,11 @@ impl View {
         let room = (w - left - h * right.len() as f32 - cw).max(0.0);
         let info = self.shown_info();
         let pane = self.pane();
-        let name = if pane.name.is_empty() { self.window_title.clone() } else { pane.name.clone() };
+        let name = match (&self.machine, pane.name.is_empty()) {
+            (_, true) => self.window_title.clone(),
+            (Some(host), false) => format!("{host}: {}", pane.name),
+            (None, false) => pane.name.clone(),
+        };
         let cwd = info.and_then(|i| i.cwd.as_deref()).map(|c| last_folders(&tui::tilde(c), self.shared.config.topbar_folders));
         let progress = info.and_then(|i| i.progress);
         let program = match (info.and_then(|i| i.program.clone()), progress.map(crate::activity::progress_text)) {

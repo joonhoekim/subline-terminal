@@ -193,6 +193,11 @@ pub(crate) static KO: Words = Words {
     kind_session: "세션",
     kind_setting: "설정",
     kind_theme: "색 테마",
+    kind_machine: "기계",
+    open_machine: |host| format!("{host}에 창 열기"),
+    open_this_machine: "이 기계에 창 열기",
+    reaching: |host| format!("{host}에 연결하는 중"),
+    machine_failed: |host, why| format!("{host}에 창을 열지 못했다: {why}"),
     setting: |key| match key {
         "font" => "글꼴",
         "size" => "글자 크기",

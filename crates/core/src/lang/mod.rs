@@ -278,6 +278,14 @@ pub struct Words {
     pub(crate) kind_session: &'static str,
     pub(crate) kind_setting: &'static str,
     pub(crate) kind_theme: &'static str,
+    pub(crate) kind_machine: &'static str,
+    /// The palette's entry that opens a window on another machine's daemon.
+    pub(crate) open_machine: fn(&str) -> String,
+    pub(crate) open_this_machine: &'static str,
+    /// Said while the machine a window is to open on is reached.
+    pub(crate) reaching: fn(&str) -> String,
+    /// The window on a machine could not be opened, and why.
+    pub(crate) machine_failed: fn(&str, &str) -> String,
     pub(crate) history_title: fn(usize) -> String,
     /// Asked before text of that many lines is pasted.
     pub(crate) paste_ask: fn(usize) -> String,

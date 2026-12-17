@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// How long the window's line says a machine is being reached: past ssh's `ConnectTimeout`.
+const REACHING_FOR: Duration = Duration::from_secs(15);
+
 impl View {
     pub(super) fn set_title(&mut self) {
         let pane = self.pane();
@@ -10,6 +13,10 @@ impl View {
             _ if self.page.is_some() => lang::t().picker_title.to_owned(),
             _ if pane.title.is_empty() => pane.name.clone(),
             _ => format!("{} — {}", pane.name, pane.title),
+        };
+        let title = match &self.machine {
+            Some(host) => format!("{host}: {title}"),
+            None => title,
         };
         self.shared.out.push(Effect::Title(title.clone()));
         self.window_title = title;
@@ -29,7 +36,9 @@ impl View {
 
     /// A notice the daemon sent on connection `conn`: dropped when the window no longer holds it.
     pub(super) fn notice(&mut self, conn: ConnId, notice: Notice) {
-        if self.conns.window.is(conn) {
+        if self.reaching.as_ref().is_some_and(|(id, _)| *id == conn) {
+            self.reach_failed(notice);
+        } else if self.conns.window.is(conn) {
             self.window_notice(notice);
         } else if let Some(id) = self.pane_of(conn) {
             self.pane_notice(id, notice);
@@ -253,6 +262,9 @@ impl View {
     /// takes the window's place, or the client on PATH whose daemon now runs; else the window
     /// connects again. A connection the window no longer holds ended as it was closed.
     pub(super) fn conn_ended(&mut self, conn: ConnId) {
+        if self.reaching.as_ref().is_some_and(|(id, _)| *id == conn) {
+            return self.reached();
+        }
         if !self.conns.window.is(conn) && self.pane_of(conn).is_none() {
             return;
         }
@@ -293,6 +305,36 @@ impl View {
         for pane in self.panes.all.values_mut() {
             pane.send(Request::Environment(env.clone()));
         }
+    }
+
+    /// A window on `host` asked for: the machine is reached first, on a thread of its own, so
+    /// that what keeps the window from opening is said here rather than by a window that never
+    /// comes.
+    pub(super) fn open_machine(&mut self, host: String) {
+        match self.conns.reach(&host, &mut self.shared.out) {
+            Ok(id) => {
+                self.tell((lang::t().reaching)(&host), Tone::Look, REACHING_FOR);
+                self.reaching = Some((id, host));
+            }
+            Err(err) => self.failed((lang::t().machine_failed)(&host, &err.to_string())),
+        }
+    }
+
+    /// What the machine being reached said: why it could not be.
+    fn reach_failed(&mut self, notice: Notice) {
+        let Notice::Error(why) = notice else { return };
+        let Some((_, host)) = self.reaching.take() else { return };
+        self.failed((lang::t().machine_failed)(&host, &why));
+    }
+
+    /// The machine being reached was, saying nothing: the window on it is opened.
+    fn reached(&mut self) {
+        let Some((_, host)) = self.reaching.take() else { return };
+        if self.shared.told.as_ref().is_some_and(|t| t.words == (lang::t().reaching)(&host)) {
+            self.shared.told = None;
+            self.changed();
+        }
+        self.shared.out.push(Effect::OpenMachine(Some(host)));
     }
 
     pub(super) fn cwd(&self) -> Option<std::path::PathBuf> {

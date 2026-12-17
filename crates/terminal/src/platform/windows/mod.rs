@@ -22,7 +22,7 @@ use subline_terminal_core::{
     palette::Rgb,
     start::Start,
     view::{self, Abilities, Effect, Kept, Pointer, Primary, View},
-    window::{DEFAULT_SIZE, MIN_SIZE, listen, new_window, open_with, probe, spawn_detached},
+    window::{DEFAULT_SIZE, MIN_SIZE, listen, machine_window, new_window, open_with, probe, spawn_detached},
 };
 use subline_terminal_proto::Notice;
 use windows_sys::{
@@ -191,6 +191,7 @@ impl App {
             // The system's title bar stays above a topbar.
             Effect::Topbar(_) => {}
             Effect::NewWindow { args, cwd } => drop(spawn_detached(new_window(self.view.program(), args, cwd).creation_flags(CREATE_NO_WINDOW))),
+            Effect::OpenMachine(host) => drop(spawn_detached(machine_window(self.view.program(), host.as_deref()).creation_flags(CREATE_NO_WINDOW))),
             Effect::Become(exe, args) => match std::process::Command::new(&exe).args(&args).creation_flags(CREATE_NO_WINDOW).spawn() {
                 Ok(_) => std::process::exit(0),
                 Err(err) => {

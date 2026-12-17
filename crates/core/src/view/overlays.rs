@@ -267,7 +267,9 @@ impl View {
         pane.find = None;
         pane.command_history = None;
         let sessions: Vec<String> = self.sidebar.list.sessions.iter().filter(|s| !self.shows(&s.name) && s.ended.is_none()).map(|s| s.name.clone()).collect();
-        self.palette = Some(crate::command_palette::Commands::new(&self.shared.config.keys, &sessions, crate::color_themes::names()));
+        let machines: Vec<String> = self.conns.machines().into_iter().filter(|m| Some(m) != self.machine.as_ref()).collect();
+        self.palette =
+            Some(crate::command_palette::Commands::new(&self.shared.config.keys, &sessions, crate::color_themes::names(), &machines, self.machine.is_some()));
         self.changed();
     }
 
@@ -312,6 +314,8 @@ impl View {
                         let key = self.shared.config.theme_key();
                         self.shared.write_setting(key, name.as_str());
                     }
+                    Entry::Machine(host) => self.open_machine(host),
+                    Entry::ThisMachine => self.shared.out.push(Effect::OpenMachine(None)),
                 }
             }
         }

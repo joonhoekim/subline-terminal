@@ -196,6 +196,11 @@ pub(crate) static EN: Words = Words {
     kind_session: "Session",
     kind_setting: "Setting",
     kind_theme: "Color theme",
+    kind_machine: "Machine",
+    open_machine: |host| format!("Open a window on {host}"),
+    open_this_machine: "Open a window on this machine",
+    reaching: |host| format!("Connecting to {host}"),
+    machine_failed: |host, why| format!("No window on {host}: {why}"),
     setting: |key| match key {
         "font" => "Font",
         "size" => "Text size",

@@ -38,7 +38,7 @@ use subline_terminal_core::{
     config,
     start::Start,
     view::{Abilities, BLINK, ConnId, Daemon, Effect, Kept, Primary, TICK, View},
-    window::{DEFAULT_SIZE, MIN_SIZE, listen, open_with, probe, spawn_detached},
+    window::{DEFAULT_SIZE, MIN_SIZE, listen, machine_window, open_with, probe, spawn_detached},
 };
 use subline_terminal_proto::{self as proto, Notice};
 
@@ -219,6 +219,14 @@ impl App {
                 }
                 return;
             }
+            // Another machine's windows are an app of their own (their socket's folder is), and
+            // this machine's are the app that holds this machine's socket.
+            Effect::OpenMachine(host) => {
+                if let Some(w) = self.windows.get(&id) {
+                    drop(spawn_detached(&mut machine_window(w.view.program(), host.as_deref())));
+                }
+                return;
+            }
             Effect::Become(exe, args) => return self.become_(id, exe, args),
             Effect::Raise(name) => {
                 let there = self.windows.iter_mut().find_map(|(other, w)| (*other != id && w.view.reveal(&name)).then_some(*other));
@@ -287,7 +295,7 @@ impl App {
                     w.view.hold_elapsed(finger, hold);
                 }
             }),
-            Effect::Primary(_) | Effect::NewWindow { .. } | Effect::Become(..) | Effect::Raise(_) => {}
+            Effect::Primary(_) | Effect::NewWindow { .. } | Effect::OpenMachine(_) | Effect::Become(..) | Effect::Raise(_) => {}
         }
     }
 

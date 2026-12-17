@@ -44,8 +44,8 @@ pub fn here() -> Option<PathBuf> {
 }
 
 /// `ssh` to `host` with what every ssh of the relay is given: one connection to the machine for
-/// all, its master socket in the relay's folder `dir` and kept a while after the last, and a
-/// connection that dropped silently noticed.
+/// all, its master socket in the relay's folder `dir` and kept a while after the last, a
+/// connection that dropped silently noticed, and a machine that does not answer given up on.
 pub fn ssh(dir: &Path, host: &str) -> Command {
     let mut ssh = Command::new("ssh");
     for option in [
@@ -54,6 +54,7 @@ pub fn ssh(dir: &Path, host: &str) -> Command {
         "ControlPersist=60".to_owned(),
         "ServerAliveInterval=15".to_owned(),
         "ServerAliveCountMax=2".to_owned(),
+        "ConnectTimeout=10".to_owned(),
     ] {
         ssh.arg("-o").arg(option);
     }
@@ -69,14 +70,59 @@ pub const PROGRAM: &str = "subline-terminal";
 /// or a host key; that connection stays up a while for the relay's ssh to share. Fails, saying
 /// why, when ssh cannot reach the machine or finds no [`PROGRAM`] there.
 pub fn reach(host: &str) -> io::Result<()> {
-    let dir = crate::paths::made(&dir(&crate::paths::local_socket_path(), host).join("sock"))?;
-    let status = ssh(&dir, host).arg(format!("{PROGRAM} --version")).stdout(Stdio::null()).status()?;
-    match status.code() {
-        Some(0) => Ok(()),
-        Some(127) => Err(io::Error::other(format!("{host} has no {PROGRAM} on the PATH an ssh command gets"))),
-        Some(255) | None => Err(io::Error::other(format!("ssh could not reach {host}"))),
-        Some(code) => Err(io::Error::other(format!("`{PROGRAM} --version` on {host} ended with {code}"))),
+    reached(host, false).map_err(io::Error::other)
+}
+
+/// As [`reach`], from a window with no terminal: the error is the last line ssh said, else why
+/// it failed, and a password is asked only where ssh has a program to ask with.
+pub fn reach_quietly(host: &str) -> Result<(), String> {
+    reached(host, true)
+}
+
+fn reached(host: &str, quiet: bool) -> Result<(), String> {
+    let path = dir(&crate::paths::local_socket_path(), host).join("sock");
+    let dir = crate::paths::made(&path).map_err(|e| e.to_string())?;
+    let mut ssh = ssh(&dir, host);
+    ssh.arg(format!("{PROGRAM} --version")).stdout(Stdio::null());
+    if quiet {
+        ssh.stdin(Stdio::null()).stderr(Stdio::piped());
+    } else {
+        ssh.stdin(Stdio::inherit()).stderr(Stdio::inherit());
     }
+    let out = ssh.output().map_err(|e| format!("ssh: {e}"))?;
+    let said = String::from_utf8_lossy(&out.stderr).lines().rev().find(|l| !l.trim().is_empty()).map(|l| l.trim().to_owned());
+    let why = match out.status.code() {
+        Some(0) => {
+            // Remembered among the machines reached ([`recent`]), the newest first.
+            let _ = std::fs::write(dir.join("host"), host);
+            return Ok(());
+        }
+        Some(127) => format!("{host} has no {PROGRAM} on the PATH an ssh command gets"),
+        Some(255) | None => format!("ssh could not reach {host}"),
+        Some(code) => format!("`{PROGRAM} --version` on {host} ended with {code}"),
+    };
+    // What ssh said names the machine and the reason already, but a shell's "not found" says
+    // less than `why`.
+    Err(if out.status.code() == Some(127) { why } else { said.unwrap_or(why) })
+}
+
+/// The machines reached before ([`reach`]), the one reached last first.
+pub fn recent() -> Vec<String> {
+    let base = dir(&crate::paths::local_socket_path(), "_");
+    let Some(remote) = base.parent() else { return Vec::new() };
+    let mut found: Vec<(std::time::SystemTime, String)> = std::fs::read_dir(remote)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let file = e.path().join("host");
+            let when = std::fs::metadata(&file).and_then(|m| m.modified()).ok()?;
+            Some((when, std::fs::read_to_string(file).ok()?.trim().to_owned()))
+        })
+        .filter(|(_, host)| !host.is_empty())
+        .collect();
+    found.sort_by_key(|(when, _)| std::cmp::Reverse(*when));
+    found.into_iter().map(|(_, host)| host).collect()
 }
 
 /// The relay for `host`, on the socket its clients look for, until no connection has come and

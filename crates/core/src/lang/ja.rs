@@ -193,6 +193,11 @@ pub(crate) static JA: Words = Words {
     kind_session: "セッション",
     kind_setting: "設定",
     kind_theme: "色テーマ",
+    kind_machine: "マシン",
+    open_machine: |host| format!("{host} でウィンドウを開く"),
+    open_this_machine: "このマシンでウィンドウを開く",
+    reaching: |host| format!("{host} に接続中"),
+    machine_failed: |host, why| format!("{host} でウィンドウを開けなかった: {why}"),
     setting: |key| match key {
         "font" => "フォント",
         "size" => "文字サイズ",

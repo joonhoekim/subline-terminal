@@ -66,6 +66,18 @@ pub fn new_window(program: &Path, args: Vec<String>, cwd: Option<PathBuf>) -> Co
     new
 }
 
+/// The command that opens a window of `program` (this one) on `host`'s daemon (`remote HOST`),
+/// or with none, on this machine's whatever machine this window is on
+/// (`Effect::OpenMachine`); the platform adds what its system needs and starts it apart.
+pub fn machine_window(program: &Path, host: Option<&str>) -> Command {
+    let mut new = Command::new(program);
+    match host {
+        Some(host) => new.args(["remote", host]),
+        None => new.env_remove(proto::remote::VAR),
+    };
+    new
+}
+
 /// `terminal.log` beside the socket, to append to: where a client says what no terminal shows
 /// it saying. Moved to `terminal.log.old` once it passed a megabyte.
 pub fn terminal_log() -> io::Result<std::fs::File> {

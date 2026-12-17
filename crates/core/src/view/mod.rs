@@ -219,6 +219,11 @@ pub struct View {
     title_lead: Option<f64>,
     /// What the window's title was set to.
     window_title: String,
+    /// The machine whose daemon the window is on, when it is another: before the name in the
+    /// topbar and the title.
+    machine: Option<String>,
+    /// A machine being reached to open a window on: the connection its answer comes on.
+    reaching: Option<(ConnId, String)>,
     shown: Shown,
     /// Frames drawn.
     frames: u64,
@@ -282,6 +287,7 @@ impl View {
         let env = shared.config.session_env();
         let mut conns = Conns::new(connector, &env, &mut shared.out)?;
         let conn = conns.open_pane(&env, &mut shared.out)?;
+        let machine = conns.machine();
         let focus = PaneId(0);
         let pane = Pane::new(conn, !shared.config.wrap);
         let mode = shared.config.layout;
@@ -297,6 +303,8 @@ impl View {
             state_file: config::state_path(),
             font_size,
             window_title: String::new(),
+            machine,
+            reaching: None,
             frames: 0,
             size,
             focused: false,

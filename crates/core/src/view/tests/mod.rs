@@ -24,6 +24,7 @@ mod ime;
 mod keyboard;
 mod layouts;
 mod long_lines;
+mod machines;
 mod on_screen;
 mod pages;
 mod panels;
@@ -55,10 +56,12 @@ struct Rig {
 }
 
 /// Connections that are socket pairs, the daemon's ends kept for the test; none past `takes`.
+/// The daemon is `machine`'s, when it is another machine's.
 struct Pairs {
     daemon: Rc<RefCell<Vec<proto::Stream>>>,
     takes: Rc<Cell<Option<usize>>>,
     envs: Rc<RefCell<Vec<SessionEnv>>>,
+    machine: Option<String>,
 }
 
 impl Connector for Pairs {
@@ -75,6 +78,20 @@ impl Connector for Pairs {
 
     fn client_of_running_daemon(&self, _: &std::path::Path) -> Option<std::path::PathBuf> {
         None
+    }
+
+    fn machine(&self) -> Option<String> {
+        self.machine.clone()
+    }
+
+    fn machines(&self) -> Vec<String> {
+        vec!["box".into(), "me@lab".into()]
+    }
+
+    /// A machine named `unreached` is not reached, saying so; any other is.
+    fn reacher(&self, host: &str) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
+        let answer = if host.contains("unreached") { Err(format!("ssh could not reach {host}")) } else { Ok(()) };
+        Box::new(move || answer)
     }
 }
 
@@ -101,8 +118,19 @@ impl Rig {
 
     /// A window that has not been given a size or a scale yet.
     fn not_scaled(start: Start, config: config::Config, abilities: Abilities) -> Self {
+        Self::on(None, start, config, abilities)
+    }
+
+    /// A window on machine `host`'s daemon, with its topbar and no list.
+    fn on_machine(host: &str, start: Start) -> Self {
+        let mut rig = Self::on(Some(host.into()), start, config::Config { sidebar: false, ..Default::default() }, Abilities::default());
+        rig.view.set_scale(2.0);
+        rig
+    }
+
+    fn on(machine: Option<String>, start: Start, config: config::Config, abilities: Abilities) -> Self {
         let (daemon, takes, envs) = (Rc::new(RefCell::new(Vec::new())), Rc::new(Cell::new(None)), Rc::new(RefCell::new(Vec::new())));
-        let connector = Pairs { daemon: daemon.clone(), takes: takes.clone(), envs: envs.clone() };
+        let connector = Pairs { daemon: daemon.clone(), takes: takes.clone(), envs: envs.clone(), machine };
         let view = View::new(start, config, Box::new(connector), abilities, (800, 400)).unwrap();
         Self { view, daemon, takes, envs, held: Modifiers::default() }
     }

@@ -171,12 +171,13 @@ How the settings page writes to the file:
 ## The command palette
 
 - `palette` (Ctrl+Shift+P, on macOS also Cmd+Shift+P) and the topbar's `>_` button open it.
-- One fuzzy find reaches actions, the panes' layout modes, sessions, settings and themes. It is the fuzzy find of the list of sessions.
+- One fuzzy find reaches actions, the panes' layout modes, sessions, settings, themes and the machines to open a window on. It is the fuzzy find of the list of sessions.
 - It takes the keys on the context line, and the results cover what is above the line. Up to 10 rows of matches are shown.
 - An action is found by its words on the screens and also by its name in `[keys]`. The key bound now is shown at the right.
 - Of the sessions, only the running ones that this window does not show appear. Each has two items: showing it in this window and opening it beside.
 - A setting appears by its key's name. Choosing it opens the settings page with that name already looked for.
 - Choosing a theme writes it to `colors.theme` ([the same way the settings page writes](#the-settings-and-help-pages)).
+- Choosing a machine opens a window attached to that machine's daemon. Which machines are listed is in [Sessions on another machine](remote.md#from-a-window).
 - Each of the words looked for is matched separately, in any order (find in the list and in the settings does the same).
 - Tab is the same as ↓ ([The lists' keys](keys.md#hardcoded-keys)). Enter does the chosen one. Pressing a row does it too.
 - Esc first deletes the text typed, and then closes. Pressing `palette` again closes it too. A press anywhere that is not a row or the context line closes it.

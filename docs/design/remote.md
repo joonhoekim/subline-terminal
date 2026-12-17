@@ -6,7 +6,7 @@ This document is about using sessions that run on another machine from this one:
 
 ## What works now
 
-- **Another machine's sessions in a window**: `remote HOST` opens a window attached to that machine's daemon through ssh. The sidebar, status and panes work on that machine's sessions. `remote HOST COMMAND` runs the command on that machine's sessions ([Attaching with `remote`](#attaching-with-remote)).
+- **Another machine's sessions in a window**: `remote HOST`, or "Open a window on HOST" in the command palette, opens a window attached to that machine's daemon through ssh. The sidebar, status and panes work on that machine's sessions. `remote HOST COMMAND` runs the command on that machine's sessions ([Attaching with `remote`](#attaching-with-remote)).
 - **The remote shell's integration**: with `shell_integration.ssh` on, `ssh HOST` typed in a session starts a bash with the integration on the remote machine ([Shell integration](shell-integration.md#the-remote-shells-integration)).
 - **Keeping remote work**: what is done through an `ssh` typed in a session hangs on that ssh connection. Remote work that must live through a lost connection is kept by that machine's daemon (`remote`) or by tmux on the remote machine ([Guide](../guide.md#using-it-with-tmux)).
 - **Seeing it in another terminal**: with `ssh -t HOST subline-terminal attach --here NAME` another terminal (a phone's ssh app and the like) draws that machine's session ([passthrough attach](attach-here.md)). While attached that client is the `owner`, so the session takes the size of its screen, and a window that shows the same session draws it at that size. When it leaves, the session goes back to the window's size.
@@ -35,6 +35,17 @@ Why this way and not socket forwarding (`ssh -L`):
 - That machine's program finds that machine's socket path.
 - Starting the daemon and hot restarting it is done with that machine's program too. A client attached to a forwarded socket asks for a hot restart with this machine's program path.
 - It works when sshd forbids socket forwarding (`AllowStreamLocalForwarding`).
+
+### From a window
+
+A window attaches to another machine without typing a command too.
+
+- **Machines in the command palette**: each machine has "Open a window on HOST". The machines attached to before (the last first) and the `Host` names of `~/.ssh/config` (and the files it `Include`s) are listed. Names that are patterns (`*`, `?`, `!`) and this window's machine are left out. A machine attached to is kept as a `host` file in the relay's folder.
+- **A destination typed**: when what is typed is an ssh destination not listed, "Open a window on" it comes last. So that it does not come with any word, it comes only when the text has `@`, `.` or `:`, or nothing else is found.
+- **Reached first**: when one is chosen, the window reaches that machine with ssh on a thread and says "Connecting to HOST" on its context line meanwhile. Once reached, it starts that machine's window (`remote HOST`) apart. When it cannot be reached, the last line ssh said is shown on the context line and no window is started, as a window started with no terminal has nowhere to show a failure.
+- **Passwords**: a window has no terminal, so ssh attaches with a key or an agent, or asks for a password only when it has an askpass program to ask with. An ssh connection to that machine already up (ControlMaster) is used.
+- **Which machine**: a window on another machine puts `HOST: ` before the name in the topbar and before the window's title.
+- **Back to this machine**: the command palette of a window on another machine has "Open a window on this machine". It starts a window without the remote variable.
 
 ### The client in remote mode
 
