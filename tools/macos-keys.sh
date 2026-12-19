@@ -60,20 +60,25 @@ sleep 1.5
 sep=36 left=123 right=124 back=51 del=117 cmd=900000 opt=880020 cmd_back=100000 opt_back=80020
 "$t/post" "$app" $sep $left:$cmd $sep $right:$cmd $sep $left:$opt $sep $right:$opt $sep \
     $back:$cmd_back $sep $del:$cmd $sep $del:$opt $sep $back:$opt_back $sep
-sleep 0.5
 
-want='^M^[[H^M^[[F^M^[b^M^[f^M^U^M^K^M^[d^M^[^?^M'
-got=$(cat "$t/out")
+want='^M^[[H^M^[[F^M^[[1;3D^M^[[1;3C^M^U^M^K^M^[[3;3~^M^[^?^M'
+deadline=$((SECONDS + 10))
+while :; do
+    got=$(cat "$t/out")
+    [[ $got == *'^M' && ${#got} -gt 2 && $(grep -oF '^M' <<<"$got" | wc -l) -ge 9 ]] && break
+    (( SECONDS < deadline )) || break
+    sleep 0.05
+done
 check() { [ "$1" = "$2" ] && echo "ok    $3" || { echo "FAIL  $3: got ${1:-nothing}"; fail=1; }; }
 fail=0
 { read -r _; read -r k1; read -r k2; read -r k3; read -r k4; read -r k5; read -r k6; read -r k7; read -r k8; } <<<"${got//^M/$'\n'}" || true
 check "${k1:-}" '^[[H' "Cmd+Left     -> Home"
 check "${k2:-}" '^[[F' "Cmd+Right    -> End"
-check "${k3:-}" '^[b' "Option+Left  -> Alt+B"
-check "${k4:-}" '^[f' "Option+Right -> Alt+F"
+check "${k3:-}" '^[[1;3D' "Option+Left  -> Alt+Left"
+check "${k4:-}" '^[[1;3C' "Option+Right -> Alt+Right"
 check "${k5:-}" '^U' "Cmd+Backspace    -> Ctrl+U"
 check "${k6:-}" '^K' "Cmd+Fn+Delete    -> Ctrl+K"
-check "${k7:-}" '^[d' "Option+Fn+Delete -> Alt+D"
+check "${k7:-}" '^[[3;3~' "Option+Fn+Delete -> Alt+Delete"
 check "${k8:-}" '^[^?' "Option+Backspace -> Alt+Backspace"
 if [ "$fail" != 0 ]; then
     echo "all: want $want, got ${got:-nothing}"
