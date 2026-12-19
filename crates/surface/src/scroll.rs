@@ -19,6 +19,12 @@ impl History {
         self.offset
     }
 
+    /// Displacement of the first visible row, including any outstanding scroll requests.
+    /// A host draws the extra rows above that origin, not as part of the viewport.
+    pub fn shift(&self, shown: usize, cell: f64) -> f64 {
+        self.motion.px - shown as f64 * cell
+    }
+
     /// Fractional rows above the live screen. Both distances use the same pixel scale.
     pub fn lines_up(&self, max: f64, cell: f64) -> f64 {
         self.motion.px.clamp(0.0, max) / cell
@@ -85,6 +91,15 @@ impl Default for Scroller {
 impl Scroller {
     pub fn is_moving(&self) -> bool {
         self.moving.is_some()
+    }
+
+    pub fn is_dragging(&self) -> bool {
+        self.dragging.is_some()
+    }
+
+    /// Cancel any gesture or slide without losing the fractional position.
+    pub fn stop(&mut self) {
+        *self = Self { px: self.px, ..Self::default() };
     }
 
     /// The finger moved `dy` buffer pixels down (the page with it), at the input's time `t`
@@ -230,6 +245,22 @@ mod tests {
         assert!(!h.expire(later));
         assert!(!h.shows_bar(false, later));
         assert!(h.shows_bar(true, later));
+    }
+
+    #[test]
+    fn fractional_motion_stays_continuous_across_a_screen_reply() {
+        let mut history = History::default();
+        history.motion.drag(4.0, 200.0, 1.0);
+        assert!(!history.follow(200.0, 17.0, Instant::now()));
+        assert_eq!(history.shift(0, 17.0), 4.0);
+        history.motion.drag(16.0, 200.0, 1.01);
+        assert!(history.follow(200.0, 17.0, Instant::now()));
+        assert_eq!(history.shift(0, 17.0), 20.0);
+        assert_eq!(history.shift(1, 17.0), 3.0);
+        assert!(history.motion.is_dragging());
+        history.motion.stop();
+        assert!(!history.motion.is_dragging());
+        assert_eq!(history.shift(1, 17.0), 3.0);
     }
 
     fn run(s: &mut Scroller, max: f64, mut now: Instant) -> Instant {
