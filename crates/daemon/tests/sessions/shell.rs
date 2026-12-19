@@ -328,5 +328,9 @@ fn a_session_given_no_folder_starts_in_the_home_folder_not_the_daemons() {
     a.send(Request::Environment(env.iter().map(|v| v.clone().into_bytes()).collect()));
     make(&mut a, Some("s"), Vec::new());
     a.send(Request::Input(b"pwd -P\n".to_vec()));
-    a.until_line(&home.canonicalize().unwrap().display().to_string());
+    let path = home.canonicalize().unwrap().display().to_string();
+    a.until(&path, |notice| match notice {
+        Notice::Screen(screen) => screen.lines().contains(&path).then_some(()),
+        _ => None,
+    });
 }
