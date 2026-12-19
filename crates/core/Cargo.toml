@@ -17,7 +17,7 @@ subline-terminal-proto = { path = "../proto" }
 toml = "1.1.8"
 toml_edit = "0.25.17"
 unicode-width = "0.2.2"
-xkeysym = "0.2.1"
+subline-terminal-surface = { path = "../surface" }
 
 [dev-dependencies]
 subline-terminal-testkit = { path = "../testkit" }

@@ -73,7 +73,7 @@ pub(super) struct PointerState {
     pub(super) pressed: Option<Target>,
     pub(super) tip: Option<(u64, bool)>,
     /// When and where the last click was, and how many came in a row there.
-    pub(super) last_click: Option<(std::time::Instant, selection::Point, u8)>,
+    pub(super) clicks: selection::Clicks,
     /// The menu up after a hold or a right click, and the press on it (an item, or beside it)
     /// waiting for its release.
     pub(super) menu: Option<context_menu::Menu>,
@@ -331,13 +331,7 @@ impl View {
     /// A click on the screen: a selection by characters, words or lines as the clicks come.
     pub(super) fn click(&mut self, at: (f64, f64)) {
         let Some(cell) = self.cell_at(self.panes.focus, at) else { return };
-        let now = std::time::Instant::now();
-        let count = match self.pointer.last_click {
-            Some((t, was, n)) if was == cell && now.duration_since(t).as_millis() < 400 => n % 3 + 1,
-            _ => 1,
-        };
-        self.pointer.last_click = Some((now, cell, count));
-        let unit = [selection::Unit::Char, selection::Unit::Word, selection::Unit::Line][count as usize - 1];
+        let unit = self.pointer.clicks.press(cell, std::time::Instant::now());
         self.select_from(at, unit);
         self.pointer.grab = Some(Grab::Select(self.panes.focus));
     }
@@ -352,7 +346,7 @@ impl View {
     /// otherwise.
     pub(super) fn report(&mut self, id: PaneId, button: mouse::Button, event: mouse::Event, at: (f64, f64)) -> bool {
         let screen = self.panes.all.get(&id).and_then(|p| p.screen.as_ref());
-        let Some(modes) = screen.map(|s| s.modes).filter(|m| m.mouse && self.page.is_none() && !self.modifiers.shift) else {
+        let Some(modes) = screen.map(|s| s.modes).filter(|m| self.page.is_none() && mouse::reports(m, self.modifiers.shift)) else {
             return false;
         };
         let Some(cell) = self.mouse_at(id, at) else { return false };
@@ -540,7 +534,7 @@ impl View {
             Some(Grab::Select(id)) if b == Some(mouse::Button::Left) => {
                 self.pointer.grab = None;
                 let Some(pane) = self.panes.all.get_mut(&id) else { return };
-                if pane.selection.is_some_and(|s| s.unit == selection::Unit::Char && s.anchor == s.head) {
+                if pane.selection.is_some_and(|s| s.is_click()) {
                     pane.selection = None;
                     self.changed();
                 } else {

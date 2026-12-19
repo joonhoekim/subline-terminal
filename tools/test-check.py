@@ -17,7 +17,7 @@ spec.loader.exec_module(picker)
 
 class Picks(unittest.TestCase):
     def test_every_source_file_has_a_rule_of_its_own(self):
-        files = subprocess.run(["git", "ls-files", "crates/core", "crates/daemon", "crates/terminal"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
+        files = subprocess.run(["git", "ls-files", "crates/surface", "crates/core", "crates/daemon", "crates/terminal"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
         self.assertTrue(files)
         self.assertEqual([f for f in files if picker.tests_of(f) == picker.ALL], [])
 
@@ -30,6 +30,11 @@ class Picks(unittest.TestCase):
 
     def test_a_test_of_the_core_runs_no_session_and_no_window(self):
         self.assertEqual(picker.filter_of(["crates/core/src/view/tests/splits.rs"]), picker.CORE)
+
+    def test_surface_changes_include_the_hosts_and_the_new_library(self):
+        wanted = picker.filter_of(["crates/surface/src/keys.rs"])
+        for tests in (picker.QUICK["subline-terminal-surface"], picker.CORE, picker.TERMINAL, picker.WINDOW):
+            self.assertIn(tests, wanted)
 
     def test_the_daemon_runs_the_tests_of_the_terminal_that_start_it(self):
         wanted = picker.filter_of(["crates/daemon/src/session.rs"])

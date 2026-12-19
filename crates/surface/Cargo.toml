@@ -1,0 +1,13 @@
+[package]
+name = "subline-terminal-surface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Interaction with a terminal screen, independent of the host window and renderer"
+
+[dependencies]
+subline-terminal-proto = { path = "../proto" }
+xkeysym = "0.2.1"

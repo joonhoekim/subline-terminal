@@ -15,22 +15,22 @@ pub enum Button {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Event {
+pub enum Event {
     Press,
     Release,
     Motion,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Mods {
-    pub(crate) shift: bool,
-    pub(crate) alt: bool,
-    pub(crate) ctrl: bool,
+pub struct Mods {
+    pub shift: bool,
+    pub alt: bool,
+    pub ctrl: bool,
 }
 
 /// The bytes for `event` of `button` at (col, row), counted from 0 (pixels when the program
 /// asked for those); None when the program did not ask for that kind of event.
-pub(crate) fn encode(button: Button, event: Event, (col, row): (usize, usize), m: Mods, modes: &Modes) -> Option<Vec<u8>> {
+pub fn encode(button: Button, event: Event, (col, row): (usize, usize), m: Mods, modes: &Modes) -> Option<Vec<u8>> {
     if !modes.mouse {
         return None;
     }
@@ -64,9 +64,52 @@ pub(crate) fn encode(button: Button, event: Event, (col, row): (usize, usize), m
     Some(vec![0x1b, b'[', b'M', 32 + b as u8, 32 + x as u8, 32 + y as u8])
 }
 
+/// Shift reserves the gesture for the terminal, even when the program requests the mouse.
+pub fn reports(modes: &Modes, shift: bool) -> bool {
+    modes.mouse && !shift
+}
+
+/// A wheel movement either reaches the program or moves through terminal history.
+#[derive(Debug, PartialEq)]
+pub enum Wheel {
+    Report(Button, usize),
+    Arrows(Vec<u8>, usize),
+    History,
+}
+
+/// Lines down, accumulating partial steps only when the program needs discrete events.
+pub fn wheel(modes: &Modes, shift: bool, remainder: &mut f64, lines: f64) -> Wheel {
+    use crate::keys::{self, Keysym, Modifiers};
+    let report = reports(modes, shift);
+    if !report && !modes.alt_screen {
+        return Wheel::History;
+    }
+    *remainder += lines;
+    let whole = remainder.trunc();
+    *remainder -= whole;
+    let count = whole.abs() as usize;
+    if report {
+        Wheel::Report(if whole < 0.0 { Button::WheelUp } else { Button::WheelDown }, count)
+    } else {
+        let key = if whole < 0.0 { Keysym::Up } else { Keysym::Down };
+        Wheel::Arrows(keys::encode(key, None, &Modifiers::default(), modes).unwrap_or_default(), count)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wheel_respects_shift_and_preserves_partial_reports() {
+        let mut pending = 0.0;
+        let mut modes = Modes { mouse: true, ..Modes::default() };
+        assert_eq!(wheel(&modes, false, &mut pending, -0.75), Wheel::Report(Button::WheelDown, 0));
+        assert_eq!(wheel(&modes, true, &mut pending, 1.0), Wheel::History);
+        assert_eq!(wheel(&modes, false, &mut pending, -0.25), Wheel::Report(Button::WheelUp, 1));
+        modes.alt_screen = true;
+        assert_eq!(wheel(&modes, true, &mut pending, 2.0), Wheel::Arrows(b"\x1b[B".to_vec(), 2));
+    }
 
     #[test]
     fn sgr_and_the_old_form() {

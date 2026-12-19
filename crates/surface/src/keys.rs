@@ -12,6 +12,16 @@ pub struct Key {
     pub utf8: Option<String>,
 }
 
+/// What a key with Ctrl types, as xkb gives it: the control character for a letter and
+/// @[\]^_, the key itself otherwise.
+pub fn control(key: &str) -> String {
+    match key.chars().next().map(|c| c.to_ascii_uppercase()) {
+        Some(c @ ('@'..='_')) if key.chars().count() == 1 => ((c as u8) & 0x1f) as char,
+        _ => return key.to_owned(),
+    }
+    .to_string()
+}
+
 /// Pasted text as a program expects it: lines end in CR, and control characters but the tab
 /// and the line's end are dropped. An escape would end the brackets early or be a key the text
 /// never meant.
@@ -26,12 +36,12 @@ pub fn bracketed(text: &str) -> Vec<u8> {
 
 /// What a key types into a line the terminal draws, a name or a value: its text, unless Ctrl is
 /// held or it is a control character. Alt types (macOS's Option makes letters).
-pub(crate) fn line_text<'a>(event: &'a Key, m: &Modifiers) -> Option<&'a str> {
+pub fn line_text<'a>(event: &'a Key, m: &Modifiers) -> Option<&'a str> {
     event.utf8.as_deref().filter(|t| !m.ctrl && !t.is_empty() && !t.chars().any(char::is_control))
 }
 
 /// What a key types into a search line: as [`line_text`], but with Alt it is a shortcut's.
-pub(crate) fn search_text<'a>(event: &'a Key, m: &Modifiers) -> Option<&'a str> {
+pub fn search_text<'a>(event: &'a Key, m: &Modifiers) -> Option<&'a str> {
     line_text(event, m).filter(|_| !m.alt)
 }
 
@@ -47,14 +57,14 @@ pub struct Modifiers {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     Press,
     Repeat,
     Release,
 }
 
 /// A key pressed, held or let go, as the program wants it; None sends nothing.
-pub(crate) fn encode_event(sym: Keysym, text: Option<&str>, m: &Modifiers, modes: &Modes, kind: Kind) -> Option<Vec<u8>> {
+pub fn encode_event(sym: Keysym, text: Option<&str>, m: &Modifiers, modes: &Modes, kind: Kind) -> Option<Vec<u8>> {
     if modes.kitty != 0 {
         return encode_kitty(sym, text, m, modes, kind);
     }
@@ -72,7 +82,7 @@ enum Form {
 }
 
 /// Shift on a US keyboard, undone: the protocol names a key by its unshifted character.
-pub(crate) const UNSHIFTED: &[(char, char)] = &[
+pub const UNSHIFTED: &[(char, char)] = &[
     ('!', '1'),
     ('@', '2'),
     ('#', '3'),

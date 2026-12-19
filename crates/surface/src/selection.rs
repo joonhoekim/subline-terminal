@@ -4,33 +4,53 @@
 use subline_terminal_proto::{Screen, flags};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Unit {
+pub enum Unit {
     Char,
     Word,
     Line,
 }
 
 /// A cell, as (row, col).
-pub(crate) type Point = (usize, usize);
+pub type Point = (usize, usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Selection {
-    pub(crate) anchor: Point,
-    pub(crate) head: Point,
-    pub(crate) unit: Unit,
+pub struct Selection {
+    pub anchor: Point,
+    pub head: Point,
+    pub unit: Unit,
 }
 
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || "_-./~:@%+#?&=".contains(c)
 }
 
+/// Consecutive presses in the same cell widen the selection, then start again.
+#[derive(Default)]
+pub struct Clicks(Option<(std::time::Instant, Point, u8)>);
+
+impl Clicks {
+    pub fn press(&mut self, cell: Point, now: std::time::Instant) -> Unit {
+        let count = match self.0 {
+            Some((t, was, n)) if was == cell && now.duration_since(t).as_millis() < 400 => n % 3 + 1,
+            _ => 1,
+        };
+        self.0 = Some((now, cell, count));
+        [Unit::Char, Unit::Word, Unit::Line][count as usize - 1]
+    }
+}
+
 impl Selection {
-    pub(crate) fn new(at: Point, unit: Unit) -> Self {
+    /// Releasing a single click without dragging leaves no selection.
+    pub fn is_click(&self) -> bool {
+        self.unit == Unit::Char && self.anchor == self.head
+    }
+
+    pub fn new(at: Point, unit: Unit) -> Self {
         Self { anchor: at, head: at, unit }
     }
 
     /// From and to, inclusive, in reading order and widened to the unit.
-    pub(crate) fn span(&self, screen: &Screen) -> (Point, Point) {
+    pub fn span(&self, screen: &Screen) -> (Point, Point) {
         let (mut a, mut b) = if self.anchor <= self.head { (self.anchor, self.head) } else { (self.head, self.anchor) };
         let cols = screen.cols as usize;
         let at = |(r, c): Point| screen.cells.get(r * cols + c).map_or(' ', |cell| cell.c);
@@ -56,7 +76,7 @@ impl Selection {
         (a, b)
     }
 
-    pub(crate) fn text(&self, screen: &Screen) -> String {
+    pub fn text(&self, screen: &Screen) -> String {
         let (a, b) = self.span(screen);
         let cols = screen.cols as usize;
         let mut out = String::new();
@@ -121,6 +141,17 @@ mod tests {
     }
 
     #[test]
+    fn multiple_clicks_require_the_same_cell_within_the_interval() {
+        let mut clicks = Clicks::default();
+        let at = std::time::Instant::now();
+        for unit in [Unit::Char, Unit::Word, Unit::Line, Unit::Char] {
+            assert_eq!(clicks.press((0, 1), at), unit);
+        }
+        assert_eq!(clicks.press((1, 1), at), Unit::Char);
+        assert_eq!(clicks.press((1, 1), at + std::time::Duration::from_millis(400)), Unit::Char);
+    }
+
+    #[test]
     fn characters_words_and_lines() {
         let s = screen(&["ls -la /tmp", "two words"], &[]);
         let mut sel = Selection::new((0, 3), Unit::Char);
@@ -145,8 +176,9 @@ mod tests {
     #[test]
     fn a_pictures_cells_are_copied_as_blanks() {
         let mut s = screen(&["    ok", ""], &[]);
-        for (i, cell) in crate::picture::tests::placed(1, 3, 2, 12).into_iter().enumerate().filter(|(_, c)| crate::picture::is_picture(c)) {
-            s.cells[i] = cell;
+        for cell in &mut s.cells[..3] {
+            cell.c = subline_terminal_proto::IMAGE_CELL;
+            cell.extra = Some("\u{305}".into());
         }
         let mut sel = Selection::new((0, 0), Unit::Char);
         sel.head = (1, 11);

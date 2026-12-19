@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/proto", "crates/daemon", "crates/core", "crates/terminal", "crates/testkit"]
+members = ["crates/proto", "crates/surface", "crates/daemon", "crates/core", "crates/terminal", "crates/testkit"]
 
 [workspace.package]
 # MAJOR.MINOR.PATCH of a release; between releases, the next version with -dev

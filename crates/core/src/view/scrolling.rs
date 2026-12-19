@@ -358,26 +358,20 @@ impl View {
         let shift = self.modifiers.shift;
         let place = self.place_of(id);
         let Some(pane) = self.panes.all.get_mut(&id) else { return };
-        if modes.mouse && !shift {
-            pane.wheel += lines;
-            let whole = pane.wheel.trunc();
-            pane.wheel -= whole;
-            let b = if whole < 0.0 { mouse::Button::WheelUp } else { mouse::Button::WheelDown };
-            for _ in 0..whole.abs() as usize {
-                self.report(id, b, mouse::Event::Press, at);
+        match mouse::wheel(&modes, shift, &mut pane.wheel, lines) {
+            mouse::Wheel::Report(button, count) => {
+                for _ in 0..count {
+                    self.report(id, button, mouse::Event::Press, at);
+                }
+                return;
             }
-            return;
-        }
-        if modes.alt_screen {
-            pane.wheel += lines;
-            let whole = pane.wheel.trunc();
-            pane.wheel -= whole;
-            let key = if whole < 0.0 { Keysym::Up } else { Keysym::Down };
-            let bytes = keys::encode(key, None, &Modifiers::default(), &modes).unwrap_or_default();
-            for _ in 0..whole.abs() as usize {
-                pane.send(Request::Input(bytes.clone()));
+            mouse::Wheel::Arrows(bytes, count) => {
+                for _ in 0..count {
+                    pane.send(Request::Input(bytes.clone()));
+                }
+                return;
             }
-            return;
+            mouse::Wheel::History => {}
         }
         let shared = &mut self.shared;
         pane.scroller.jump(-lines * shared.fonts.cell_height as f64, pane.max_scroll(shared));

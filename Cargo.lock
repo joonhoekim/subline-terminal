@@ -1301,11 +1301,11 @@ dependencies = [
  "serde",
  "serde_json",
  "subline-terminal-proto",
+ "subline-terminal-surface",
  "subline-terminal-testkit",
  "toml",
  "toml_edit",
  "unicode-width",
- "xkeysym",
 ]
 
 [[package]]
@@ -1318,6 +1318,14 @@ dependencies = [
  "serde",
  "uds_windows",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "subline-terminal-surface"
+version = "0.2.0-dev"
+dependencies = [
+ "subline-terminal-proto",
+ "xkeysym",
 ]
 
 [[package]]

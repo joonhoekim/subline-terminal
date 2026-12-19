@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LEVELS = ["quick", "sessions", "window"]
 
 QUICK = {p: f"(package({p}) & (kind(lib) | kind(bin)))" for p in
-         ["subline-terminal", "subline-terminal-core", "subline-terminald", "subline-terminal-proto", "subline-terminal-testkit"]}
+         ["subline-terminal", "subline-terminal-core", "subline-terminald", "subline-terminal-proto", "subline-terminal-testkit", "subline-terminal-surface"]}
 DAEMON, CORE, TERMINAL = QUICK["subline-terminald"], QUICK["subline-terminal-core"], QUICK["subline-terminal"]
 SESSIONS, CLI, WINDOW = "binary(sessions)", "binary(cli)", "binary(window)"
 ALL = ["all()"]
@@ -36,6 +36,7 @@ RULES = [
     (r"crates/(?:daemon|terminal)/tests/(sessions|cli|window)/", lambda m: [f"binary({m[1]})"]),
     (r"crates/core/src/(?:.*/)?tests(?:\.rs|/)", [CORE]),
     (r"crates/daemon/src/(?:.*/)?tests(?:\.rs|/)", [DAEMON]),
+    (r"crates/surface/", [QUICK["subline-terminal-surface"], CORE, TERMINAL, CLI, WINDOW]),
     (r"crates/core/", [CORE, TERMINAL, CLI, WINDOW]),
     (r"crates/daemon/", [DAEMON, SESSIONS, CLI, WINDOW]),
     (r"(?:crates/terminal/examples/design-lab/|tools/design-lab\.)", ["binary(design-lab)"] if sys.platform == "darwin" else []),

@@ -5,6 +5,7 @@
 use std::ffi::c_void;
 
 use subline_terminal_core::keys::Keysym;
+pub use subline_terminal_core::keys::control;
 
 /// The keys that type no text, by their virtual key code (Carbon's kVK_*).
 pub fn special(code: u16) -> Option<Keysym> {
@@ -38,16 +39,6 @@ pub fn special(code: u16) -> Option<Keysym> {
         111 => Keysym::F12,
         _ => return None,
     })
-}
-
-/// What a key with Ctrl types, as xkb gives it: the control character for a letter and
-/// @[\]^_, the key itself otherwise.
-pub fn control(key: &str) -> String {
-    match key.chars().next().map(|c| c.to_ascii_uppercase()) {
-        Some(c @ ('@'..='_')) if key.chars().count() == 1 => ((c as u8) & 0x1f) as char,
-        _ => return key.to_owned(),
-    }
-    .to_string()
 }
 
 type CFTypeRef = *const c_void;

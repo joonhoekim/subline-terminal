@@ -21,6 +21,7 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 | --- | --- | --- |
 | `crates/proto` | — | What the daemon and a client must agree on. The protocol (the messages and `VERSION`, the messages that two different versions share, postcard frames with their length in front, the format of a layout handed over, the mark of a picture's cell), the socket path, a client's connection (attaching to the daemon, starting it, asking for a hot restart), attaching to another machine's daemon through ssh (the relay, `proxy`), the environment given to a session, the rules for reading a command line into words and finding a program on PATH, session name choices, the shell integration scripts |
 | `crates/daemon` | `subline-terminald` | Owns the sessions. The table below |
+| `crates/surface` | — (package `subline-terminal-surface`) | Interaction with a terminal screen independent of the window and renderer. Keys and paste (`keys.rs`), mouse reports and wheel routing (`mouse.rs`), selection and copy (`selection.rs`), picture cell coordinates (`picture.rs`) |
 | `crates/core` | — (package `subline-terminal-core`) | The core that does not depend on a window. A library that uses no crate of a window system or of the OS. The table below |
 | `crates/terminal` | `subline-terminal`, on Windows `subline-terminalw` | The binary. `main.rs` only reads the command line and passes it on. The commands that open no window are in `cli/`, each platform's window in `platform/`. The table below |
 | `crates/testkit` | — | What the tests share: waiting until a state is reached, temporary folders, installing a new version, a daemon for each test and its client (`daemon::{Daemon, Client}`), a stub daemon that passes for a daemon of another protocol (`stub_daemon`, the example `stub-daemon`) |
@@ -45,7 +46,7 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 | The layout of the panes: the layout mode and the tree, working out the rectangles, the way from one pane to another along the borders, docking, the format of a layout handed over and kept. Knows nothing of `view/` | `panes/`, `rect.rs` |
 | Making a frame into vertices, the glyph atlas | `scene/` |
 | Text and drawing: fonts, the characters the terminal draws itself, pictures, colours and colour themes (`crates/core/colors/`), drawing the terminal's own screens in cells | `style.rs`, `font.rs`, `boxes.rs`, `picture.rs`, `palette.rs`, `color_themes.rs`, `tui.rs` |
-| Input: the keys sent to the program, the terminal's actions and default keys, mouse reporting, scroll physics and the scrollbar, selection, hints, links and the programs that open them, find | `keys.rs`, `bindings.rs`, `mouse.rs`, `scroll.rs`, `scrollbar.rs`, `selection.rs`, `hints.rs`, `links.rs`, `opener.rs`, `find.rs` |
+| Input: the terminal's actions and default keys, scroll physics and the scrollbar, hints, links and the programs that open them, find | `bindings.rs`, `scroll.rs`, `scrollbar.rs`, `hints.rs`, `links.rs`, `opener.rs`, `find.rs` |
 | The terminal's own screens: the list of sessions and the pages that cover the window, the settings page, help, the command palette and the machines it offers, menus, the words of the screens | `picker/`, `settings/`, `help.rs`, `command_palette.rs`, `machines.rs`, `context_menu.rs`, `lang/` |
 | The settings file and its schema, the enums of a setting's named values | `config.rs`, `edition.rs`, `choice.rs` |
 | The rules the window and the CLI share: guessing a session's status, the order of the sessions as a tree, what a window opens with and its command line, the git work tree, the built-in prompt and its themes (`crates/core/themes/`), reading a command line's options | `activity.rs`, `tree.rs`, `start.rs`, `options.rs`, `worktree.rs`, `prompt.rs` |
@@ -103,7 +104,7 @@ When changing the state a hot restart hands over (`hot_restart/` of `crates/daem
   | --- | --- |
   | Anything | `tools/test.py` while working, `tools/test.py full` before a commit, `cargo fmt --check`, [clippy](docs/testing.md#clippy) |
   | The `pub` of `crates/core` | `python3 tools/core-surface.py` |
-  | Code the platforms share (`crates/core`, `proto`, `daemon`, `cli/` of `crates/terminal`) | All three targets with [`tools/clippy.sh`](docs/testing.md#clippy) |
+  | Code the platforms share (`crates/core`, `surface`, `proto`, `daemon`, `cli/` of `crates/terminal`) | All three targets with [`tools/clippy.sh`](docs/testing.md#clippy) |
   | The Linux window (`platform/linux/`), behaviour seen in a window | [The window tests](docs/testing.md#window-tests) (`tools/test.py window`; they need a headless subline and print that they are skipped without one) |
   | The macOS and Windows windows | Take a picture with `png PATH` in [a probe window](docs/testing.md#probe) and look at it; on macOS also the window tests, of which those that need only the probe run there |
   | The protocol, the state a hot restart hands over | [The test of a hot restart from an earlier version](docs/testing.md#hot-restart-from-an-earlier-version) |
