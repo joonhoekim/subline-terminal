@@ -209,7 +209,7 @@ impl View {
     fn ask_output(&mut self, to: OutputTo) {
         let pane = self.pane_mut();
         pane.output_to = to;
-        let below = pane.offset;
+        let below = pane.history.offset();
         pane.send(Request::CommandOutput { below });
     }
 
@@ -244,7 +244,7 @@ impl View {
         let place = self.place();
         let (pane, shared) = self.parts();
         let max = pane.max_scroll(shared);
-        pane.scroller.jump(max, max);
+        pane.history.motion.jump(max, max);
         pane.follow_scroll(shared, &place);
         self.changed();
     }

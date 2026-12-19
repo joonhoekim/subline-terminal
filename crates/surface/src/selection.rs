@@ -29,6 +29,11 @@ fn is_word(c: char) -> bool {
 pub struct Clicks(Option<(std::time::Instant, Point, u8)>);
 
 impl Clicks {
+    /// Starts a selection in the unit of this press.
+    pub fn begin(&mut self, cell: Point, now: std::time::Instant) -> Selection {
+        Selection::new(cell, self.press(cell, now))
+    }
+
     pub fn press(&mut self, cell: Point, now: std::time::Instant) -> Unit {
         let count = match self.0 {
             Some((t, was, n)) if was == cell && now.duration_since(t).as_millis() < 400 => n % 3 + 1,
@@ -49,11 +54,27 @@ impl Selection {
         Self { anchor: at, head: at, unit }
     }
 
+    /// Moves the head to the cell and reports whether it moved.
+    pub fn extend(&mut self, cell: Point) -> bool {
+        if self.head == cell {
+            return false;
+        }
+        self.head = cell;
+        true
+    }
+
+    /// Ends the gesture and reports whether a plain click cleared the selection.
+    pub fn finish(selection: &mut Option<Self>) -> bool {
+        selection.take_if(|s| s.is_click()).is_some()
+    }
+
     /// From and to, inclusive, in reading order and widened to the unit.
     pub fn span(&self, screen: &Screen) -> (Point, Point) {
         let (mut a, mut b) = if self.anchor <= self.head { (self.anchor, self.head) } else { (self.head, self.anchor) };
         let cols = screen.cols as usize;
-        let at = |(r, c): Point| screen.cells.get(r * cols + c).map_or(' ', |cell| cell.c);
+        let at = |(r, c): Point| {
+            if r < screen.rows as usize && c < cols { screen.cells.get(r * cols + c).map_or(' ', |cell| cell.c) } else { ' ' }
+        };
         match self.unit {
             Unit::Char => {}
             Unit::Word => {
@@ -76,15 +97,23 @@ impl Selection {
         (a, b)
     }
 
+    /// Copies only cells still on the screen when its dimensions change during a selection.
     pub fn text(&self, screen: &Screen) -> String {
-        let (a, b) = self.span(screen);
         let cols = screen.cols as usize;
+        if cols == 0 {
+            return String::new();
+        }
+        let (a, b) = self.span(screen);
+        let rows = screen.cells.chunks(cols).take(screen.rows as usize);
+        let end = b.0.min(rows.len().saturating_sub(1));
         let mut out = String::new();
-        for row in a.0..=b.0 {
+        for (row, cells) in rows.enumerate().take(end + 1).skip(a.0) {
             let from = if row == a.0 { a.1 } else { 0 };
-            let to = if row == b.0 { b.1 } else { cols.saturating_sub(1) };
-            let cells = &screen.cells[row * cols..(row + 1) * cols];
-            let mut line: String = cells[from..=to.min(cols - 1)]
+            let to = if row == b.0 { b.1.min(cells.len() - 1) } else { cells.len() - 1 };
+            if from > to {
+                continue;
+            }
+            let mut line: String = cells[from..=to]
                 .iter()
                 .filter(|c| c.flags & flags::WIDE_SPACER == 0)
                 .flat_map(|c| {
@@ -97,7 +126,7 @@ impl Selection {
                 line.truncate(line.trim_end().len());
             }
             out.push_str(&line);
-            if row != b.0 && !wrapped {
+            if row != end && !wrapped {
                 out.push('\n');
             }
         }
@@ -149,6 +178,44 @@ mod tests {
         }
         assert_eq!(clicks.press((1, 1), at), Unit::Char);
         assert_eq!(clicks.press((1, 1), at + std::time::Duration::from_millis(400)), Unit::Char);
+    }
+
+    #[test]
+    fn release_clears_only_a_plain_click() {
+        let mut clicks = Clicks::default();
+        let now = std::time::Instant::now();
+        for unit in [Unit::Char, Unit::Word, Unit::Line] {
+            let mut selection = Some(clicks.begin((1, 2), now));
+            let expected = Selection::new((1, 2), unit);
+            assert_eq!(selection, Some(expected));
+            assert_eq!(Selection::finish(&mut selection), unit == Unit::Char);
+            assert_eq!(selection, (unit != Unit::Char).then_some(expected));
+        }
+        assert!(!Selection::finish(&mut None));
+    }
+
+    #[test]
+    fn dragging_moves_only_the_head_and_keeps_the_selection_on_release() {
+        let mut sel = Clicks::default().begin((2, 3), std::time::Instant::now());
+        assert!(sel.extend((0, 1)));
+        assert!(!sel.extend((0, 1)));
+        let mut selection = Some(sel);
+        assert!(!Selection::finish(&mut selection));
+        assert_eq!(selection, Some(Selection { anchor: (2, 3), head: (0, 1), unit: Unit::Char }));
+    }
+
+    #[test]
+    fn copying_after_a_resize_reads_only_the_remaining_cells() {
+        let mut s = screen(&["first", "second"], &[]);
+        let mut sel = Selection::new((usize::MAX, usize::MAX), Unit::Word);
+        sel.extend((0, 12));
+        assert_eq!(sel.text(&s), "second");
+        s.cells.truncate(15);
+        assert_eq!(sel.text(&s), "sec");
+        s.rows = 1;
+        assert_eq!(sel.text(&s), "");
+        s.cols = 0;
+        assert_eq!(sel.text(&s), "");
     }
 
     #[test]

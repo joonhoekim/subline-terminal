@@ -45,7 +45,7 @@ mod panes;
 mod picker;
 mod picture;
 mod rect;
-mod scroll;
+use subline_terminal_surface::scroll;
 mod scrollbar;
 use subline_terminal_surface::selection;
 mod settings;

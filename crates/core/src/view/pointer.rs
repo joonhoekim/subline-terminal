@@ -321,9 +321,8 @@ impl View {
         let id = if let Some(Grab::Select(id)) = self.pointer.grab { id } else { self.panes.focus };
         let Some(cell) = self.cell_at(id, at) else { return };
         if let Some(sel) = self.panes.all.get_mut(&id).and_then(|p| p.selection.as_mut())
-            && sel.head != cell
+            && sel.extend(cell)
         {
-            sel.head = cell;
             self.changed();
         }
     }
@@ -331,8 +330,8 @@ impl View {
     /// A click on the screen: a selection by characters, words or lines as the clicks come.
     pub(super) fn click(&mut self, at: (f64, f64)) {
         let Some(cell) = self.cell_at(self.panes.focus, at) else { return };
-        let unit = self.pointer.clicks.press(cell, std::time::Instant::now());
-        self.select_from(at, unit);
+        self.pane_mut().selection = Some(self.pointer.clicks.begin(cell, std::time::Instant::now()));
+        self.changed();
         self.pointer.grab = Some(Grab::Select(self.panes.focus));
     }
 
@@ -534,8 +533,7 @@ impl View {
             Some(Grab::Select(id)) if b == Some(mouse::Button::Left) => {
                 self.pointer.grab = None;
                 let Some(pane) = self.panes.all.get_mut(&id) else { return };
-                if pane.selection.is_some_and(|s| s.is_click()) {
-                    pane.selection = None;
+                if selection::Selection::finish(&mut pane.selection) {
                     self.changed();
                 } else {
                     pane.selected(&mut self.shared);

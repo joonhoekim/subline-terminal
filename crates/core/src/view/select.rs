@@ -133,15 +133,15 @@ impl Pane {
         let covered = place.covered;
         let Some(screen) = &self.screen else { return };
         let rows = (screen.rows - screen.above) as usize;
-        let offset = if up < self.offset + covered {
+        let offset = if up < self.history.offset() + covered {
             up.saturating_sub(covered)
-        } else if up >= self.offset + rows {
+        } else if up >= self.history.offset() + rows {
             up + 1 - rows
         } else {
             return;
         };
         let offset = offset.min(screen.history);
-        self.scroller.jump(offset as f64 * shared.fonts.cell_height as f64 - self.scroller.px, self.max_scroll(shared));
+        self.history.motion.jump(offset as f64 * shared.fonts.cell_height as f64 - self.history.motion.px, self.max_scroll(shared));
         self.follow_scroll(shared, place);
     }
 

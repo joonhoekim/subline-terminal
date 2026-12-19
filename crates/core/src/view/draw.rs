@@ -409,7 +409,7 @@ impl View {
                     self.logical_cell((ox + c.col as f32 * cell.0, oy + c.row as f32 * cell.1), cell)
                 })
             }),
-            TypingAt::Pane => self.pane().screen.as_ref().filter(|s| s.cursor.visible && self.pane().offset == 0).map(|screen| {
+            TypingAt::Pane => self.pane().screen.as_ref().filter(|s| s.cursor.visible && self.pane().history.offset() == 0).map(|screen| {
                 let (cells, c) = (self.cell_grid_in(a), screen.cursor);
                 let y = cells.origin.1 + (c.row as f32 - screen.above as f32) * cells.cell.1 + cells.shift;
                 self.logical_cell((cells.origin.0 + c.col as f32 * cells.cell.0, y), cells.cell)

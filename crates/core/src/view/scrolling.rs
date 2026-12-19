@@ -6,7 +6,7 @@ impl Pane {
     /// The scrollbar, while scrolling, looking back or a little after.
     pub(super) fn scrollbar(&self, shared: &Shared, place: &Place) -> Option<scrollbar::Bar> {
         let screen = self.screen.as_ref().filter(|s| !place.overlaid && s.history > 0 && !s.modes.alt_screen)?;
-        let shown = self.offset > 0 || self.scroller.is_moving() || place.bar_held || self.bar_until.is_some_and(|t| t > std::time::Instant::now());
+        let shown = self.history.shows_bar(place.bar_held, std::time::Instant::now());
         if !shown {
             return None;
         }
@@ -24,7 +24,7 @@ impl Pane {
 
     /// The lines up the view is, part of one too.
     pub(super) fn lines_up(&self, shared: &Shared) -> f64 {
-        self.scroller.px.clamp(0.0, self.max_scroll(shared)) / shared.fonts.cell_height as f64
+        self.history.lines_up(self.max_scroll(shared), shared.fonts.cell_height as f64)
     }
 
     /// The bar along the bottom while long lines shown whole are moved along, or a little after.
@@ -96,13 +96,13 @@ impl Pane {
         let rows = (screen.rows - screen.above) as usize;
         let offset = if at_top {
             up.saturating_sub(rows - 1)
-        } else if up >= self.offset + covered && up < self.offset + rows {
+        } else if up >= self.history.offset() + covered && up < self.history.offset() + rows {
             return;
         } else {
             up.saturating_sub((rows + covered) / 2)
         };
         let offset = offset.min(screen.history);
-        self.scroller.jump(offset as f64 * shared.fonts.cell_height as f64 - self.scroller.px, self.max_scroll(shared));
+        self.history.motion.jump(offset as f64 * shared.fonts.cell_height as f64 - self.history.motion.px, self.max_scroll(shared));
         self.follow_scroll(shared, place);
         shared.changed();
     }
@@ -113,7 +113,7 @@ impl Pane {
         let steps = std::mem::take(&mut self.pending_jump);
         for _ in 0..steps.unsigned_abs() {
             let Some(screen) = &self.screen else { return };
-            let top = self.offset + (screen.rows - screen.above) as usize - 1;
+            let top = self.history.offset() + (screen.rows - screen.above) as usize - 1;
             let up = steps < 0;
             let target = if up { prompts.iter().copied().filter(|&l| l > top).min() } else { prompts.iter().copied().filter(|&l| l < top).max() };
             match target {
@@ -126,7 +126,7 @@ impl Pane {
 
     /// Back to the live screen.
     pub(super) fn go_to_bottom(&mut self, shared: &mut Shared, place: &Place) {
-        self.scroller.reset();
+        self.history.motion.reset();
         self.follow_scroll(shared, place);
         shared.changed();
     }
@@ -135,8 +135,7 @@ impl Pane {
     pub(super) fn set_unwrap(&mut self, shared: &mut Shared, on: bool) {
         self.unwrap = on;
         self.hscroll.reset();
-        self.scroller.reset();
-        self.offset = 0;
+        self.history = Default::default();
         self.unseen = false;
         self.send(Request::Unwrap(on));
         shared.changed();
@@ -163,13 +162,12 @@ impl Pane {
             // The bar comes up: with the prompts' ticks.
             self.send(Request::Prompts);
         }
-        self.bar_until = Some(std::time::Instant::now() + BAR_LINGER);
-        let lines = (self.scroller.px.clamp(0.0, self.max_scroll(shared)) / shared.fonts.cell_height as f64).floor() as usize;
+        let moved = self.history.follow(self.max_scroll(shared), shared.fonts.cell_height as f64, std::time::Instant::now());
+        let lines = self.history.offset();
         if lines == 0 {
             self.unseen = false;
         }
-        if lines != self.offset || !self.asked_above {
-            self.offset = lines;
+        if moved || !self.asked_above {
             self.asked_above = true;
             self.send(Request::Scroll { offset: lines, above: 1 });
         }
@@ -177,8 +175,8 @@ impl Pane {
 
     /// The live screen again, if the pane looked back: what was typed shows.
     pub(super) fn back_to_live(&mut self, shared: &Shared, place: &Place) {
-        if self.offset != 0 || self.scroller.px != 0.0 {
-            self.scroller.reset();
+        if self.history.offset() != 0 || self.history.motion.px != 0.0 {
+            self.history.motion.reset();
             self.follow_scroll(shared, place);
         }
     }
@@ -254,14 +252,13 @@ impl View {
         let s = self.shared.scale;
         let (bx, by) = ((x * s) as f32, (y * s) as f32);
         let a = self.arrangement();
-        let (id, (top, height)) = self.shown().into_iter().find_map(|id| {
+        self.shown().into_iter().find_map(|id| {
             let (pane, place) = (&self.panes.all[&id], self.place_in(&a, id));
             let bar = pane.scrollbar(&self.shared, &place)?;
             let (tx, ty, th) = (bar.track.x, bar.track.y, bar.track.h);
             let on = bx >= tx - 18.0 * s as f32 && bx <= place.body.right() && by >= ty && by <= ty + th;
-            on.then(|| (id, bar.thumb(pane.lines_up(&self.shared))))
-        })?;
-        Some(Grab::Bar(id, if by >= top && by <= top + height { by - top } else { height / 2.0 }))
+            on.then(|| Grab::Bar(id, bar.vertical().grab(pane.lines_up(&self.shared), by)))
+        })
     }
 
     /// The thumb of a scrollbar, or of a bar along a pane's bottom, at a surface point.
@@ -286,7 +283,7 @@ impl View {
         let Some(pane) = self.panes.all.get_mut(&id) else { return };
         let Some(bar) = pane.scrollbar(&self.shared, &place) else { return };
         let up = bar.up_at((y * self.shared.scale) as f32 - grab);
-        pane.scroller.jump(up * self.shared.fonts.cell_height as f64 - pane.scroller.px, pane.max_scroll(&self.shared));
+        pane.history.motion.jump(up * self.shared.fonts.cell_height as f64 - pane.history.motion.px, pane.max_scroll(&self.shared));
         pane.follow_scroll(&self.shared, &place);
         self.changed();
     }
@@ -374,7 +371,7 @@ impl View {
             mouse::Wheel::History => {}
         }
         let shared = &mut self.shared;
-        pane.scroller.jump(-lines * shared.fonts.cell_height as f64, pane.max_scroll(shared));
+        pane.history.motion.jump(-lines * shared.fonts.cell_height as f64, pane.max_scroll(shared));
         pane.follow_scroll(shared, &place);
         shared.changed();
     }

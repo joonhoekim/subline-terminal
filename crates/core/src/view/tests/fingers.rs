@@ -80,14 +80,14 @@ fn a_trackpads_two_fingers_move_the_page_as_a_finger_on_the_screen_does() {
     rig.view.pan_begin(at);
     rig.view.pan_by((0.0, 30.0), 10);
     rig.view.pan_by((0.0, 30.0), 20);
-    let panned = rig.view.pane().scroller.px;
+    let panned = rig.view.pane().history.motion.px;
     assert!(panned > 0.0, "down with the fingers, into the history");
 
     let (mut touched, _) = pan_rig();
     touched.view.touch_down(1, at);
     touched.view.touch_motion(1, 10, (at.0, at.1 + 30.0));
     touched.view.touch_motion(1, 20, (at.0, at.1 + 60.0));
-    assert_eq!(touched.view.pane().scroller.px, panned, "as far as a finger that went the same way");
+    assert_eq!(touched.view.pane().history.motion.px, panned, "as far as a finger that went the same way");
 
     rig.view.pan_by((0.0, 0.0), 500);
     rig.view.pan_end(30);
@@ -100,7 +100,7 @@ fn two_fingers_that_did_not_begin_or_began_while_two_zoom_move_nothing() {
     let (mut rig, at) = pan_rig();
     rig.view.pan_by((0.0, 30.0), 10);
     rig.view.pan_end(20);
-    assert_eq!(rig.view.pane().scroller.px, 0.0, "not begun");
+    assert_eq!(rig.view.pane().history.motion.px, 0.0, "not begun");
     assert!(!rig.view.moving());
 
     rig.view.magnify_begin(at);
@@ -110,15 +110,15 @@ fn two_fingers_that_did_not_begin_or_began_while_two_zoom_move_nothing() {
     rig.view.magnify_end();
     rig.view.pan_by((0.0, 30.0), 40);
     rig.view.pan_end(50);
-    assert_eq!(rig.view.pane().scroller.px, 0.0, "nor once the zoom ended: a gesture does one thing");
+    assert_eq!(rig.view.pane().history.motion.px, 0.0, "nor once the zoom ended: a gesture does one thing");
 
     rig.view.pan_begin(at);
     rig.view.pan_by((0.0, 30.0), 60);
-    let panned = rig.view.pane().scroller.px;
+    let panned = rig.view.pane().history.motion.px;
     assert!(panned > 0.0, "begun again they do");
     rig.view.magnify_begin(at);
     rig.view.pan_by((0.0, 30.0), 70);
     rig.view.pan_end(80);
-    assert_eq!(rig.view.pane().scroller.px, panned, "and a zoom that begins ends them");
+    assert_eq!(rig.view.pane().history.motion.px, panned, "and a zoom that begins ends them");
     assert!(rig.view.touch.pinch.is_some(), "the lift of the two is not the zoom's end");
 }

@@ -20,7 +20,8 @@ use crate::{
     panes, picker,
     rect::Rect,
     scene::{self, CellGrid, Label},
-    scroll, scrollbar, selection,
+    scroll::{self, BAR_LINGER},
+    scrollbar, selection,
     start::Start,
     style::{Lettering, Ui},
     tui,
@@ -87,8 +88,6 @@ use touch::Touch;
 
 const FONT_STEP: f32 = 1.0;
 const MAX_MAGNIFIED: f32 = 4.0;
-/// How long the scrollbar stays after the view stops.
-const BAR_LINGER: Duration = Duration::from_millis(1200);
 /// A blinking cursor's half period.
 pub const BLINK: Duration = Duration::from_millis(530);
 /// How often the settings file and the scrollbar's prompts are looked at.

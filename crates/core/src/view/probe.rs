@@ -180,7 +180,7 @@ impl View {
                 .map(|(id, tile)| {
                     let pane = &self.panes.all[id];
                     let (name, rect) = (pane.name.clone(), logical(tile.rect, scale));
-                    Pane { name, rect, cols: tile.cols, rows: tile.rows, offset: pane.offset, scroll_px: pane.scroller.px, folded: tile.folded }
+                    Pane { name, rect, cols: tile.cols, rows: tile.rows, offset: pane.history.offset(), scroll_px: pane.history.motion.px, folded: tile.folded }
                 })
                 .collect(),
             focus: order.iter().position(|id| *id == self.panes.focus).unwrap_or_default(),
@@ -208,10 +208,10 @@ impl View {
             lines: screen.map(|s| s.text()).unwrap_or_default(),
             cols: grid.cols,
             rows: grid.rows,
-            offset: pane.offset,
+            offset: pane.history.offset(),
             shown_offset: screen.map_or(0, |s| s.offset),
             history: screen.map_or(0, |s| s.history),
-            scroll_px: pane.scroller.px,
+            scroll_px: pane.history.motion.px,
             unwrap: pane.unwrap,
             along_px: pane.hscroll.px,
             screen_cols: screen.map_or(0, |s| s.cols),

@@ -85,17 +85,13 @@ pub(super) struct Pane {
     /// The pictures of the session shown that its screens named.
     pub(super) pictures: picture::Pictures,
     pub(super) sent: Option<Size>,
-    /// Lines up from the bottom this pane looks, as last asked of the daemon, and whether it was
-    /// asked for the line above too.
-    pub(super) offset: usize,
+    pub(super) history: scroll::History,
+    /// Whether the daemon was asked for the line above the view too.
     pub(super) asked_above: bool,
     /// Output came while looking back, and has not been seen.
     pub(super) unseen: bool,
-    pub(super) scroller: scroll::Scroller,
     /// The prompts' lines up from the bottom, for the scrollbar's ticks.
     pub(super) prompt_lines: Vec<usize>,
-    /// When the scrollbar goes away.
-    pub(super) bar_until: Option<Instant>,
     /// The jumps to a prompt waiting for the daemon's prompts: how many prompts up (below 0)
     /// or down, each press one more.
     pub(super) pending_jump: isize,
@@ -163,12 +159,10 @@ impl Pane {
             screen: None,
             pictures: picture::Pictures::default(),
             sent: None,
-            offset: 0,
+            history: scroll::History::default(),
             asked_above: false,
             unseen: false,
-            scroller: scroll::Scroller::default(),
             prompt_lines: Vec::new(),
-            bar_until: None,
             pending_jump: 0,
             unwrap,
             hscroll: scroll::Scroller::default(),
@@ -238,9 +232,8 @@ impl Pane {
 
     /// Another session is coming to this pane: what it kept of the one before goes.
     pub(super) fn switched(&mut self) {
-        self.offset = 0;
+        self.history = scroll::History::default();
         self.asked_above = false;
-        self.scroller.reset();
         self.hscroll.reset();
         self.follow_cursor = Follow::No;
         self.selection = None;
@@ -258,9 +251,8 @@ impl Pane {
         self.awaited = 0;
         self.pictures = picture::Pictures::default();
         self.sent = Some(size);
-        self.offset = 0;
+        self.history = scroll::History::default();
         self.asked_above = false;
-        self.scroller.reset();
         if !self.name.is_empty() {
             let name = self.name.clone();
             self.send(Request::Attach { name, size });
@@ -331,12 +323,7 @@ impl Pane {
                 anchor.0 += screen.scrolled;
             }
         }
-        // Output arrived while looking back: the daemon kept the view still by looking further
-        // up, and the scroller follows.
-        // (A screen answering an older place the pane has since scrolled from is no new output.)
-        if self.offset > 0 && screen.scrolled > 0 {
-            self.scroller.px += screen.scrolled as f64 * shared.fonts.cell_height as f64;
-            self.offset += screen.scrolled;
+        if self.history.output(screen.scrolled, shared.fonts.cell_height as f64) {
             self.unseen = true;
         }
         for id in self.pictures.screen(&screen) {
@@ -376,16 +363,15 @@ impl Pane {
             self.along_until = None;
             shared.changed();
         }
-        if self.bar_until.is_some_and(|t| t <= Instant::now()) {
-            self.bar_until = None;
+        if self.history.expire(Instant::now()) {
             shared.changed();
         }
     }
 
     /// Moves what moves by itself (the scrollers sliding on, the page settling) on to `now`.
     pub(super) fn animate(&mut self, shared: &mut Shared, place: &Place, now: Instant) {
-        if self.scroller.is_moving() {
-            self.scroller.step(self.max_scroll(shared), now);
+        if self.history.motion.is_moving() {
+            self.history.motion.step(self.max_scroll(shared), now);
             self.follow_scroll(shared, place);
             shared.dirty = true;
         }
@@ -405,7 +391,7 @@ impl Pane {
 
     /// Whether something moves by itself, wanting frames until it stops.
     pub(super) fn moving(&self) -> bool {
-        self.scroller.is_moving() || self.hscroll.is_moving() || self.panner.iter().any(scroll::Scroller::is_moving)
+        self.history.motion.is_moving() || self.hscroll.is_moving() || self.panner.iter().any(scroll::Scroller::is_moving)
     }
 
     pub(super) fn max_scroll(&self, shared: &Shared) -> f64 {

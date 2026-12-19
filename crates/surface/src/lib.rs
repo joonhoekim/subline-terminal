@@ -4,4 +4,5 @@
 pub mod keys;
 pub mod mouse;
 pub mod picture;
+pub mod scroll;
 pub mod selection;

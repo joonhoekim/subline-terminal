@@ -21,7 +21,7 @@ graph LR
 
 - `crates/proto` holds only what the daemon and a client must agree on. The daemon and the window know nothing of each other and share this crate only.
 - `crates/daemon` is the program that owns the sessions. It does not depend on the core: it runs without a window, and is not built again when the window's code changes.
-- `crates/surface` decides how input reaches a program, how selection and copy work, and where picture cells lie on a terminal screen. A host translates events into keys and cell coordinates and handles focus, sockets, the clipboard and drawing. Other hosts use the same rules without creating a whole window.
+- `crates/surface` decides how input reaches a program, how selection and copy work, how the viewport follows new output and scroll gestures, and where picture cells lie on a terminal screen. A host translates events into keys and cell coordinates and handles focus, sockets, the clipboard and drawing. Other hosts use the same rules without creating a whole window.
 - `crates/core` is the state of one window and its frame. It uses no crate of a window system or of the OS, so it is tested without a window and the three platforms behave alike. The commands that open no window also take from it the settings, the built-in prompt, the rules for guessing a session's status and the rules for what a window opens with.
 - `crates/terminal` is the binary. It reads the command line and passes it to a command that opens no window (`cli/`) or to that platform's window (`platform/`).
 - `crates/testkit` is used by tests only (`dev-dependencies`).

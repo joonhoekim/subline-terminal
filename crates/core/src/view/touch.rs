@@ -237,14 +237,14 @@ impl View {
                 pane.panner[0].reset();
                 pane.panner[0].px = -pane.pan.0 as f64;
             }
-            pane.scroller.release(t, now);
+            pane.history.motion.release(t, now);
             pane.hscroll.release(t, now);
             self.changed();
         } else if finger.moved && finger.sideways == Some(true) {
             self.panes.all.get_mut(&on).expect("held above").hscroll.release(t, std::time::Instant::now());
             self.changed();
         } else if finger.moved {
-            self.panes.all.get_mut(&on).expect("held above").scroller.release(t, std::time::Instant::now());
+            self.panes.all.get_mut(&on).expect("held above").history.motion.release(t, std::time::Instant::now());
             self.changed();
         } else {
             self.finger_tap(finger.start, on);
@@ -334,7 +334,7 @@ impl View {
         // Pulling the page down shows what was above, as on paper.
         let place = self.place_of(on);
         let (pane, shared) = (self.panes.all.get_mut(&on).expect("held above"), &mut self.shared);
-        pane.scroller.drag(dy * s, pane.max_scroll(shared), t);
+        pane.history.motion.drag(dy * s, pane.max_scroll(shared), t);
         pane.follow_scroll(shared, &place);
         shared.changed();
     }
@@ -371,7 +371,7 @@ impl View {
                 }
                 if past != 0.0 {
                     let max = pane.max_scroll(shared);
-                    pane.scroller.drag(-past, max, t);
+                    pane.history.motion.drag(-past, max, t);
                 }
             }
             pane.panner[i].drag(by, range[i], t);

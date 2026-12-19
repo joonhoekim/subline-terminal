@@ -319,7 +319,7 @@ fn the_copy_edge_in_styled_history_separates_copying_from_going_to_a_command() {
         assert_eq!(rig.view.pane().command_history.as_ref().unwrap().selected, 0);
         left_press(&mut rig, before);
         assert!(rig.view.pane().command_history.is_none());
-        assert_eq!(rig.view.pane().offset, 9);
+        assert_eq!(rig.view.pane().history.offset(), 9);
     }
 }
 
@@ -470,7 +470,7 @@ fn each_press_to_a_prompt_moves_one_prompt_however_soon_the_prompts_come() {
     rig.notice(Notice::Screen(screen));
     rig.drain();
     let prompts = || Notice::Prompts(vec![30, 60, 90]);
-    let top = |rig: &Rig| rig.view.pane().offset + 9;
+    let top = |rig: &Rig| rig.view.pane().history.offset() + 9;
     rig.hold(ctrl_shift());
     rig.key(&key('Z'));
     rig.key(&key('Z'));
@@ -486,11 +486,11 @@ fn each_press_to_a_prompt_moves_one_prompt_however_soon_the_prompts_come() {
     rig.key(&key('X'));
     rig.key(&key('X'));
     rig.notice(prompts());
-    assert_eq!(rig.view.pane().offset, 0, "down past the last prompt is the bottom");
+    assert_eq!(rig.view.pane().history.offset(), 0, "down past the last prompt is the bottom");
     rig.key(&key('Z'));
     rig.key(&key('X'));
     rig.notice(prompts());
-    assert_eq!(rig.view.pane().offset, 0, "up and down again is where it was");
+    assert_eq!(rig.view.pane().history.offset(), 0, "up and down again is where it was");
 }
 
 #[test]

@@ -208,7 +208,7 @@ impl View {
         let window = self.window_cell_grid();
         let browsed = id == self.panes.focus && self.sidebar.browse.is_some();
         let shift = match (&pane.screen, &self.page) {
-            (Some(screen), None) if !browsed => (pane.scroller.px - screen.offset as f64 * window.cell.1 as f64) as f32,
+            (Some(screen), None) if !browsed => (pane.history.motion.px - screen.offset as f64 * window.cell.1 as f64) as f32,
             _ => 0.0,
         };
         let along = pane.hscroll.px.clamp(0.0, pane.max_hscroll(&self.shared, &place)) as f32;

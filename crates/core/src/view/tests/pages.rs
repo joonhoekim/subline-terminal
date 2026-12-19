@@ -41,9 +41,9 @@ fn the_help_covers_the_window_from_its_key_and_the_sidebars_button_and_the_wheel
     rig.hold(Modifiers::default());
     let rows = |rig: &Rig| rig.view.probe_state().picker.unwrap();
     let before = rows(&rig);
-    let offset = rig.view.pane().offset;
+    let offset = rig.view.pane().history.offset();
     rig.pointer((300.0, 200.0), Pointer::Axis { horizontal: 0.0, vertical: 0.0, discrete: 1 });
-    assert_eq!(rig.view.pane().offset, offset, "the session under it stays");
+    assert_eq!(rig.view.pane().history.offset(), offset, "the session under it stays");
     assert_ne!(rows(&rig), before, "turned");
     press_key(&mut rig, Keysym::Escape);
     assert!(rig.view.page.is_none() && !rig.view.sidebar.focused);
