@@ -143,16 +143,7 @@ impl Builder<'_> {
                     continue;
                 }
                 let bold = cell.flags & flags::BOLD != 0;
-                let mut fg = if bold { palette.bold(cell.fg) } else { palette.rgb(cell.fg) };
-                let mut bg = palette.rgb(cell.bg);
-                if cell.flags & flags::INVERSE != 0 {
-                    std::mem::swap(&mut fg, &mut bg);
-                }
-                // Faint text goes halfway to what is behind it: toward black only on a dark
-                // background, where on a light one it would stand out more.
-                if cell.flags & flags::DIM != 0 {
-                    fg = std::array::from_fn(|i| (fg[i] + bg[i]) / 2.0);
-                }
+                let (mut fg, mut bg) = palette.cell(cell.fg, cell.bg, cell.flags);
                 // A picture's cell: its foreground is the picture's id, no colour.
                 let pictured = picture::is_picture(cell);
                 if pictured {

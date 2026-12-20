@@ -5,6 +5,7 @@ pub mod boxes;
 pub mod decoration;
 pub mod keys;
 pub mod mouse;
+pub mod palette;
 pub mod picture;
 pub mod scroll;
 pub mod selection;
