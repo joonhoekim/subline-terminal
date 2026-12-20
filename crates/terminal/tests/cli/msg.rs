@@ -176,3 +176,62 @@ fn the_empty_board_identifies_its_reader_even_without_a_skill() {
     assert!(guide.contains("subline-terminal help msg"));
     assert!(read(&dir, &[]).is_empty());
 }
+
+#[test]
+fn a_waiting_reader_returns_once_for_a_new_matching_note() {
+    let dir = board();
+    assert!(finish(writer(&dir, 1, "test", "old")).status.success());
+    let reader = terminal()
+        .current_dir(&*dir)
+        .args(["msg", "read", "notes", "--after", "1", "--wait", "30", "--topic", "test"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    assert!(finish(writer(&dir, 2, "build", "other")).status.success());
+    assert!(finish(writer(&dir, 3, "test", "new")).status.success());
+    let out = finish(reader);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(serde_json::from_slice::<Value>(&out.stdout).unwrap(), json!({"id":3,"key":null,"session":3,"topic":"test","text":"new"}));
+}
+
+#[test]
+fn waiting_returns_all_existing_matches_without_delay() {
+    let dir = board();
+    for id in 1..=2 {
+        assert!(finish(writer(&dir, id, "test", "ready")).status.success());
+    }
+    assert_eq!(read(&dir, &["--wait", "3600"]), read(&dir, &[]));
+}
+
+#[test]
+fn a_wait_without_a_match_expires_with_empty_output() {
+    let dir = board();
+    assert!(finish(writer(&dir, 1, "build", "other")).status.success());
+    let start = std::time::Instant::now();
+    assert!(read(&dir, &["--topic", "test", "--wait", "1"]).is_empty());
+    assert!(start.elapsed() >= std::time::Duration::from_secs(1));
+}
+
+#[test]
+fn a_busy_board_at_timeout_is_not_an_empty_result() {
+    let dir = board();
+    assert!(finish(writer(&dir, 1, "test", "published")).status.success());
+    let lock = fs::File::options().write(true).open(dir.join("notes/subline-terminal-msg-v1.txt")).unwrap();
+    lock.try_lock().unwrap();
+    let out = output(terminal().current_dir(&*dir).args(["msg", "read", "notes", "--wait", "1"]));
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(text(&out.stderr).contains("busy at timeout"));
+    drop(lock);
+    assert_eq!(read(&dir, &["--wait", "1"])[0]["text"], "published");
+}
+
+#[test]
+fn waiting_requires_whole_seconds_within_the_limit() {
+    let dir = board();
+    for seconds in ["0", "-1", "1.5", "3601", "later"] {
+        let out = output(terminal().current_dir(&*dir).args(["msg", "read", "notes", "--wait", seconds]));
+        assert_eq!(out.status.code(), Some(2), "{seconds}");
+    }
+}

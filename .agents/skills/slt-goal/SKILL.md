@@ -26,6 +26,12 @@ When the goal has separable steps, use the graph in the **same run**. Do not ask
 3. Keep `claim` and `attempt`. Check the result, then `GOAL finish RUN render 1 done` with those exact values. Use `failed` or `parked` instead if necessary. Only `done` releases dependants. The reply lists ready tasks. Take independent work before waiting. If `claim` is null, inspect `GOAL report RUN --brief`: `wait` means check the running owners with a bounded wait, `resolve` means inspect `blocked_by`, `failed` and `parked`. `needs_attention` gives the last owner and attempt number for each failed or parked task, not permission to take it over.
 4. Inspect `GOAL report RUN --brief` before consulting. `phase` is the goal state; the report's `next` concerns tasks only. `complete` is not permission to stop. The critical path sums observed attempt intervals, not delays between them or predictions of future work. `max_saving_ms` gives positive upper bounds on shortening that path by improving one task alone; a tie can leave none. Use this to look for a concrete improvement, not to infer productivity. `GOAL report RUN` includes attempts, ready delays and slack. `GOAL report RUN --html` prints an optional offline view. Keep reports private unless the identifiers are safe to share.
 
+## Share a snapshot when someone needs it
+
+Use `GOAL share RUN FILE --title 'Short public objective' [--finding 'What changed'] [--result 'What was checked']` at meaningful milestones. Choose a dedicated file outside RUN in a trusted local folder, one lead and one run per file. Check every task and owner ID is shareable first. Never use the private goal as a default title. Title, finding and result are single lines of up to 160, 320 and 320 characters. Omit secrets and private paths.
+
+This replaces the whole snapshot, not a log. Omitted notes disappear. Pass the file, never RUN, to other readers. Standard output is the same JSON. A reader sees the time, the explicit text, and public tasks with their status, missing prerequisites, owner and attempt. Ready and blocked tasks are unassigned. Read the latest snapshot before acting; a file is not a claim, permission or proof of completion.
+
 ## Recover an interrupted attempt
 
 - Check the current run's `report RUN --brief` before acting. A missing reply is not a failed finish. If the task is already done, check its recorded inputs to the next task instead of rebuilding. A file alone is not a commit.

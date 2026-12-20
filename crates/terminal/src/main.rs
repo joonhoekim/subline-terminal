@@ -92,7 +92,9 @@ Notes between agents, kept after sessions end (no daemon needed)
   msg init DIR                                make a new private board in a trusted local folder
   msg post DIR TOPIC [--key KEY]              post UTF-8 from stdin (1–16384 bytes); print its ID
                                               reuse KEY on retry for the same topic and text
-  msg read DIR [--topic TOPIC] [--after ID]   one JSON line per note, oldest first; no deletion
+  msg read DIR [--topic TOPIC] [--after ID] [--wait SECONDS]
+                                              one JSON line per note, oldest first; no deletion
+                                              wait 1–3600 s; empty on timeout, error if locked
                                               TOPIC is a short label, not a private address
 
 The session a command runs in

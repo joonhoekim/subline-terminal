@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 sys.dont_write_bytecode = True
 import worklog
@@ -215,6 +216,85 @@ def dispatch(state, args, text, outputs=()):
     return {key: report[key] for key in ('next', 'ready', 'running', 'blocked', 'failed', 'parked')}
 
 
+SHARE_LIMIT = 1024 * 1024
+
+
+def check_share(data):
+    """Only another snapshot of this format may be replaced."""
+    if (not isinstance(data, dict) or set(data) != {'version', 'title', 'as_of_ms', 'finding', 'result', 'tasks'}
+            or type(data['version']) is not int or data['version'] != 1
+            or type(data['as_of_ms']) is not int or not isinstance(data['tasks'], list)):
+        raise ValueError('Expected a goal snapshot')
+    for field, limit in (('title', 160), ('finding', 320), ('result', 320)):
+        text = data[field]
+        if text is None and field != 'title':
+            continue
+        if (not isinstance(text, str) or not text.strip() or len(text) > limit
+                or any(unicodedata.category(c) in ('Cc', 'Cs', 'Zl', 'Zp') for c in text)):
+            raise ValueError(f'{field} must be one non-blank line of at most {limit} characters without controls')
+    for row in data['tasks']:
+        if (not isinstance(row, dict) or set(row) != {'id', 'status', 'owner', 'attempt', 'missing'}
+                or not isinstance(row['status'], str) or type(row['attempt']) is not int
+                or not isinstance(row['missing'], list)):
+            raise ValueError('Expected a goal snapshot task')
+        worklog.label(row['id'])
+        if row['owner'] is not None:
+            worklog.label(row['owner'])
+        for dep in row['missing']:
+            worklog.label(dep)
+
+
+def write_share(run, path, content):
+    parent = path.parent.resolve(strict=True)
+    if any(run.samefile(folder) for folder in (parent, *parent.parents)):
+        raise ValueError('Share outside the run directory')
+    path = parent / path.name
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        previous = None
+    else:
+        with os.fdopen(fd, 'rb') as stream:
+            previous = os.fstat(fd)
+            if not stat.S_ISREG(previous.st_mode) or previous.st_nlink != 1 or previous.st_size > SHARE_LIMIT:
+                raise ValueError('Expected a small regular snapshot file')
+            check_share(json.loads(stream.read(SHARE_LIMIT + 1), object_pairs_hook=unique_fields))
+    draft = tempfile.NamedTemporaryFile(dir=parent, delete=False)
+    temp = Path(draft.name)
+    try:
+        with draft:
+            os.fchmod(draft.fileno(), 0o600)
+            draft.write(content)
+        if previous is None:
+            os.link(temp, path)
+        elif os.path.samestat(previous, path.lstat()):
+            temp.replace(path)
+        else:
+            raise ValueError('Snapshot changed during share')
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def share(args, report):
+    tasks = []
+    for row in report['tasks']:
+        if row['id'].startswith('@'):
+            continue
+        attempts = [] if row['status'] in ('ready', 'blocked') else row['attempts']
+        last = attempts[-1] if attempts else {}
+        tasks.append(dict(id=row['id'], status=row['status'], owner=last.get('owner'),
+                          attempt=last.get('number', len(attempts)),
+                          missing=[dep for dep in row['missing'] if not dep.startswith('@')]))
+    data = dict(version=1, title=args.title, as_of_ms=report['as_of_ms'], finding=args.finding,
+                result=args.result, tasks=tasks)
+    check_share(data)
+    content = (json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8')
+    if len(content) > SHARE_LIMIT:
+        raise ValueError('Snapshot exceeds 1 MiB')
+    write_share(args.run, args.file, content)
+    return content
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -243,6 +323,11 @@ def main():
     retry = commands.add_parser('retry', parents=[run], help='release a parked or failed task for another attempt')
     retry.add_argument('task')
     retry.add_argument('attempt', type=int, nargs='?', default=1, help='failed or parked attempt number (default: 1)')
+    publish = commands.add_parser('share', parents=[run], help='write a private snapshot of task progress')
+    publish.add_argument('file', type=Path)
+    publish.add_argument('--title', required=True)
+    publish.add_argument('--finding')
+    publish.add_argument('--result')
     report = commands.add_parser('report', parents=[run], help='inspect dependencies and timings without reading advice')
     output = report.add_mutually_exclusive_group()
     output.add_argument('--html', action='store_true')
@@ -293,6 +378,11 @@ def main():
                 time.sleep(0.01)
         if args.command != 'start':
             state = json.loads(path.read_text(encoding='utf-8'))
+            if args.command == 'share':
+                content = share(args, worklog.Work(state).report())
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                sys.stdout.buffer.write(content)
+                return
             if args.command == 'status':
                 for task in state.get('tasks', {}).values():
                     task.pop('outputs', None)

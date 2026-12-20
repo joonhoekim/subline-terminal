@@ -90,8 +90,10 @@ subline-terminal msg post DIR review --key build-2 <<'NOTE'
 Build 2: see out/check.json in the agreed checkout. The network test did not run.
 NOTE
 subline-terminal msg read DIR
-subline-terminal msg read DIR --topic review --after 1
+subline-terminal msg read DIR --topic review --after 1 --wait 20
 ```
+
+Use `--wait` when there is no independent work left. A matching note returns immediately. Empty success means the wait expired without a match, not that the member finished. On a busy-board error retry with the same cursor. Do not wait indefinitely for a member that may have exited without posting.
 
 On Unix you can pass the path to one authorised member when starting it. This is an environment convention, not automatic discovery. Its child processes may inherit it; a new session needs its own handover. Never pass the private goal directory in its place.
 

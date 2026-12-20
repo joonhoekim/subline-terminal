@@ -2,9 +2,11 @@
 //! not a reusable session name, identifies the audience. Nothing is sent to a PTY.
 
 use std::{
-    fs::{self, DirBuilder, File},
+    fs::{self, DirBuilder, File, TryLockError},
     io::{self, Read, Write},
     path::Path,
+    thread,
+    time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
@@ -61,7 +63,8 @@ pub fn run(words: &[&str]) -> Result<()> {
             Ok(())
         }
         ["read", dir, rest @ ..] => {
-            let Some(o) = options(rest, &[Opt::value(&["--topic"]), Opt::value(&["--after"])]).filter(|o| o.rest.is_empty()) else {
+            const SPEC: &[Opt] = &[Opt::value(&["--topic"]), Opt::value(&["--after"]), Opt::value(&["--wait"])];
+            let Some(o) = options(rest, SPEC).filter(|o| o.rest.is_empty()) else {
                 return usage("");
             };
             let topic = o.value("--topic");
@@ -71,7 +74,14 @@ pub fn run(words: &[&str]) -> Result<()> {
             if let Some(topic) = topic {
                 label(topic)?;
             }
-            read(Path::new(dir), topic, after)
+            let deadline = match o.value("--wait") {
+                None => None,
+                Some(value) => match value.parse::<u64>() {
+                    Ok(seconds @ 1..=3600) => Some(Instant::now() + Duration::from_secs(seconds)),
+                    _ => return usage("--wait takes 1–3600 whole seconds"),
+                },
+            };
+            read(Path::new(dir), topic, after, deadline)
         }
         _ => usage(""),
     }
@@ -102,17 +112,15 @@ fn create(path: &Path) -> io::Result<File> {
 
 /// Keep the lock only through publication or taking the snapshot, never while waiting
 /// for stdin or stdout. Published files are immutable, so slow readers need no lock.
-fn snapshot(dir: &Path, writing: bool) -> Result<(File, u64)> {
+fn marker(dir: &Path, writing: bool) -> Result<File> {
     let marker = dir.join(MARKER);
     if !dir.symlink_metadata()?.is_dir() || !marker.symlink_metadata()?.is_file() {
         return Err("not a message board".into());
     }
-    let lock = File::options().read(true).write(writing).open(marker)?;
-    if writing {
-        lock.lock()?;
-    } else {
-        lock.lock_shared()?;
-    }
+    Ok(File::options().read(true).write(writing).open(marker)?)
+}
+
+fn last_id(dir: &Path) -> Result<u64> {
     let mut last = 0;
     let mut count = 0;
     for entry in fs::read_dir(dir)? {
@@ -129,13 +137,15 @@ fn snapshot(dir: &Path, writing: bool) -> Result<(File, u64)> {
     if count != last {
         return Err("missing record in message board".into());
     }
-    Ok((lock, last))
+    Ok(last)
 }
 
 /// A writer that dies before the rename leaves at most an unpublished file. Only the
 /// next writer holding this board's lock can discard it or allocate the same number.
 fn post(dir: &Path, topic: &str, key: Option<&str>, text: String) -> Result<u64> {
-    let (_lock, last) = snapshot(dir, true)?;
+    let lock = marker(dir, true)?;
+    lock.lock()?;
+    let last = last_id(dir)?;
     if let Some(key) = key {
         for id in 1..=last {
             let old = record(dir, id)?;
@@ -163,20 +173,54 @@ fn post(dir: &Path, topic: &str, key: Option<&str>, text: String) -> Result<u64>
     Ok(id)
 }
 
-fn read(dir: &Path, topic: Option<&str>, after: u64) -> Result<()> {
-    let last = snapshot(dir, false)?.1;
+fn snapshot(dir: &Path, waiting: bool) -> Result<Option<u64>> {
+    let lock = marker(dir, false)?;
+    if waiting {
+        match lock.try_lock_shared() {
+            Ok(()) => (),
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Error(e)) => return Err(e.into()),
+        }
+    } else {
+        lock.lock_shared()?;
+    }
+    Ok(Some(last_id(dir)?))
+}
+
+fn read(dir: &Path, topic: Option<&str>, mut after: u64, deadline: Option<Instant>) -> Result<()> {
+    loop {
+        let observed = snapshot(dir, deadline.is_some())?;
+        if let Some(last) = observed {
+            if print_matches(dir, topic, after, last)? {
+                return Ok(());
+            }
+            after = last;
+        }
+        let Some(remaining) = deadline.and_then(|end| end.checked_duration_since(Instant::now())) else {
+            return match observed {
+                Some(_) => Ok(()),
+                None => Err("message board busy at timeout; retry with the same cursor".into()),
+            };
+        };
+        thread::sleep(remaining.min(Duration::from_millis(100)));
+    }
+}
+
+fn print_matches(dir: &Path, topic: Option<&str>, after: u64, last: u64) -> Result<bool> {
     if after > last {
         return Err("--after is past the end of this board".into());
     }
+    let mut printed = false;
     let mut out = io::stdout().lock();
     for id in after + 1..=last {
         let note = record(dir, id)?;
         if topic.is_none_or(|t| t == note.topic) {
             serde_json::to_writer(&mut out, &note)?;
             writeln!(out)?;
+            printed = true;
         }
     }
-    Ok(())
+    Ok(printed)
 }
 
 fn record(dir: &Path, id: u64) -> Result<Note> {

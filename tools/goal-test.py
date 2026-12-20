@@ -2,10 +2,12 @@
 """Exercise the slt-goal skill without a daemon, an account or a model call."""
 
 import argparse
+import fcntl
 import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -169,6 +171,105 @@ class Decisions(unittest.TestCase):
             self.check()
         self.assertEqual(len(self.state['rounds']), 1)
         self.assertEqual(self.state['streak'], 1)
+
+
+class Sharing(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.run_dir = self.root / 'run'
+        self.run_dir.mkdir()
+        self.path = self.root / 'snapshot'
+        self.state = dict(goal='private goal', next='work', rounds=[dict(evidence='private evidence', advice='secret')])
+        self.work = goal.worklog.Work(self.state)
+
+    def publish(self, *options, path=None, title='Progress', fails=False):
+        state = self.run_dir / 'state.json'
+        before = json.dumps(self.state).encode()
+        state.write_bytes(before)
+        reply = subprocess.run([sys.executable, goal.__file__, 'share', self.run_dir, path or self.path,
+                                '--title', title, *options], capture_output=True, timeout=10)
+        self.assertEqual(state.read_bytes(), before)
+        if fails:
+            self.assertNotEqual(reply.returncode, 0)
+            self.assertFalse(reply.stdout)
+            return
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        self.assertEqual(reply.stdout, self.path.read_bytes())
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        return json.loads(reply.stdout)
+
+    def test_only_public_fields_and_latest_attempt_survive_replacement(self):
+        self.work.plan({'build': [], 'test': ['build']})
+        self.work.take('first')
+        self.work.finish('build', 1, 'failed')
+        first = self.publish('--finding', 'Issue', '--result', 'Retry')
+        self.assertEqual((first['finding'], first['result']), ('Issue', 'Retry'))
+        self.work.retry('build', 1)
+        self.work.take('second')
+        self.state['tasks']['build']['outputs'] = [{'path': 'secret'}]
+        self.work.stage('@consult-1', 'consultant', 1, None, None, needs=[])
+        self.state['tasks']['test']['needs'].append('@consult-1')
+        data = self.publish(title='진행')
+        self.assertIs(type(data['as_of_ms']), int)
+        self.assertEqual(data, dict(version=1, title='진행', as_of_ms=data['as_of_ms'], finding=None, result=None,
+                                    tasks=[dict(id='build', status='running', owner='second', attempt=2, missing=[]),
+                                           dict(id='test', status='blocked', owner=None, attempt=0, missing=['build'])]))
+
+    def test_retries_are_unassigned_until_taken(self):
+        self.work.plan({'before': [], 'after': []})
+        for key, outcome in [('before', 'failed'), ('after', 'parked')]:
+            self.work.take('one', key)
+            self.work.finish(key, 1, outcome)
+        self.work.stage('@consult-1', 'advisor', 1, 2, 'received', needs=[])
+        self.work.stage('@decide-1', 'lead', 2, 3, 'continue')
+        self.work.tasks['after']['before_advice'] = '@consult-1'
+        self.work.retry('before', 1)
+        self.work.retry('after', 1, '@decide-1')
+        rows = self.publish()['tasks']
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertEqual((row['status'], row['owner'], row['attempt']), ('ready', None, 0))
+            self.work.take('two', row['id'])
+        self.assertEqual([(r['owner'], r['attempt']) for r in self.publish()['tasks']], [('two', 2)] * 2)
+
+    def test_busy_run_does_not_publish_an_unserialised_snapshot(self):
+        self.publish()
+        original = self.path.read_bytes()
+        with (self.run_dir / 'lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.publish(title='Busy', fails=True)
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_refuses_run_aliases_links_and_unrelated_files(self):
+        alias = self.root / 'alias'
+        alias.symlink_to(self.run_dir)
+        self.publish(path=alias / 'new', fails=True)
+        self.assertFalse((self.run_dir / 'new').exists())
+        self.publish()
+        link = self.root / 'link'
+        link.symlink_to(self.path)
+        self.publish(path=link, fails=True)
+        self.assertTrue(link.is_symlink())
+        self.path.write_text('{"version":1}')
+        self.publish(fails=True)
+        self.assertEqual(self.path.read_text(), '{"version":1}')
+
+    def test_rejects_oversized_snapshot_before_replacement(self):
+        self.publish()
+        original = self.path.read_bytes()
+        args = argparse.Namespace(run=self.run_dir, file=self.path, title='진행', finding=None, result=None)
+        with patch.object(goal, 'SHARE_LIMIT', len(original)), self.assertRaisesRegex(ValueError, '1 MiB'):
+            args.result = 'more than fits'
+            goal.share(args, self.work.report())
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_rejects_invalid_text_before_writing(self):
+        self.publish(title=' ', fails=True)
+        self.publish(title='a' * 161, fails=True)
+        self.publish('--finding', 'line\nline', fails=True)
+        self.publish('--result', 'x\x7f', fails=True)
+        self.publish('--finding', 'a' * 321, fails=True)
+        self.assertFalse(self.path.exists())
 
 
 class Sessions(unittest.TestCase):

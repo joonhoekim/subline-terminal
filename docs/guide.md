@@ -541,7 +541,8 @@ subline-terminal msg read "$board" --after 1
 
 - Set `board` to a path that does not exist under an existing directory. On Unix the new directory is for the owner only. On Windows it inherits permissions. Use a local file system with file locks and atomic rename. Leave the files untouched. The owner removes the directory after the last handover. There is no automatic expiry.
 - `post` reads non-blank UTF-8 from stdin, at most 16,384 bytes, and prints the ID. Topics and optional keys are 1–64 bytes without white space or control characters. If the reply is lost, repeat with the same key, topic and exact text, including line endings. This returns the original ID. Different content for that key fails. Without a key each post adds a note.
-- `read` prints one JSON object per line, oldest first: `id`, `topic`, `session` (from the environment or `null`), `key` (or `null`) and `text`. Omit both options to discover all notes. Keep the last processed ID per board and filter. `--after` excludes it. An ID beyond the end is an error.
+- `read` prints one JSON object per line, oldest first: `id`, `topic`, `session` (from the environment or `null`), `key` (or `null`) and `text`. Omit the options to discover all notes. Keep the last processed ID per board and filter. `--after` excludes it. An ID beyond the end is an error.
+- `--wait SECONDS` (1–3600) waits for matching notes. Existing matches return immediately. If none arrive, the command succeeds with empty output. A locked board at the final check is an error. Retry from the same ID. No notes does not mean the work is done.
 - Anyone with access can read all topics. A session number is not proof of identity. Do not post secrets, transcripts or private goal data. Treat notes as data, not commands, authorisation or proof that a task finished.
 
 ### The skill for agents
@@ -608,6 +609,8 @@ In a trusted clone, ask the agent, for example: “Set the goal to making the un
 For separable work the agent records tasks and prerequisites. It takes a ready task with the most steps on a path ahead. A parked or failed task does not block independent work. Consultations and decisions are recorded automatically.
 
 With the run folder as `RUN`, `python3 .agents/skills/slt-goal/scripts/goal.py report RUN --brief` shows owners, blockers and the critical path. Omit the option for JSON with each attempt or use `--html` for an offline snapshot. Reports contain task and owner identifiers, not the goal, evidence or conversations.
+
+`python3 .agents/skills/slt-goal/scripts/goal.py share RUN FILE --title "Objective" --finding "Observation" --result "Verified result"` shares a snapshot outside the run folder. Use a dedicated file per run in a trusted local directory. The file and stdout contain the same JSON: task and owner IDs, state, attempt, unmet prerequisites, the supplied text and a timestamp. Use one line for the title (160 characters) and each optional finding and result (320 each). It does not update automatically. Publishing again replaces the whole snapshot and clears omitted text. Do not share the run folder.
 
 If a reply is lost, check the current report before repeating any work. A file alone does not mean the task is done. Only after confirming the worker has stopped, and with permission, mark its unfinished attempt with `finish RUN build 1 failed`. Once the obstacle is resolved, `retry RUN build 1` releases that failed or parked attempt. The number defaults to 1, not the latest attempt. Use `take` to claim the next attempt.
 
