@@ -6,7 +6,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use cosmic_text::CacheKey;
-use subline_terminal_proto::{Cell, CursorShape, Screen, flags};
+use subline_terminal_proto::{CursorShape, Screen, flags};
 
 use crate::{
     font::{self, Face, Fonts},

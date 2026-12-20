@@ -26,48 +26,6 @@ impl Inline {
     }
 }
 
-fn text_of(cell: &Cell) -> String {
-    let mut text = String::from(cell.c);
-    text.extend(cell.extra.as_deref());
-    text
-}
-
-/// The cells that are one glyph together, which the grid keeps apart: a flag's two regional
-/// indicators, and emoji joined by ZWJ (a family, a skin tone's profession). The first cell's
-/// place has the whole text and the others' nothing; the glyph is drawn from the first.
-pub(super) fn joined(screen: &Screen) -> HashMap<usize, String> {
-    const ZWJ: char = '\u{200d}';
-    let cols = screen.cols.max(1) as usize;
-    let cells = &screen.cells;
-    let flag = |cell: &Cell| ('\u{1f1e6}'..='\u{1f1ff}').contains(&cell.c) && cell.extra.is_none();
-    let mut out = HashMap::new();
-    let mut i = 0;
-    while i < cells.len() {
-        let row_end = ((i / cols + 1) * cols).min(cells.len());
-        let next = |from: usize| (from + 1..row_end).find(|&j| cells[j].flags & flags::WIDE_SPACER == 0);
-        let mut parts = vec![i];
-        if flag(&cells[i]) {
-            parts.extend(next(i).filter(|&j| flag(&cells[j])));
-        } else {
-            // A skin tone has cells of its own after the emoji it colours.
-            let tone = |cell: &Cell| ('\u{1f3fb}'..='\u{1f3ff}').contains(&cell.c);
-            while let Some(j) = next(parts[parts.len() - 1])
-                && (tone(&cells[j]) || (cells[j].c != ' ' && cells[parts[parts.len() - 1]].extra.as_deref().is_some_and(|e| e.ends_with(ZWJ))))
-            {
-                parts.push(j);
-            }
-        }
-        if let [first, rest @ ..] = &parts[..]
-            && !rest.is_empty()
-        {
-            out.insert(*first, parts.iter().map(|&j| text_of(&cells[j])).collect());
-            out.extend(rest.iter().map(|&j| (j, String::new())));
-        }
-        i = parts[parts.len() - 1] + 1;
-    }
-    out
-}
-
 fn quad(vertices: &mut Vec<f32>, (x, y, w, h): (f32, f32, f32, f32), uv: [f32; 4], color: [f32; 4], mode: f32) {
     let [u0, v0, u1, v1] = uv;
     for (px, py, u, v) in [(x, y, u0, v0), (x + w, y, u1, v0), (x, y + h, u0, v1), (x + w, y, u1, v0), (x + w, y + h, u1, v1), (x, y + h, u0, v1)] {
@@ -129,7 +87,7 @@ impl Builder<'_> {
         if let Some(screen) = c.screen {
             let cols = screen.cols as usize;
             let places: HashMap<usize, picture::Place> = if c.pictured { picture::places(screen).into_iter().collect() } else { HashMap::new() };
-            let joined = joined(screen);
+            let glyphs = subline_terminal_surface::glyphs::Glyphs::new(screen);
             // Backgrounds first: a wide glyph reaches over the next cell, whose background would
             // cover its right half.
             for (front, (i, cell)) in [false, true].into_iter().flat_map(|front| screen.cells.iter().enumerate().map(move |c| (front, c))) {
@@ -228,11 +186,7 @@ impl Builder<'_> {
                     }
                     continue;
                 }
-                let text = match joined.get(&i) {
-                    Some(text) if text.is_empty() => continue,
-                    Some(text) => text.clone(),
-                    None => text_of(cell),
-                };
+                let Some(text) = glyphs.text(i) else { continue };
                 let face = Face { bold, italic: cell.flags & flags::ITALIC != 0 };
                 self.glyphs(fonts, &text, face, (x, y), fg);
                 let line = grid.scale.max(1.0).round();

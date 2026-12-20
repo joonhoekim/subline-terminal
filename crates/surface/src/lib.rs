@@ -3,6 +3,7 @@
 
 pub mod boxes;
 pub mod decoration;
+pub mod glyphs;
 pub mod keys;
 pub mod mouse;
 pub mod palette;

@@ -1,6 +1,6 @@
 use subline_terminal_proto::{Color, Cursor, Modes};
 
-use super::{builder::joined, *};
+use super::*;
 use crate::tui::Canvas;
 
 #[derive(Default)]
@@ -259,26 +259,6 @@ fn each_pane_is_clipped_to_its_rectangle_and_zoomed_by_its_own_view() {
     assert_eq!((x, y, w, h), (204.0 * 2.0 - 204.0, 4.0 * 2.0 - 4.0, cell.0 * 2.0, cell.1 * 2.0), "its cells twice as big where the view puts them");
     assert_eq!(quads(&one.vertices)[0].0, (4.0, 4.0, cell.0, cell.1), "the other pane as it was");
     assert_eq!(texture.uploads, 2, "the glyph again at twice the size, for that pane only");
-}
-
-#[test]
-fn a_flags_two_cells_and_emoji_joined_by_zwj_are_one_glyphs_text() {
-    let cell = |c: char, extra: Option<&str>, flags: u16| Cell { c, extra: extra.map(str::to_owned), flags, ..screen("").cells[0].clone() };
-    let wide = |c: char, extra: Option<&str>| [cell(c, extra, flags::WIDE), cell(' ', None, flags::WIDE_SPACER)];
-    let mut shown = screen("");
-    let zwj = Some("\u{200d}");
-    let mut cells: Vec<Cell> = [wide('🇰', None), wide('🇷', None), wide('🇯', None)].concat();
-    cells.extend([cell('a', None, 0), cell(' ', None, 0), cell(' ', None, 0), cell('🇵', None, 0)]);
-    cells.extend([wide('👩', None), wide('\u{1f3fd}', zwj), wide('🚀', None), wide('👨', zwj), wide('👧', None)].concat());
-    shown.cells = cells;
-    let joined = joined(&shown);
-    assert_eq!(joined.get(&0).map(String::as_str), Some("🇰🇷"));
-    assert_eq!(joined.get(&2).map(String::as_str), Some(""), "the second is drawn with the first");
-    assert!(!joined.contains_key(&4) && !joined.contains_key(&9), "one alone, and one at the row's end with its pair on the next");
-    assert_eq!(joined.get(&10).map(String::as_str), Some("👩\u{1f3fd}\u{200d}🚀"), "a skin tone has its own cells");
-    assert_eq!((joined.get(&12).map(String::as_str), joined.get(&14).map(String::as_str)), (Some(""), Some("")));
-    assert_eq!(joined.get(&16).map(String::as_str), Some("👨\u{200d}👧"));
-    assert_eq!(joined.len(), 7);
 }
 
 /// The images glyph `c` has at `size`.
