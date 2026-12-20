@@ -136,7 +136,7 @@ fn directory_and_files_are_private_even_with_a_shared_parent() {
     use std::os::unix::fs::PermissionsExt;
     let dir = board();
     assert!(finish(writer(&dir, 1, "test", "kept")).status.success());
-    for name in ["notes", "notes/.subline-msg-v1", "notes/1.json"] {
+    for name in ["notes", "notes/subline-terminal-msg-v1.txt", "notes/1.json"] {
         assert_eq!(fs::metadata(dir.join(name)).unwrap().permissions().mode() & 0o077, 0);
     }
 }
@@ -166,4 +166,13 @@ fn an_invalid_cursor_is_not_silently_reset() {
         let out = output(terminal().current_dir(&*dir).args(["msg", "read", "notes", "--after", after]));
         assert_eq!(out.status.code(), Some(code));
     }
+}
+
+#[test]
+fn the_empty_board_identifies_its_reader_even_without_a_skill() {
+    let dir = board();
+    let guide = fs::read_to_string(dir.join("notes/subline-terminal-msg-v1.txt")).unwrap();
+    assert!(guide.contains("subline-terminal msg read DIR"));
+    assert!(guide.contains("subline-terminal help msg"));
+    assert!(read(&dir, &[]).is_empty());
 }

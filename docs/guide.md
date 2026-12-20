@@ -527,7 +527,7 @@ subline-terminal locks --json
 
 ### Leaving a note for another session
 
-Use `send` to type into a running session and `say` for the sidebar. To leave a note for a future reviewer, choose a trusted private local folder outside the checkout and make a **new** board in it. Give the agents on the job the same absolute path, even across worktrees. No daemon is needed.
+Use `send` to type into a running session and `say` for the sidebar. To leave a note for a future reviewer, choose a trusted private local folder outside the checkout and make a **new** board in it. Give the agents on the job the same absolute path, even across worktrees. The text file in the board names the command even when no skill is installed. No daemon is needed.
 
 ```sh
 board="$PWD/job-42-notes"
