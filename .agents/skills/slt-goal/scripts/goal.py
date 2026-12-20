@@ -113,10 +113,10 @@ def input_text():
     return text
 
 
-def unique_tasks(pairs):
+def unique_fields(pairs):
     tasks = dict(pairs)
     if len(tasks) != len(pairs):
-        raise ValueError('Repeated task identifier')
+        raise ValueError('Repeated JSON field')
     return tasks
 
 
@@ -167,6 +167,32 @@ def inputs(state, key):
     return dict(task=key, inputs=sources)
 
 
+def verify_inputs(text, task, producer, attempt):
+    """Check one authorised producer in a shared export, without a run or a state change."""
+    worklog.label(task)
+    worklog.label(producer)
+    data = json.loads(text, object_pairs_hook=unique_fields)
+    if not isinstance(data, dict) or data.get('task') != task:
+        raise ValueError('Unexpected consumer task')
+    sources = data.get('inputs')
+    source = sources.get(producer) if isinstance(sources, dict) else None
+    number = source.get('attempt') if isinstance(source, dict) else None
+    if type(number) is not int or attempt < 1 or number != attempt:
+        raise ValueError(f'Expected {producer} attempt {attempt}')
+    files = source.get('files')
+    if not isinstance(files, list) or not files:
+        raise ValueError(f'No files recorded for {producer}')
+    checked = []
+    for item in files:
+        if not isinstance(item, dict) or not isinstance(item.get('path'), str) or not isinstance(item.get('sha256'), str):
+            raise ValueError('Invalid file reference')
+        name = item['path']
+        if output_file(name)['sha256'] != item['sha256']:
+            raise ValueError(f'SHA-256 mismatch: {name!r}')
+        checked.append(name)
+    return dict(task=task, producer=producer, attempt=attempt, checked=checked)
+
+
 def dispatch(state, args, text, outputs=()):
     if state['next'] != 'work':
         raise ValueError('Task changes require the work phase')
@@ -174,7 +200,7 @@ def dispatch(state, args, text, outputs=()):
     decision = f"@decide-{len(state['rounds'])}"
     gate = decision if decision in work.tasks else None
     if args.command == 'plan':
-        work.plan(json.loads(text, object_pairs_hook=unique_tasks), gate)
+        work.plan(json.loads(text, object_pairs_hook=unique_fields), gate)
         state['working_since'] = None
     elif args.command == 'take':
         return work.take(args.by, args.task)
@@ -210,6 +236,10 @@ def main():
     finish.add_argument('--output', action='append', metavar='FILE', help='record a relative file on done (repeatable)')
     give = commands.add_parser('inputs', parents=[run], help='export the direct prerequisites and their file references')
     give.add_argument('task')
+    verify = commands.add_parser('verify-inputs', help='check a producer in an authorised inputs export on stdin, from the shared directory')
+    verify.add_argument('task')
+    verify.add_argument('producer')
+    verify.add_argument('attempt', type=int)
     retry = commands.add_parser('retry', parents=[run], help='release a parked or failed task for another attempt')
     retry.add_argument('task')
     retry.add_argument('attempt', type=int, nargs='?', default=1, help='failed or parked attempt number (default: 1)')
@@ -221,6 +251,9 @@ def main():
     decide.add_argument('round', type=int)
     decide.add_argument('decision', choices=['continue', 'decline'])
     args = parser.parse_args()
+    if args.command == 'verify-inputs':
+        print(json.dumps(verify_inputs(input_text(), args.task, args.producer, args.attempt)))
+        return
     response = None
     text = input_text() if args.command in ('start', 'consult', 'decide', 'plan') else None
     if args.command == 'start':

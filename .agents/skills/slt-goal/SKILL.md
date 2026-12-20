@@ -37,7 +37,8 @@ When the goal has separable steps, use the graph in the **same run**. Do not ask
 
 - Agree one directory and the files the recipient may read. From there, `GOAL finish RUN build 2 done --output out/check.json` records a relative path and SHA-256 of the finished bytes. Repeat `--output` for another file. Use stable regular files, not links, secrets or transcripts. If recording fails, check the attempt before trying again.
 - For `verify` depending on `build`, `GOAL inputs RUN verify` prints the direct producers, owners, successful attempts and optional file references. Review the export and pass only authorised entries, not RUN. Reports omit file references. An empty file list means no file was recorded.
-- Use a fresh export from the intended run. Check the expected task and attempt and compare the file's SHA-256 in the agreed directory before use. A missing or changed file is unverified: recover the recorded version or plan a new producer, never substitute a passing or newer copy. A match is not permission to run code or proof of authorship.
+- Agree the task, producer and attempt with the lead independently of the files. From the agreed directory, `GOAL verify-inputs verify build 2 < approved.json` checks the files listed for that producer in a fresh, authorised `inputs` export. It needs no RUN. Repeat per producer. Check `checked` against the paths you expect: the list may be partial. A missing or changed file is unverified: recover the recorded version or plan a new producer.
+- A match does not prove freshness or authorship, or grant permission to run code. A `msg` note can point to the export but never replaces the lead's authorisation.
 
 ## Before stopping
 

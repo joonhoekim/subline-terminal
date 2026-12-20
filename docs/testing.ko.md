@@ -124,7 +124,7 @@ cargo run --example work-map -- lead 60 > report.html
 
 `python3 tools/goal-test.py`는 미리 정한 답변과 터미널 대역으로 [slt-goal](guide.ko.md#목표를-정하고-작업-이어가기)을 검사한다. 실제 동작은 테스트 소켓에서 짧은 글쓰기 목표로 실행해 연속 거절마다 Freehand 세션 ID가 다르고 자문 세션이 남지 않는지 확인한다.
 
-`python3 tools/worklog-test.py`는 임계 경로와 여유 시간, 재시도, 두 프로세스의 동시 작업 요청을 검사한다. [목표 실행](guide.ko.md#목표를-정하고-작업-이어가기)에서 `report RUN --html`의 작업을 누르면 선행·후속 작업과 시도별 담당자를 볼 수 있다. Work map의 세션 간 통신과 달리 의존 관계는 에이전트가 명시한다.
+`python3 tools/worklog-test.py`는 임계 경로와 여유 시간, 재시도, 두 프로세스의 동시 작업 요청, 비공개 실행 폴더 없이 공유 목록으로 파일을 검증하는 동작을 검사한다. [목표 실행](guide.ko.md#목표를-정하고-작업-이어가기)에서 `report RUN --html`의 작업을 누르면 선행·후속 작업과 시도별 담당자를 볼 수 있다. Work map의 세션 간 통신과 달리 의존 관계는 에이전트가 명시한다.
 
 `python3 tools/autonomy-test.py`는 임시 Git 레포에서 미리 정한 답변으로 [실행 도구](guide.ko.md#freehand가-다음-작업-찾기)를 테스트한다. 계정, 데몬, 네트워크는 필요 없다. 실제 동작은 신뢰하는 clone에서 `tools/autonomy.py --tasks 2`를 실행하고 `report`와 `diff`를 검사 로그와 비교한다.
 

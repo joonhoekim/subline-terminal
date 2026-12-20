@@ -217,6 +217,67 @@ class Commands(unittest.TestCase):
             self.assertNotIn('build/', report)
             self.assertNotIn(expected['sha256'], report)
 
+    def check_export(self, text, *expected, ok=True):
+        result = subprocess.run([*self.cmd, 'verify-inputs', *expected], input=text, text=True,
+                                cwd=Path(self.folder).parent, capture_output=True, timeout=10)
+        if ok:
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, '')
+        self.assertNotIn('Traceback', result.stderr)
+        return result.stderr
+
+    def export(self):
+        root = Path(self.folder).parent
+        (root / 'out').mkdir()
+        for name in ('first', '검사 결과'):
+            (root / 'out' / name).write_bytes(b'original')
+        self.call('plan', text='{"review":["build"]}')
+        self.call('take', 'build', '--by', 'writer')
+        self.call('finish', 'build', '1', 'done', '--output', 'out/first', '--output', 'out/검사 결과')
+        return self.call('inputs', 'review')
+
+    def test_successor_checks_only_the_named_producer_without_access_to_the_run(self):
+        data = json.loads(self.export())
+        data['inputs']['other'] = dict(owner='other', attempt=1, files=[dict(path='missing', sha256='0' * 64)])
+        Path(self.folder, 'state.json').unlink()
+        checked = self.check_export(json.dumps(data), 'review', 'build', '1')
+        self.assertEqual(checked, dict(task='review', producer='build', attempt=1, checked=['out/first', 'out/검사 결과']))
+
+    def test_a_changed_file_fails_the_whole_check_without_a_partial_receipt(self):
+        export = self.export()
+        file = Path(self.folder).parent / 'out' / '검사 결과'
+        file.write_bytes(b'different')
+        error = self.check_export(export, 'review', 'build', '1', ok=False)
+        self.assertIn('SHA-256', error)
+        file.unlink()
+        self.check_export(export, 'review', 'build', '1', ok=False)
+
+    def test_a_link_to_the_original_directory_is_not_the_registered_output(self):
+        export = self.export()
+        root = Path(self.folder).parent
+        (root / 'out').rename(root / 'saved')
+        (root / 'out').symlink_to('saved')
+        self.check_export(export, 'review', 'build', '1', ok=False)
+
+    def test_matching_bytes_do_not_excuse_an_unexpected_task_producer_or_attempt(self):
+        export = self.export()
+        for expected in [('other', 'build', '1'), ('review', 'other', '1'), ('review', 'build', '2')]:
+            with self.subTest(expected=expected):
+                self.check_export(export, *expected, ok=False)
+
+    def test_invalid_or_empty_exports_never_count_as_checked(self):
+        data = json.loads(self.export())
+        invalid = ['null', '{}', 'not JSON', '{"task":"review",' + json.dumps(data)[1:]]
+        for field, value in [('attempt', True), ('files', []), ('files', [None]), ('files', [dict(path=42)])]:
+            copy = deepcopy(data)
+            copy['inputs']['build'][field] = value
+            invalid.append(json.dumps(copy))
+        for text in invalid:
+            with self.subTest(text=text):
+                self.check_export(text, 'review', 'build', '1', ok=False)
+
     def test_a_bad_output_does_not_finish_the_attempt_or_publish_partial_results(self):
         root = Path(self.folder).parent
         (root / 'file').write_text('exists')
