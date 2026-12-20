@@ -69,7 +69,7 @@ struct Retry {
 pub struct Ivars {
     /// The window's, in the app's list.
     id: u64,
-    embedded: bool,
+    host: Option<fn(&str, u16, bool) -> bool>,
     /// The host owns the release even if Cmd is let go before the key.
     host_keys: BTreeSet<u16>,
     /// Being composed, as the input method last said.
@@ -150,7 +150,7 @@ define_class!(
         fn moved_to_window(&self) {
             // Safety: NSView's own viewDidMoveToWindow.
             let _: () = unsafe { msg_send![super(self), viewDidMoveToWindow] };
-            if self.ivars().borrow().embedded && self.window().is_none() {
+            if self.ivars().borrow().host.is_some() && self.window().is_none() {
                 let mut ivars = self.ivars().borrow_mut();
                 ivars.waiting = None;
                 ivars.host_keys.clear();
@@ -213,7 +213,7 @@ define_class!(
         /// unless it is still asleep.
         #[unsafe(method(keyAgain:))]
         fn key_again(&self, event: &NSEvent) {
-            if self.ivars().borrow().embedded && self.window().is_none() {
+            if self.ivars().borrow().host.is_some() && self.window().is_none() {
                 self.ivars().borrow_mut().waiting = None;
                 return;
             }
@@ -449,8 +449,8 @@ impl TermView {
     }
 
     /// Shares the window and its key equivalents with a host view.
-    pub fn embed(&self) {
-        self.ivars().borrow_mut().embedded = true;
+    pub fn embed(&self, reserved: fn(&str, u16, bool) -> bool) {
+        self.ivars().borrow_mut().host = Some(reserved);
     }
 
     pub fn is_responder(&self) -> bool {
@@ -486,7 +486,7 @@ impl TermView {
     fn invalidate_candidate_rect(&self) {
         let composing = {
             let ivars = self.ivars().borrow();
-            ivars.embedded && !ivars.marked.is_empty()
+            ivars.host.is_some() && !ivars.marked.is_empty()
         };
         if composing && let Some(context) = self.inputContext() {
             context.invalidateCharacterCoordinates();
@@ -547,7 +547,7 @@ impl TermView {
 
     fn pointer(&self, event: &NSEvent, kind: Pointer) {
         if matches!(kind, Pointer::Press(_))
-            && self.ivars().borrow().embedded
+            && self.ivars().borrow().host.is_some()
             && !self.is_responder()
             && let Some(window) = self.window()
         {
@@ -555,7 +555,19 @@ impl TermView {
         }
         let at = self.at(event);
         let m = modifiers(event.modifierFlags());
-        self.on_window(move |app| app.view.pointer(at, kind, m));
+        self.on_window(move |app| {
+            if matches!(kind, Pointer::Press(Some(mouse::Button::Left)))
+                && !m.shift
+                && !m.ctrl
+                && !m.logo
+                && !m.alt
+                && let super::Host::Child(child) = &mut app.host
+                && let Some(pixels) = app.view.embedded_picture(at)
+            {
+                return child.preview(pixels);
+            }
+            app.view.pointer(at, kind, m);
+        });
     }
 
     /// A key as itself, not through the input method: its key code's key, or what it is on the
@@ -572,7 +584,7 @@ impl TermView {
     }
 
     fn key_equivalent(&self, event: &NSEvent) -> bool {
-        let embedded = self.ivars().borrow().embedded;
+        let embedded = self.ivars().borrow().host.is_some();
         if self.window().is_none_or(|w| !w.isKeyWindow()) || (embedded && !self.is_responder()) {
             return false;
         }
@@ -590,7 +602,9 @@ impl TermView {
         if !embedded && super::menu_bar::did_key(self.mtm(), event) {
             return true;
         }
-        let reserved = embedded && host_shortcut(&event.charactersIgnoringModifiers().map(|s| s.to_string()).unwrap_or_default(), event.keyCode(), flags);
+        let host = self.ivars().borrow().host;
+        let reserved = !flags.intersects(NSEventModifierFlags::Control | NSEventModifierFlags::Option)
+            && host.is_some_and(|takes| takes(&event.charactersIgnoringModifiers().map(|s| s.to_string()).unwrap_or_default(), event.keyCode(), m.shift));
         if reserved || !super::takes_key(self.ivars().borrow().id, Self::raw_key(event, &m).keysym, &m) {
             if embedded {
                 self.ivars().borrow_mut().host_keys.insert(event.keyCode());
@@ -621,7 +635,7 @@ impl TermView {
     }
 
     fn deliver(&self, event: &NSEvent, route: KeyRoute) {
-        let embedded = self.ivars().borrow().embedded;
+        let embedded = self.ivars().borrow().host.is_some();
         if embedded && self.window().is_none() {
             return;
         }
@@ -710,24 +724,6 @@ impl TermView {
     }
 }
 
-/// The host uses the layout's printable ASCII letter, or its physical key for input sources such as Hangul.
-fn host_shortcut(text: &str, code: u16, flags: NSEventModifierFlags) -> bool {
-    use NSEventModifierFlags as F;
-    if !flags.contains(F::Command) || flags.intersects(F::Control | F::Option) {
-        return false;
-    }
-    let letter = match text.as_bytes() {
-        [ascii @ b' '..=b'~'] => ascii.to_ascii_lowercase(),
-        _ => match code {
-            0x0b => b'b',
-            0x26 => b'j',
-            0x28 => b'k',
-            _ => return false,
-        },
-    };
-    matches!((letter, flags.contains(F::Shift)), (b'b', _) | (b'k', false) | (b'j', true))
-}
-
 /// How many times a key goes to the Korean input method again while it is asleep: 20 ms apart.
 const AWAKE_TRIES: u32 = 15;
 
@@ -773,28 +769,4 @@ fn text_of(object: &AnyObject) -> String {
 
 fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{NSEventModifierFlags as F, host_shortcut};
-
-    #[test]
-    fn the_host_has_four_command_shortcuts() {
-        for (text, shift, reserved) in [("b", false, true), ("K", false, true), ("B", true, true), ("j", true, true), ("k", true, false), ("j", false, false)] {
-            let shift = if shift { F::Shift } else { F::empty() };
-            assert_eq!(host_shortcut(text, 0, F::Command | shift), reserved);
-            for flags in [shift, F::Command | shift | F::Option, F::Command | shift | F::Control] {
-                assert!(!host_shortcut(text, 0, flags));
-            }
-        }
-    }
-
-    #[test]
-    fn non_latin_shortcuts_use_the_physical_letter_but_ascii_layouts_keep_their_letters() {
-        assert!(host_shortcut("ㅠ", 0x0b, F::Command));
-        assert!(host_shortcut("ㅏ", 0x28, F::Command));
-        assert!(host_shortcut("ㅓ", 0x26, F::Command | F::Shift));
-        assert!(!host_shortcut("x", 0x0b, F::Command));
-    }
 }

@@ -46,3 +46,27 @@ impl View {
         layout || input || gesture || pending || reading || self.embedded_info().is_none()
     }
 }
+
+impl View {
+    /// The image at an unmodified press on a visible picture cell, not on a control
+    /// above it. The host receives bounded RGBA pixels, never a file name to open.
+    pub fn embedded_picture(&self, at: (f64, f64)) -> Option<(u32, u32, Vec<u8>)> {
+        if !self.embedded || self.pointer.grab.is_some() || self.press_to(at, By::Pointer, true) != press::PressTo::Program {
+            return None;
+        }
+        let pane = self.pane();
+        let screen = pane.screen.as_ref()?;
+        if screen.images.is_empty() {
+            return None;
+        }
+        let (row, col) = self.cell_at(self.panes.focus, at)?;
+        let index = row * usize::from(screen.cols) + col;
+        let (_, place) = crate::picture::places(screen).into_iter().find(|(i, _)| *i == index)?;
+        let (p, cols, rows) = pane.pictures.get(place.id)?;
+        if place.col >= cols || place.row >= rows {
+            return None;
+        }
+        let (rgba, w, h) = crate::picture::fitted(&p.rgba, p.width, p.height, 1024).unwrap_or_else(|| ((*p.rgba).clone(), p.width, p.height));
+        Some((w, h, rgba))
+    }
+}

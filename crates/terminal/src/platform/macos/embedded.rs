@@ -12,10 +12,16 @@ pub(super) struct State {
     responder: bool,
     session: Option<(proto::SessionId, String)>,
     published: bool,
+    picture: Option<(u32, u32, Vec<u8>)>,
     wake: Box<dyn Fn()>,
 }
 
 impl State {
+    pub(super) fn preview(&mut self, pixels: (u32, u32, Vec<u8>)) {
+        self.picture = Some(pixels);
+        (self.wake)();
+    }
+
     pub(super) fn publish(&mut self, view: &View, responder: bool) {
         let session = view.embedded_session();
         if let (Some(expected), Some((id, name))) = (self.expected, &session) {
@@ -47,11 +53,18 @@ fn rect([x, y, width, height]: [f64; 4], parent: &NSView) -> NSRect {
 
 impl Embedded {
     /// Attach after an explicit user gesture. Coordinates are in points from the top left.
+    /// `reserved` chooses host Cmd shortcuts by layout text, key code and Shift.
     /// `wake` schedules a host update, never re-entering AppKit synchronously.
     ///
     /// # Safety
     /// `parent` must be a live NSView in the host window on the main thread.
-    pub unsafe fn attach(parent: NonNull<c_void>, area: [f64; 4], session: u64, wake: impl Fn() + 'static) -> Result<Self, String> {
+    pub unsafe fn attach(
+        parent: NonNull<c_void>,
+        area: [f64; 4],
+        session: u64,
+        reserved: fn(&str, u16, bool) -> bool,
+        wake: impl Fn() + 'static,
+    ) -> Result<Self, String> {
         let mtm = MainThreadMarker::new().ok_or("not on main thread")?;
         // Safety: the host supplies a live NSView; the handle keeps it alive.
         let parent = unsafe { parent.cast::<NSView>().as_ref() }.retain();
@@ -70,7 +83,7 @@ impl Embedded {
             (app.next, app.primary.clone())
         });
         let content = TermView::new(mtm, frame, id);
-        content.embed();
+        content.embed(reserved);
         let renderer = Renderer::new()?;
         let size = (area[2].round().max(1.) as u32, area[3].round().max(1.) as u32);
         let mut view =
@@ -91,6 +104,7 @@ impl Embedded {
             focused: false,
             closed: false,
             published: false,
+            picture: None,
             session: None,
             wake: Box::new(wake),
         });
@@ -150,6 +164,15 @@ impl Embedded {
             let slot = cell.try_borrow().ok()?;
             let Host::Child(child) = &slot.as_ref()?.windows.get(&self.id)?.host else { return None };
             child.session.as_ref().map(|(id, name)| (id.0, name.clone()))
+        })
+    }
+
+    /// The most recent picture the user explicitly selected, consumed once.
+    pub fn take_picture(&self) -> Option<(u32, u32, Vec<u8>)> {
+        APP.with(|cell| {
+            let mut slot = cell.try_borrow_mut().ok()?;
+            let Host::Child(child) = &mut slot.as_mut()?.windows.get_mut(&self.id)?.host else { return None };
+            child.picture.take()
         })
     }
 

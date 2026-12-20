@@ -306,3 +306,19 @@ fn another_session_does_not_get_the_pictures_of_the_one_before() {
     let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
     assert!(frame.panes[0].pictures[0].vertices.is_empty() && frame.panes[0].pictures.len() == 1, "kept, not drawn");
 }
+
+#[test]
+fn embedded_picture_needs_live_pixels_and_an_uncovered_cell() {
+    let mut rig = Rig::not_scaled(Start::Attach("s".into()), alone(), Abilities::default());
+    rig.view.embed();
+    rig.attached(&["$ "], Modes::default());
+    rig.notice(Notice::Screen(pictured(1)));
+    let grid = rig.view.cell_grid();
+    let at = |col: f32| (f64::from(grid.origin.0 + grid.cell.0 * col), f64::from(grid.origin.1 + grid.cell.1 * 0.5));
+    assert!(rig.view.embedded_picture(at(1.5)).is_none());
+    rig.notice(image(1));
+    assert_eq!(rig.view.embedded_picture(at(1.5)), Some((8, 2, vec![1; 64])));
+    assert!(rig.view.embedded_picture(at(4.5)).is_none());
+    rig.view.open_settings();
+    assert!(rig.view.embedded_picture(at(1.5)).is_none());
+}
