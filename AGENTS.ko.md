@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | `crates/proto` | — | 데몬과 클라이언트가 맞춰야 하는 것. 프로토콜(메시지와 `VERSION`, 버전이 다른 둘이 함께 쓰는 메시지, 길이를 앞에 붙인 postcard 프레임, 넘기는 배치의 형식, 그림 칸의 표시), 소켓 경로, 클라이언트의 연결(데몬에 붙기·띄우기·핫 리스타트 요청), 다른 기계의 데몬에 ssh로 붙기(중계, `proxy`), 세션에 주는 환경, 명령 줄을 낱말로 읽고 프로그램을 PATH에서 찾는 규칙, 세션 이름 후보, 셸 연동 스크립트 |
 | `crates/daemon` | `subline-terminald` | 세션을 소유한다. 아래 표 |
-| `crates/surface` | — (패키지 `subline-terminal-surface`) | 창과 렌더러에 독립적인 화면 조작. 키와 붙여넣기(`keys.rs`), 마우스 보고와 휠(`mouse.rs`), 선택과 복사(`selection.rs`), 스크롤 물리와 기록 위치, 세로 스크롤바 계산(`scroll.rs`), 그림 셀 좌표(`picture.rs`), 결합 글자(`glyphs.rs`), 팔레트(`palette.rs`), 셀 도형과 장식(`boxes.rs`, `decoration.rs`) |
+| `crates/surface` | — (패키지 `subline-terminal-surface`) | 창과 렌더러에 독립적인 화면 조작. 키와 붙여넣기(`keys.rs`), 마우스 보고와 휠(`mouse.rs`), 선택과 복사(`selection.rs`), 스크롤 물리와 기록 위치, 세로 스크롤바 계산(`scroll.rs`), 그림 셀 좌표(`picture.rs`), 결합 글자와 조판(`glyphs.rs`, `font.rs`), 팔레트(`palette.rs`), 셀 도형과 장식(`boxes.rs`, `decoration.rs`) |
 | `crates/core` | — (패키지 `subline-terminal-core`) | 창에 의존하지 않는 core. 창 시스템과 OS의 크레이트를 쓰지 않는 라이브러리다. 아래 표 |
 | `crates/terminal` | `subline-terminal`, Windows의 `subline-terminalw` | 바이너리. `main.rs`는 명령 줄을 읽어 넘기기만 한다. 창을 열지 않는 명령은 `cli/`, 플랫폼마다의 창은 `platform/`. 아래 표 |
 | `crates/testkit` | — | 테스트가 함께 쓰는 것: 상태가 될 때까지 기다리기, 임시 폴더, 새 버전 설치, 테스트마다의 데몬과 그 클라이언트(`daemon::{Daemon, Client}`), 다른 프로토콜의 데몬인 척하는 stub 데몬(`stub_daemon`, example `stub-daemon`) |

@@ -9,5 +9,6 @@ publish.workspace = true
 description = "Interaction with a terminal screen, independent of the host window and renderer"
 
 [dependencies]
+cosmic-text = "0.19"
 subline-terminal-proto = { path = "../proto" }
 xkeysym = "0.2.1"

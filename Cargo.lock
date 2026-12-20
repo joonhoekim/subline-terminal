@@ -1324,6 +1324,7 @@ dependencies = [
 name = "subline-terminal-surface"
 version = "0.2.0-dev"
 dependencies = [
+ "cosmic-text",
  "subline-terminal-proto",
  "xkeysym",
 ]

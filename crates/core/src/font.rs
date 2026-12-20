@@ -3,9 +3,10 @@
 
 use std::{collections::HashMap, rc::Rc, sync::OnceLock};
 
-use cosmic_text::{
-    Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FontSystem, Metrics, Shaping, Style, SubpixelBin, SwashCache, SwashContent, SwashImage, Weight, fontdb,
-};
+use cosmic_text::{Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FontSystem, Metrics, Shaping, SubpixelBin, SwashCache, SwashContent, SwashImage, fontdb};
+
+use subline_terminal_surface::font;
+pub(crate) use subline_terminal_surface::font::rgba;
 
 /// Families tried in order when none is asked for and the system names none.
 const FAMILIES: &[&str] = &["JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "SF Mono", "Menlo", "Cascadia Mono", "Consolas"];
@@ -161,7 +162,7 @@ impl Fonts {
             .map(str::to_owned)
             .or_else(|| FAMILIES.iter().find(|f| have(f, &system)).map(|f| f.to_string()))
             .unwrap_or_default();
-        let emoji = ["Noto Color Emoji", "Twemoji", "JoyPixels", "Apple Color Emoji"].iter().find(|f| have(f, &system)).map(|f| f.to_string());
+        let emoji = font::emoji_family(&system).map(str::to_owned);
         // cosmic-text picks a monospace fallback without looking at the style: with Sarasa Mono
         // installed, Hangul came out in its italic. Only the chosen family keeps slanted faces.
         let (locale, mut db) = system.into_locale_and_db();
@@ -228,8 +229,8 @@ impl Fonts {
     }
 
     fn shape_at(&mut self, text: &str, face: Face, size: f32) -> Line {
-        let family = match (&self.emoji, text.chars().next()) {
-            (Some(emoji), Some(c)) if is_emoji(c, text) => Family::Name(emoji),
+        let family = match &self.emoji {
+            Some(emoji) if font::is_emoji(text) => Family::Name(emoji),
             _ => Family::Monospace,
         };
         let line = self.cell_height * self.draw / self.size;
@@ -293,15 +294,7 @@ impl Fonts {
     }
 
     fn layout(system: &mut FontSystem, text: &str, face: Face, family: Family<'_>, size: f32, line: f32) -> Line {
-        let mut buffer = Buffer::new(system, Metrics::new(size, line));
-        let regular_only = matches!(system.db().family_name(&family), "NeoDunggeunmo" | "Neo둥근모" | "GalmuriMono11");
-        let attrs = Attrs::new().family(family).weight(if face.bold && !regular_only { Weight::BOLD } else { Weight::NORMAL }).style(if face.italic {
-            Style::Italic
-        } else {
-            Style::Normal
-        });
-        buffer.set_text(text, &attrs, Shaping::Advanced, None);
-        buffer.shape_until_scroll(system, false);
+        let buffer = font::shape(system, text, family, size, line, face.bold, face.italic);
         let wide = buffer.layout_runs().map(|run| run.line_w).fold(0.0, f32::max);
         let db = system.db();
         let pixel_family = matches!(db.family_name(&family), "NeoDunggeunmo" | "Neo둥근모");
@@ -341,24 +334,10 @@ impl Fonts {
     }
 }
 
-/// Whether a cell's text is drawn as an emoji: pictographs, or a symbol asked to look like one
-/// (U+FE0F after it).
-fn is_emoji(c: char, text: &str) -> bool {
-    (0x1F000..=0x1FAFF).contains(&(c as u32)) || text.contains('\u{FE0F}')
-}
-
-/// An image as RGBA rows, and whether it carries its own colours (emoji) or is a mask to tint.
-pub(crate) fn rgba(image: &SwashImage) -> (Vec<u8>, bool) {
-    match image.content {
-        SwashContent::Mask => (image.data.iter().flat_map(|&a| [255, 255, 255, a]).collect(), false),
-        SwashContent::SubpixelMask => (image.data.as_chunks::<4>().0.iter().flat_map(|p| [255, 255, 255, p[0].max(p[1]).max(p[2])]).collect(), false),
-        SwashContent::Color => (image.data.clone(), true),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cosmic_text::Weight;
 
     #[test]
     fn only_aligned_glyphs_of_the_regular_pixel_face_use_its_native_mask() {
