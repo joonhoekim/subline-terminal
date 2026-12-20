@@ -75,6 +75,8 @@ A platform's window (`linux/`, `macos/`, `windows/` in `crates/terminal/src/plat
 
 What the windows do alike (the thread that reads notices, starting programs, the probe server, the terminal's log) is in the core's `window` module. What differs by platform is in [macOS](design/macos.md) and [Windows](design/windows.md), and drawing is in [Drawing](design/drawing.md).
 
+On macOS `crates/terminal` also exposes the same `TermView` and Metal renderer as `Embedded`. The host owns the AppKit window and event loop. Explicit attachment checks a session ID with the running local daemon. It never starts or replaces the daemon. The host supplies the window controls and the sidebar starts collapsed. The same `View` as in a desktop window manages sessions and panes. The host reads the focused session and whether replacement must wait. Removing the view leaves sessions running.
+
 ## The protocol
 
 A message is postcard with its length in front, and there are two enums: requests (`Request`) and notices (`Notice`). A client and a daemon of different versions share only the four messages at the front, and with them the client asks the daemon for a hot restart. The rules for changing the messages are in [AGENTS.md](../AGENTS.md#structure), and the channel and the way the screen is sent are in [Between the daemon and the terminal](design/protocol.md).

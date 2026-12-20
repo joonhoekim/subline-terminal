@@ -15,6 +15,7 @@ use crate::tui::Canvas;
 mod clipboard;
 mod connections;
 mod dragging;
+mod embedded;
 mod even;
 mod failures;
 mod fingers;

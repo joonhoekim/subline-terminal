@@ -216,3 +216,11 @@ impl Conn {
         }
     }
 }
+
+impl Drop for Conn {
+    /// A reader owns another descriptor for this socket. A host can remove its terminal while
+    /// the process stays up, so dropping the writer alone cannot end the reader.
+    fn drop(&mut self) {
+        self.close();
+    }
+}

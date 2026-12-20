@@ -7,7 +7,10 @@
 //! `subline-terminal` run while the app is up hands its window to it (`app.sock` by the daemon's
 //! socket) with the folder and the environment it was run in, and ends.
 
+mod embedded;
 mod keyboard;
+mod local;
+pub use embedded::Embedded;
 mod menu_bar;
 mod notify;
 mod render;
@@ -64,6 +67,12 @@ struct Open {
     env: Vec<Vec<u8>>,
 }
 
+/// Only a desktop window owns the delegate, title bar and menu.
+enum Host {
+    Desktop { _delegate: Retained<WindowDelegate> },
+    Child(embedded::State),
+}
+
 pub struct Window {
     pub view: View,
     ns: Retained<NSWindow>,
@@ -74,7 +83,7 @@ pub struct Window {
     frame_due: bool,
     /// The view draws a topbar, which is the window's title bar.
     topbar: bool,
-    _delegate: Retained<WindowDelegate>,
+    host: Host,
 }
 
 pub struct App {
@@ -203,12 +212,37 @@ impl App {
             }
         }
         let Some(w) = self.windows.get_mut(&id) else { return };
+        if let Host::Child(child) = &mut w.host {
+            child.publish(&w.view, w.content.is_responder());
+        }
         if w.view.moving() {
             w.frame_in(id, FRAME);
         }
     }
 
     fn effect(&mut self, id: u64, effect: Effect) {
+        if let Some(Window { host: Host::Child(child), view, .. }) = self.windows.get_mut(&id) {
+            match effect {
+                Effect::Close | Effect::Become(..) => {
+                    child.closed = true;
+                    return;
+                }
+                Effect::Raise(name) => return view.open_in_this_window(name),
+                Effect::NewWindow { args, cwd } => {
+                    let mut cmd = std::process::Command::new("subline-terminal");
+                    cmd.args(args);
+                    if let Some(path) = cwd {
+                        cmd.current_dir(path);
+                    }
+                    if let Err(e) = spawn_detached(&mut cmd) {
+                        eprintln!("subline-terminal: {e}");
+                    }
+                    return;
+                }
+                Effect::OpenMachine(_) | Effect::MoveWindow | Effect::Title(_) | Effect::Topbar(_) | Effect::Menu | Effect::Notify { .. } => return,
+                _ => {}
+            }
+        }
         match effect {
             Effect::NewWindow { args, cwd } => {
                 let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -400,7 +434,10 @@ impl App {
             }
             None => ns.center(),
         }
-        self.windows.insert(id, Window { view, ns: ns.clone(), content, renderer, drawn: None, frame_due: false, topbar: false, _delegate: delegate });
+        self.windows.insert(
+            id,
+            Window { view, ns: ns.clone(), content, renderer, drawn: None, frame_due: false, topbar: false, host: Host::Desktop { _delegate: delegate } },
+        );
         // What the view asks first: a topbar that is the title bar changes the content's size.
         self.apply(id);
         if let Some(w) = self.windows.get_mut(&id) {

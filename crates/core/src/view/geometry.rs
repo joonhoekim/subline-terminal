@@ -99,7 +99,7 @@ impl View {
     }
 
     fn meter_in(&self, room: Rect) -> Option<Rect> {
-        if !self.shared.config.topbar {
+        if self.embedded || !self.shared.config.topbar {
             return None;
         }
         let ui = self.ui();
@@ -359,7 +359,7 @@ impl View {
     /// The topbar's height, buffer pixels: none when it is off and the window manager draws
     /// the title bar.
     pub(super) fn bar_height(&self) -> f32 {
-        self.shared.bar_height()
+        if self.embedded { 0.0 } else { self.shared.bar_height() }
     }
 
     /// Whether a surface point falls in a rectangle of buffer pixels.

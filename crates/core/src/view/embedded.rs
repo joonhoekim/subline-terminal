@@ -1,0 +1,48 @@
+//! A terminal hosted inside another window, and what the host can restore by session alone.
+
+use super::*;
+
+impl View {
+    /// Leaves the window controls to the host and starts with the sidebar collapsed. Call after
+    /// construction, before the first size or scale that fits and attaches the session.
+    pub fn embed(&mut self) {
+        self.embedded = true;
+        self.sidebar.expanded = false;
+    }
+
+    fn embedded_info(&self) -> Option<&proto::SessionInfo> {
+        let pane = self.pane();
+        if self.exit || self.conns.reconnecting.is_some() || pane.awaited != 0 || pane.ended.is_some() || pane.gone || pane.name.is_empty() {
+            return None;
+        }
+        self.shown_info()
+    }
+
+    /// The focused pane's live attachment, once the pane and the session list agree on its name.
+    pub fn embedded_session(&self) -> Option<(proto::SessionId, String)> {
+        self.embedded_info().map(|s| (s.id, s.name.clone()))
+    }
+
+    /// Whether replacing this view with a new attachment would interrupt input, reading or a
+    /// layout of the user's own. This describes the view, not the activity of the program in it.
+    pub fn embedded_busy(&self) -> bool {
+        let pane = self.pane();
+        let layout = self.panes.all.len() != 1 || !self.views.is_empty() || self.following.is_some() || self.sidebar.expanded;
+        let input = self.keys_to() != KeysTo::Session || self.sidebar.focused || self.paste_to.is_some() || !self.ime.preedit.is_empty();
+        let gesture = self.pointer.grab.is_some()
+            || self.pointer.menu.is_some()
+            || self.pointer.pressed.is_some()
+            || self.touch.finger.is_some()
+            || self.touch.pinch.is_some();
+        let pending = self.reaching.is_some() || !pane.cwd_for.is_empty() || pane.scrollback_asked || pane.select_cut.is_some() || pane.pending_jump != 0;
+        let reading = pane.selection.is_some()
+            || pane.screen.as_ref().is_none_or(|s| s.offset != 0)
+            || pane.history.offset() != 0
+            || pane.history.motion.px != 0.0
+            || pane.history.motion.is_dragging()
+            || pane.hscroll.px != 0.0
+            || pane.magnified != 1.0
+            || pane.moving();
+        layout || input || gesture || pending || reading || self.embedded_info().is_none()
+    }
+}

@@ -35,6 +35,7 @@ mod context;
 mod drag;
 mod draw;
 mod effect;
+mod embedded;
 mod flow;
 mod folding;
 mod geometry;
@@ -234,6 +235,8 @@ pub struct View {
     /// The topbar is the window's title bar: this much of its left (logical pixels) is the
     /// window's own buttons'.
     title_lead: Option<f64>,
+    /// The host provides the window controls instead of the view.
+    embedded: bool,
     /// What the window's title was set to.
     window_title: String,
     /// The machine whose daemon the window is on, when it is another: before the name in the
@@ -331,6 +334,7 @@ impl View {
             pointer: PointerState::default(),
             font_previewed: false,
             title_lead: None,
+            embedded: false,
             palette: None,
             page: None,
             sidebar: Sidebar { list, expanded, drawer: false, focused: false, browse: None },

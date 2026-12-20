@@ -308,6 +308,9 @@ impl View {
 
     /// The environment to every pane's connection, for the sessions it starts.
     pub(super) fn send_env(&mut self) {
+        if self.embedded {
+            return;
+        }
         let env = self.session_env().vars();
         for pane in self.panes.all.values_mut() {
             pane.send(Request::Environment(env.clone()));

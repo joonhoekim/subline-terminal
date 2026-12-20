@@ -75,6 +75,8 @@ graph LR
 
 창들이 똑같이 하는 일(알림을 읽는 스레드, 프로그램 띄우기, probe 서버, 터미널 로그)은 core의 `window` 모듈에 있다. 플랫폼마다 다른 것은 [macOS](design/macos.ko.md)와 [Windows](design/windows.ko.md)에, 그리기는 [그리기](design/drawing.ko.md)에 있다.
 
+macOS의 `crates/terminal`은 같은 `TermView`와 Metal 렌더러를 `Embedded`로도 제공한다. 호스트가 AppKit의 창과 이벤트 루프를 소유한다. 명시적으로 연결할 때 실행 중인 로컬 데몬에서 세션 ID를 확인한다. 내장 뷰는 데몬을 시작하거나 교체하지 않는다. 창 장식은 호스트가 맡고 사이드바는 접힌 상태로 시작한다. 세션과 pane은 독립 창과 같은 `View`가 관리한다. 호스트는 포커스된 세션과 교체를 미뤄야 하는 상태를 읽는다. 뷰를 제거해도 세션은 유지된다.
+
 ## 프로토콜
 
 메시지는 길이를 앞에 붙인 postcard이고, 요청(`Request`)과 알림(`Notice`) 두 enum이다. 버전이 다른 클라이언트와 데몬은 맨 앞의 네 메시지만 함께 쓰고, 그것으로 클라이언트가 데몬에 핫 리스타트를 청한다. 메시지를 바꾸는 규칙은 [AGENTS.md](../AGENTS.ko.md#구조)에, 통로와 화면을 보내는 방법은 [데몬과 터미널 사이](design/protocol.ko.md)에 있다.

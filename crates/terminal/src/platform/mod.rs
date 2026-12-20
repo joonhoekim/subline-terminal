@@ -4,8 +4,6 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg(target_os = "macos")]
-mod macos;
 #[cfg(windows)]
 mod windows;
 
@@ -14,7 +12,7 @@ pub use self::windows::run;
 #[cfg(target_os = "linux")]
 pub use linux::run;
 #[cfg(target_os = "macos")]
-pub use macos::run;
+pub use subline_terminal::run;
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub fn run(_: subline_terminal_core::start::Start) -> Result<(), Box<dyn std::error::Error>> {
