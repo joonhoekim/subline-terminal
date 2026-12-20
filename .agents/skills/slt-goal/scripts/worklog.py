@@ -208,6 +208,13 @@ def brief(report):
     data['blocked_by'] = {r['id']: r['missing'] for r in rows if r['missing']}
     data['in_flight'] = {r['id']: {k: r['attempts'][-1][k] for k in ('owner', 'start_ms', 'number') if k in r['attempts'][-1]}
                          for r in rows if r['status'] == 'running'}
+    attention = {}
+    for row in rows:
+        if row['status'] in ('failed', 'parked'):
+            attempts = row['attempts']
+            last = attempts[-1]
+            attention[row['id']] = dict(owner=last['owner'], number=last.get('number', len(attempts)))
+    data['needs_attention'] = attention
     data['max_saving_ms'] = {r['id']: r['max_saving_ms'] for r in sorted(
         rows, key=lambda r: -(r['max_saving_ms'] or 0)) if r['max_saving_ms']}
     return data

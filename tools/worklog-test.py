@@ -105,6 +105,36 @@ class Tasks(unittest.TestCase):
                 work.finish('build', 2, 'done')
                 self.assertEqual(work.report()['ready'], ['test'])
 
+    def test_brief_tracks_only_current_failed_and_parked_attempts(self):
+        work = self.work
+        work.plan(dict(build=[], docs=[]))
+
+        def brief():
+            return worklog.brief(work.report())
+
+        work.take('writer', 'docs')
+        work.finish('docs', 1, 'parked')
+        work.take('first', 'build')
+        work.finish('build', 1, 'failed')
+        parked = dict(docs=dict(owner='writer', number=1))
+        self.assertEqual(brief()['needs_attention'], dict(parked, build=dict(owner='first', number=1)))
+
+        work.retry('build')
+        self.assertEqual(brief()['needs_attention'], parked)
+        work.take('second', 'build')
+        running = brief()
+        self.assertEqual(running['needs_attention'], parked)
+        self.assertEqual(running['in_flight']['build']['owner'], 'second')
+        work.finish('build', 2, 'parked')
+        self.assertEqual(brief()['needs_attention'], dict(parked, build=dict(owner='second', number=2)))
+
+        work.retry('build')
+        work.take('third', 'build')
+        work.finish('build', 3, 'done')
+        self.assertEqual(brief()['needs_attention'], parked)
+        work.retry('docs')
+        self.assertEqual(brief()['needs_attention'], {})
+
     def test_stale_finish_cannot_close_a_new_attempt(self):
         self.work.plan(dict(build=[]))
         self.work.take('one')
@@ -222,6 +252,7 @@ class Commands(unittest.TestCase):
         report = self.call('report')
         self.assertEqual(json.loads(report)['ready'], ['build'])
         self.assertNotIn('private goal text', report)
+        self.assertNotIn('private goal text', self.call('report', '--brief'))
 
 
 if __name__ == '__main__':
