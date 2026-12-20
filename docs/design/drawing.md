@@ -68,7 +68,7 @@ It is for working in small text and seeing only the part of interest larger. It 
 - The built-in list is, in order, JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono, Liberation Mono, SF Mono, Menlo, Cascadia Mono, Consolas.
 - A font family is monospace only when all of its faces are monospace.
 - A character that the chosen font does not have is filled in by another font. The slanted faces of another font are not used. So a character filled in is always upright.
-- Emoji are drawn with a colour emoji font when one is installed.
+- Emoji are drawn with a colour emoji font when one is installed. Unicode sets the default presentation. VS15 requests text and VS16 requests emoji for an emoji base.
 - A glyph wider than 1.2 times its cells is drawn shrunk to the width of the cells. This is so that it does not cover the next cell.
 - The list of installed fonts is read once only. A newly installed font shows after the terminal is started again.
 

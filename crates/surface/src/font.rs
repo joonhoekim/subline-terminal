@@ -2,9 +2,24 @@
 
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent, SwashImage, Weight};
 
-/// A pictograph or a symbol explicitly requesting emoji presentation.
+/// Respect text presentation (VS15) even in the pictograph blocks. A modifier,
+/// keycap or explicit VS16 can turn a text-default emoji base into a colour glyph.
 pub fn is_emoji(text: &str) -> bool {
-    matches!(text.chars().next(), Some('\u{1f000}'..='\u{1faff}')) || text.contains('\u{fe0f}')
+    use unicode_properties::{EmojiStatus as E, UnicodeEmoji};
+    let Some(base) = text.chars().next() else { return false };
+    if text.is_ascii() || text.contains('\u{fe0e}') {
+        return false;
+    }
+    match base.emoji_status() {
+        E::EmojiPresentation
+        | E::EmojiPresentationAndModifierBase
+        | E::EmojiPresentationAndEmojiComponent
+        | E::EmojiPresentationAndModifierAndEmojiComponent => true,
+        E::EmojiModifierBase | E::EmojiOther | E::EmojiOtherAndEmojiComponent => {
+            text.contains(['\u{fe0f}', '\u{20e3}']) || text.chars().any(|c| matches!(c, '\u{1f3fb}'..='\u{1f3ff}'))
+        }
+        _ => false,
+    }
 }
 
 pub fn emoji_family(system: &FontSystem) -> Option<&'static str> {
@@ -83,6 +98,16 @@ mod tests {
         assert!(is_emoji("☀️"));
         assert!(!is_emoji("☀"));
         assert!(!is_emoji(""));
+        assert!(is_emoji("✍🏽"));
+        assert!(is_emoji("1\u{fe0f}\u{20e3}"));
+    }
+
+    #[test]
+    fn ordinary_symbols_and_text_presentation_keep_their_text_face() {
+        assert!(!is_emoji("🄰"));
+        assert!(!is_emoji("⌚\u{fe0e}"));
+        assert!(is_emoji("⌚"));
+        assert!(!is_emoji("A\u{fe0f}"));
     }
 
     #[test]
