@@ -316,6 +316,8 @@ Ctrl+letter is the program's key, so the terminal's actions are on Ctrl+Shift. O
 
 Pictures: the terminal takes the kitty graphics protocol (`fastfetch --logo-type kitty-direct`, yazi, `chafa -f kitty`). There are no animated pictures and no sixel.
 
+`subline-terminal image preview.png` draws a PNG in the current terminal. `subline-terminal image -` reads from stdin. It fits one static PNG (up to 32 MiB and 16 × 2²⁰ pixels) to the window. Others attached to the session can see it and it can stay in scrollback. The command refuses non-terminal stdout. A CLI that captures output and redraws the conversation must use the [picture protocol](design/pictures.md) itself.
+
 ### Links and file paths
 
 Ctrl+click (with a finger, a long press and [Open link]) opens text on the screen. With the mouse over it, what can be opened is underlined. Inside a program that uses the mouse (Claude Code, vim and others) Ctrl+click on a link opens the link too (the underline shows while Ctrl is held).

@@ -129,6 +129,7 @@ The daemon
                                               its sessions over, and its sessions
 
 Settings and shells
+  image FILE                                  draw a PNG here; - reads from stdin
   config schema                               every setting: what it is, its kind, its default
   config get KEY                              a setting's value, its default when not set
   config check [FILE]                         the warnings of a settings file
@@ -274,6 +275,7 @@ fn main() {
             Some(_) => sessions::list().map(done),
             None => usage(&words),
         },
+        ["image", path] if !path.starts_with('-') || *path == "-" => cli::image::run(path).map(done),
         ["msg", rest @ ..] => cli::msg::run(rest).map(done),
         ["self"] => list::own().map(done),
         ["status", words @ ..] => status::status(words).map(done),

@@ -316,6 +316,8 @@ Ctrl+글자는 프로그램의 키라 터미널의 동작은 Ctrl+Shift에 둔�
 
 그림: kitty 그래픽 프로토콜을 받는다(`fastfetch --logo-type kitty-direct`, yazi, `chafa -f kitty`). 움직이는 그림과 sixel은 없다.
 
+`subline-terminal image preview.png`는 현재 터미널에 PNG를 표시한다. `subline-terminal image -`는 표준 입력으로 읽는다. 정적인 PNG 한 장(32 MiB, 16 × 2²⁰픽셀 이하)을 창에 맞게 표시한다. 같은 세션을 보는 사용자에게도 보이고 스크롤백에 남을 수 있다. 표준 출력이 터미널이 아니면 거부한다. 명령 출력을 수집해 대화를 다시 그리는 CLI는 [그림 프로토콜](design/pictures.ko.md)을 직접 사용해야 한다.
+
 ### 링크와 파일 경로
 
 Ctrl+클릭(손가락은 길게 눌러 [링크 열기])이 화면의 글을 연다. 마우스를 올리면 열 수 있는 것에 밑줄이 그어진다. 마우스를 쓰는 프로그램(Claude Code, vim 등) 안에서도 링크 위의 Ctrl+클릭은 링크를 연다(밑줄은 Ctrl을 누른 동안 보인다).

@@ -6,6 +6,7 @@ pub mod daemon;
 pub mod events;
 pub mod here;
 pub mod hook;
+pub mod image;
 pub mod list;
 pub mod lock;
 pub mod msg;

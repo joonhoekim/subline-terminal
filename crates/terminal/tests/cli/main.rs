@@ -20,6 +20,7 @@ mod exec;
 mod here;
 #[cfg(unix)]
 mod hook;
+mod image;
 #[cfg(unix)]
 mod locks;
 #[cfg(unix)]
