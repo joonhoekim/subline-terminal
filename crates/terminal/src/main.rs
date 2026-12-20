@@ -50,6 +50,8 @@ Sessions
                                               arranges them first, the agents in a grid
   claude [ARGS...]                            Claude Code, its teammates in panes beside it
   ls [--json | --watch]                       the sessions, each under its parent
+  ls --reports NAME                           JSON for NAME and its descendants: status and what
+                                              they say, without screen text
   kill NAME                                   ends a session
   kill --tree PATH                            ends the sessions of the git work tree PATH is in;
                                               prints their names
@@ -262,6 +264,7 @@ fn main() {
             Some(o) if o.rest.len() == 1 => cli::name_of(o.rest[0]).and_then(|name| here::run(&name, o.has("--create"))),
             _ => usage(&words),
         },
+        ["ls", "--reports", name] if !name.starts_with('-') => list::reports(name).map(done),
         ["ls", rest @ ..] => match options(rest, &[Opt::flag(&["--json"]), Opt::flag(&["--watch"])]).filter(|o| o.rest.is_empty()) {
             Some(o) if o.has("--json") && o.has("--watch") => usage(&words),
             Some(o) if o.has("--json") => list::list_json().map(done),

@@ -159,3 +159,30 @@ fn ls_prints_a_session_under_its_parent_and_the_json_names_the_parent() {
     assert_eq!(listed(&daemon, "worker")["parent"].as_u64(), Some(lead));
     assert_eq!(listed(&daemon, "other")["parent"], serde_json::Value::Null);
 }
+
+#[test]
+fn ls_reports_for_dot_shows_the_childs_status_and_what_it_said() {
+    let daemon = start("ls-reports");
+    daemon.run(&["new", "-d", "lead"]).unwrap();
+    daemon.run(&["new", "-d", "--parent", "lead", "child"]).unwrap();
+    let child = id(&daemon, "child");
+    daemon.run_in(child, &["status", "busy", "testing"]).unwrap();
+    daemon.run_in(child, &["say", "checking"]).unwrap();
+    let reports: serde_json::Value = serde_json::from_str(&daemon.run_in(id(&daemon, "lead"), &["ls", "--reports", "."]).unwrap()).unwrap();
+    let full = listed(&daemon, "child");
+    assert_eq!(reports[1]["status"]["note"], "testing");
+    assert_eq!(reports[1]["tail"], serde_json::json!(["checking"]));
+    for key in ["id", "parent", "name", "state", "exit_code", "activity", "activity_told", "status", "said_ms", "tail"] {
+        assert_eq!(reports[1].get(key), full.get(key), "{key}");
+    }
+}
+
+#[test]
+fn ls_reports_starts_no_daemon_for_a_missing_root() {
+    let dir = subline_terminal_testkit::Scratch::new("reports-none");
+    let socket = dir.join("sock");
+    let out = output(crate::helpers::terminal().args(["ls", "--reports", "missing"]).env("SUBLINE_TERMINAL_SOCKET", &socket));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty() && crate::helpers::text(&out.stderr).contains("no session missing"), "{out:?}");
+    assert!(!socket.exists());
+}

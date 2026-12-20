@@ -57,6 +57,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Claude Code's teammates in the panes beside it (macOS, Linux, "Claude Code's agent teams" below) | `subline-terminal claude [ARGS...]` |
 | The list of sessions (the name, the state and the title: lined up on a terminal, separated by tabs when piped) | `subline-terminal ls` |
 | The list of sessions as JSON, one line each time it changes | `subline-terminal ls --json`, `subline-terminal ls --watch` |
+| Status and `say` for a session and its descendants as JSON | `subline-terminal ls --reports NAME` |
 | The current session (JSON), telling the current session's status | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | The status and the note of other sessions (the name, the status and the note, separated by tabs) | `subline-terminal status --of NAME...` |
 | Why the status of other sessions is so (what told it, the guessing rule, whether it is after MARK) | `subline-terminal status --of NAME... --why [--since MARK]` |
@@ -368,7 +369,7 @@ With `--mark`, it prints the time just before the text is typed (milliseconds si
 
 When an agent that another agent started stops at a permission or a question, the one that started it reads the screen and answers with `send`. To answer yourself, set `agents.answers = "user"` in the settings. A `send` called from another session then types nothing into a session that told it waits, and ends with an error ([What an agent is given](design/agents.md#answering-a-session-that-waits)).
 
-`send`, `ls` and `kill` do not start the daemon. Without a daemon `send` and `kill` end with an error and `ls` prints nothing (`ls --json` prints `[]`). When a daemon is running but cannot be talked to, `ls` ends with an error too (not an empty list).
+`send`, `ls` and `kill` do not start the daemon. Without a daemon `send` and `kill` end with an error and `ls --reports NAME` fails because the session is missing. Plain `ls` prints nothing (`ls --json` prints `[]`). When a daemon is running but cannot be talked to, `ls` ends with an error too (not an empty list).
 
 ### Seeing what passes between sessions
 
@@ -423,6 +424,7 @@ Each session has what it is doing now (`activity`: `busy`, `idle`, `waiting`, `d
 
 ```sh
 subline-terminal ls --json                         # id, name, cwd, program, tree, repo, branch, activity, status, progress...
+subline-terminal ls --reports .                    # this session tree, without screen text
 subline-terminal peers                             # the other sessions working in this repository
 
 # What follows is called by a program running in the session (a script, an agent's hook)

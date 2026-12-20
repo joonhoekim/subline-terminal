@@ -133,6 +133,7 @@ The sidebar shows the last lines of each session ([Sidebar](sidebar.md)). For a 
 ## Reading other sessions
 
 - Other programs read the sessions with `ls --json` and `peers`.
+- `ls --reports NAME` follows a team by who called whom. The CLI prints only that session (`parent` is `null`) and its descendants, even when folded. It includes identity, state, activity, `status` and `say`. Without `say`, `tail` is empty. Observers need neither screen text nor conversation paths. This filters output, not access.
 - `peers` tells the other sessions that work in the same git work tree, and the sessions that work in another work tree of the same repository.
 - A session that works is a session that told a status or has in front a program that works by itself (`claude`, `codex`, `gemini`, `aider`, `opencode`).
 - The git work tree (tree), the repository's git folder (repo) and the branch are found by the CLI, going up from the session's folder (from [the folder it works in](#the-folder-it-works-in) when the program told one). The daemon knows nothing of git.

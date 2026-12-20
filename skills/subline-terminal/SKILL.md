@@ -54,6 +54,8 @@ For a live prompt use `send`, for current progress `status` or `say`. For short 
 
 `subline-terminal peers` prints the other sessions at work in this git repository, with what each told. Read it before you start to edit, and `peers --changed` before each new piece of work. When a peer edits the files you are about to edit, tell the user first.
 
+Use `subline-terminal ls --reports .` to check your session and its descendants across worktrees. The JSON array has status and explicit `say` lines, not the screen. Outside a session use a name or quoted `'#N'` instead of `.`.
+
 `ls --json` has every session and its fields; `events` prints each change as a JSON line, without polling. Ignore fields and events you do not know.
 
 ## Run things in other sessions

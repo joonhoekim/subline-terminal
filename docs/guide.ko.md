@@ -57,6 +57,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | Claude Code의 teammate를 옆의 pane에 (macOS, Linux, 아래 "Claude Code의 agent teams") | `subline-terminal claude [ARGS...]` |
 | 세션 목록 (이름, 상태, 제목. 터미널에서는 열을 맞추고, 파이프로 받으면 탭으로 나눠) | `subline-terminal ls` |
 | 세션 목록을 JSON으로, 바뀔 때마다 한 줄씩 | `subline-terminal ls --json`, `subline-terminal ls --watch` |
+| 세션과 그 아래 세션들의 상태와 `say`만 JSON으로 | `subline-terminal ls --reports NAME` |
 | 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | 다른 세션의 상태와 메모 (이름, 상태, 메모를 탭으로 나눠) | `subline-terminal status --of NAME...` |
 | 다른 세션의 상태가 왜 그런지 (알린 길, 짐작의 규칙, MARK 뒤의 것인지) | `subline-terminal status --of NAME... --why [--since MARK]` |
@@ -368,7 +369,7 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 
 에이전트가 띄운 에이전트가 권한이나 질문에서 멈추면, 띄운 에이전트가 화면을 읽고 `send`로 대신 답한다. 직접 답하려면 설정에서 `agents.answers = "user"`로 한다. 그러면 다른 세션에서 부른 `send`는 waiting이라고 알린 세션에 입력하지 않고 오류로 끝난다([에이전트에게 제공하는 것](design/agents.ko.md#기다리는-세션에-답하기)).
 
-`send`와 `ls`, `kill`은 데몬을 띄우지 않는다. 데몬이 없으면 `send`·`kill`은 오류로 끝나고 `ls`는 아무것도 찍지 않는다(`ls --json`은 `[]`). 데몬이 돌고 있는데 말이 통하지 않으면 `ls`도 오류로 끝난다(빈 목록이 아니다).
+`send`와 `ls`, `kill`은 데몬을 띄우지 않는다. 데몬이 없으면 `send`·`kill`은 오류로 끝나고 `ls --reports NAME`은 대상이 없어 오류로 끝난다. `ls`는 아무것도 찍지 않는다(`ls --json`은 `[]`). 데몬이 돌고 있는데 말이 통하지 않으면 `ls`도 오류로 끝난다(빈 목록이 아니다).
 
 ### 세션 사이에 오가는 것 보기
 
@@ -423,6 +424,7 @@ subline-terminal history work                 # 친 명령들
 
 ```sh
 subline-terminal ls --json                         # id, name, cwd, program, tree, repo, branch, activity, status, progress...
+subline-terminal ls --reports .                    # 현재 세션의 트리. 화면 내용은 제외
 subline-terminal peers                             # 이 레포에서 일하는 다른 세션
 
 # 아래는 세션에서 돌고 있는 프로그램(스크립트, 에이전트의 hook)이 부르는 것이다

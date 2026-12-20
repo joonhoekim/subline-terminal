@@ -1,4 +1,4 @@
-//! The sessions as programs read them: `ls --json`, `ls --watch` and `self`, and the session
+//! The sessions as programs read them: `ls --json`, `ls --reports`, `ls --watch` and `self`, and the session
 //! this process runs in.
 
 use std::{io::Write, path::Path, time::Duration};
@@ -32,19 +32,26 @@ fn progress_word(kind: ProgressKind) -> &'static str {
     }
 }
 
-pub fn to_json(s: &SessionInfo) -> Value {
-    let state = match (s.ended, s.attached) {
+fn state(s: &SessionInfo) -> &'static str {
+    match (s.ended, s.attached) {
         (Some(_), _) => "ended",
         (None, 0) => "detached",
         (None, _) => "attached",
-    };
+    }
+}
+
+fn status(s: &SessionInfo) -> Option<Value> {
+    s.status.as_ref().map(|a| json!({ "state": a.state.word(), "note": a.note, "since_ms": a.since_ms }))
+}
+
+pub fn to_json(s: &SessionInfo) -> Value {
     let tree = tree_of(s);
     let activity = activity(s, now_ms());
     json!({
         "id": s.id,
         "name": s.name,
         "title": s.title,
-        "state": state,
+        "state": state(s),
         "windows": s.attached,
         "exit_code": s.ended.and_then(|exit| exit.code),
         "cwd": s.cwd,
@@ -61,7 +68,7 @@ pub fn to_json(s: &SessionInfo) -> Value {
         "at_work": at_work(s),
         "activity": activity.map(|(a, _)| a.word()),
         "activity_told": activity.is_some_and(|(_, told)| told),
-        "status": s.status.as_ref().map(|a| json!({ "state": a.state.word(), "note": a.note, "since_ms": a.since_ms })),
+        "status": status(s),
         "parent": s.parent,
         "tail": s.tail,
         "dir": s.dir,
@@ -87,6 +94,38 @@ pub fn list_json() -> Result<()> {
     };
     let list: Vec<Value> = listed.iter().map(to_json).collect();
     println!("{}", Value::Array(list));
+    Ok(())
+}
+
+/// Only an explicit report has a timestamp. Otherwise the daemon's tail is screen text.
+fn report(s: &SessionInfo, root: SessionId, now: u64) -> Value {
+    let activity = activity(s, now);
+    json!({
+        "id": s.id,
+        "parent": s.parent.filter(|_| s.id != root),
+        "name": s.name,
+        "state": state(s),
+        "exit_code": s.ended.and_then(|exit| exit.code),
+        "activity": activity.map(|(a, _)| a.word()),
+        "activity_told": activity.is_some_and(|(_, told)| told),
+        "status": status(s),
+        "said_ms": s.said_ms,
+        "tail": if s.said_ms.is_some() { s.tail.as_slice() } else { &[] },
+    })
+}
+
+fn branch(list: &[SessionInfo], name: &str) -> Result<Value> {
+    let root = super::find(list, name)?.id;
+    let rows = subline_terminal_core::tree::rows(list, false);
+    let at = rows.iter().position(|r| list[r.index].id == root).expect("every session has a row");
+    let now = now_ms();
+    let subtree = std::iter::once(&rows[at]).chain(subline_terminal_core::tree::under(&rows, at));
+    Ok(Value::Array(subtree.map(|r| report(&list[r.index], root, now)).collect()))
+}
+
+pub fn reports(name: &str) -> Result<()> {
+    let mut daemon = super::connect_to_running()?.ok_or_else(|| format!("no session {name}"))?;
+    println!("{}", branch(&sessions(&mut daemon)?, name)?);
     Ok(())
 }
 
@@ -152,6 +191,31 @@ mod tests {
     use super::*;
     use crate::cli::fixtures::*;
     use proto::Activity;
+
+    #[test]
+    fn reports_include_only_the_branch_and_never_the_screen_tail() {
+        let make = |id| session(id, Path::new("private"), None, None);
+        let root = SessionInfo { parent: Some(SessionId(1)), folded: true, tail: vec!["private".into()], ..make(2) };
+        let child = SessionInfo { parent: Some(root.id), ..make(3) };
+        let leaf = SessionInfo { parent: Some(child.id), tail: vec!["hello".into()], said_ms: Some(7), ..make(4) };
+        let sibling = SessionInfo { parent: root.parent, ..make(5) };
+        let list = [make(1), root, sibling, leaf, child];
+        let reports = branch(&list, "s2").unwrap();
+        assert_eq!(reports, branch(&list, "#2").unwrap());
+        assert_eq!(reports.as_array().unwrap().len(), 3);
+        assert_eq!(
+            reports[0],
+            json!({
+                "id": 2, "parent": null, "name": "s2", "state": "detached", "exit_code": null,
+                "activity": "idle", "activity_told": false, "status": null, "said_ms": null, "tail": []
+            })
+        );
+        assert_eq!(reports[1]["parent"], 2);
+        assert_eq!(reports[2]["parent"], 3);
+        assert_eq!(reports[2]["tail"], json!(["hello"]));
+        assert_eq!(reports[2]["said_ms"], 7);
+        assert!(branch(&list, "missing").is_err());
+    }
 
     #[test]
     fn the_json_has_the_tree_and_the_status() {

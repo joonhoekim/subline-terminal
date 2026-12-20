@@ -60,7 +60,7 @@ pub fn rows(sessions: &[SessionInfo], folding: bool) -> Vec<Row> {
 }
 
 /// The rows under `rows[at]`: its descendants drawn.
-pub(crate) fn under(rows: &[Row], at: usize) -> &[Row] {
+pub fn under(rows: &[Row], at: usize) -> &[Row] {
     let depth = rows[at].depth;
     let end = rows[at + 1..].iter().position(|r| r.depth <= depth).map_or(rows.len(), |n| at + 1 + n);
     &rows[at + 1..end]
