@@ -46,6 +46,10 @@ subline-terminal say 'Done: 3 files changed, the tests pass'
 - When you work in another folder than the session's (a worktree), tell it: `status busy --dir "$PWD"`. `peers`, the sidebar's branch and `kill --tree` then go by it.
 - Without a Claude Code hook, `status busy --transcript PATH --resume CMD` tells the conversation you run and the command that opens it again.
 
+## A handover that survives the session
+
+For a live prompt use `send`, for current progress `status` or `say`. For short notes that another agent may need after you leave, use `subline-terminal help msg`. Share one fresh private board path per job, not individual report paths. No daemon or waiting reader is needed. Do not copy transcripts, secrets or private goal data into it.
+
 ## The other sessions in the same work tree
 
 `subline-terminal peers` prints the other sessions at work in this git repository, with what each told. Read it before you start to edit, and `peers --changed` before each new piece of work. When a peer edits the files you are about to edit, tell the user first.

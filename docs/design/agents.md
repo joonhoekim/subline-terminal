@@ -55,6 +55,12 @@ When an agent that another agent started (a member) stops at a permission or a q
 - stdout has only the time of `--mark`. `mark=$(send … --mark)` works as it did.
 - Without `--enter` nothing is printed. That use types text in pieces.
 
+## Notes across sessions
+
+A session number can belong to another program after a daemon restart. A `msg` board belongs to a job instead. Only an explicit post persists. Unlike [messages between live sessions](flow.md), notes do not pass through the daemon, produce events or type into a PTY. Reading changes nothing, so another agent can review the same evidence later.
+
+Writers lock the board, assign increasing IDs and publish one complete JSON file per note by rename. An interrupted write is invisible. The next writer can discard the unpublished file. A key identifies one post on that board even if a different session retries it. It does not guarantee that a reader acts only once. Readers take the last published ID under a shared lock and release it before printing. The board is for small local handovers, not a transcript or a queue of commands.
+
 ## The skill
 
 - `skills/subline-terminal/SKILL.md` in the repository is a skill in the Agent Skills format: a folder named as the skill, with a `SKILL.md` that begins with a frontmatter (`name`, `description`) and goes on in Markdown.

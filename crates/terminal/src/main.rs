@@ -86,6 +86,13 @@ Sessions
   locks [--json]                              the locks held: who holds each, for how long, and
                                               who waits
 
+Notes between agents, kept after sessions end (no daemon needed)
+  msg init DIR                                make a new private board in a trusted local folder
+  msg post DIR TOPIC [--key KEY]              post UTF-8 from stdin (1–16384 bytes); print its ID
+                                              reuse KEY on retry for the same topic and text
+  msg read DIR [--topic TOPIC] [--after ID]   one JSON line per note, oldest first; no deletion
+                                              TOPIC is a short label, not a private address
+
 The session a command runs in
   self                                        the session, as JSON
   status busy|idle|waiting|done|error [NOTE | --edited FILE]
@@ -262,6 +269,7 @@ fn main() {
             Some(_) => sessions::list().map(done),
             None => usage(&words),
         },
+        ["msg", rest @ ..] => cli::msg::run(rest).map(done),
         ["self"] => list::own().map(done),
         ["status", words @ ..] => status::status(words).map(done),
         ["say", words @ ..] => status::say(words).map(done),

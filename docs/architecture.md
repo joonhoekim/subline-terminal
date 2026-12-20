@@ -88,6 +88,7 @@ A message is postcard with its length in front, and there are two enums: request
 | Adding a setting key | `crates/core/src/config.rs`: the field of `Config` and its default in `Config::default()`, and one row of the `KNOBS` table (the name, the kind, the description, how it is read and written). Reading the file, `config schema` and the settings page follow that table |
 | Adding an action of the terminal and its key | `crates/core/src/bindings.rs`: `Action` and one row of the `ACTIONS` table (the name in `[keys]`, the description, the default key; macOS has a table of its own). What it does is in `View::perform` in `view/actions.rs`. The command palette and the help come from the table |
 | Adding something the window must do | `Effect` in `crates/core/src/view/effect.rs`, and the places where the three platforms' windows take an `Effect` |
+| Handover notes that outlive sessions | `crates/terminal/src/cli/msg.rs`. Each job uses a local directory without the daemon |
 | Adding a request or a notice | The messages of `crates/proto` (added at the end of the enum, and `VERSION` raised), the daemon's `daemon/requests/`, the sending side (`crates/core/src/view/` or `crates/terminal/src/cli/`) |
 | Recognising something in a program's output | `crates/daemon/src/scan.rs` (what the parser drops) and `answers.rs` (the answers to queries); what it does to `Daemon` is in `daemon/events.rs` |
 | Drawing something on the screen | `crates/core/src/view/draw.rs` (the steps of a frame) and `crates/core/src/scene/` |

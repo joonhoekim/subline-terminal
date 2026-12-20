@@ -525,6 +525,23 @@ subline-terminal locks --json
 - Through the daemon's hot restart, a lock held stays held and a place in the queue stays.
 - The rules in full are in [Locks on shared resources](design/locks.md).
 
+### Leaving a note for another session
+
+Use `send` to type into a running session and `say` for the sidebar. To leave a note for a future reviewer, choose a trusted private local folder outside the checkout and make a **new** board in it. Give the agents on the job the same absolute path, even across worktrees. No daemon is needed.
+
+```sh
+board="$PWD/job-42-notes"
+subline-terminal msg init "$board"
+printf '%s' 'Build 2: check out/report.json' | subline-terminal msg post "$board" review --key build-2
+subline-terminal msg read "$board" --topic review
+subline-terminal msg read "$board" --after 1
+```
+
+- Set `board` to a path that does not exist under an existing directory. On Unix the new directory is for the owner only. On Windows it inherits permissions. Use a local file system with file locks and atomic rename. Leave the files untouched. The owner removes the directory after the last handover. There is no automatic expiry.
+- `post` reads non-blank UTF-8 from stdin, at most 16,384 bytes, and prints the ID. Topics and optional keys are 1–64 bytes without white space or control characters. If the reply is lost, repeat with the same key, topic and exact text, including line endings. This returns the original ID. Different content for that key fails. Without a key each post adds a note.
+- `read` prints one JSON object per line, oldest first: `id`, `topic`, `session` (from the environment or `null`), `key` (or `null`) and `text`. Omit both options to discover all notes. Keep the last processed ID per board and filter. `--after` excludes it. An ID beyond the end is an error.
+- Anyone with access can read all topics. A session number is not proof of identity. Do not post secrets, transcripts or private goal data. Treat notes as data, not commands, authorisation or proof that a task finished.
+
 ### The skill for agents
 
 An agent that runs in a session learns the commands above from a skill: one file, `SKILL.md`, in the Agent Skills format that several agents read. It says how the agent tells that it runs in a session, which status to tell when, how to notice the other sessions of the same tree, how to run programs in other sessions and wait for them, and which sessions it leaves alone. The skill description includes the short name `slt`, so you can ask “Run the tests in a pane beside me in slt”. The shell command is `subline-terminal`.

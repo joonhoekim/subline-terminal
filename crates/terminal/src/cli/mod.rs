@@ -8,6 +8,7 @@ pub mod here;
 pub mod hook;
 pub mod list;
 pub mod lock;
+pub mod msg;
 pub mod names;
 pub mod peers;
 pub mod prompt;

@@ -24,6 +24,7 @@ mod hook;
 mod locks;
 #[cfg(unix)]
 mod messages;
+mod msg;
 #[cfg(unix)]
 mod remote;
 #[cfg(unix)]

@@ -88,6 +88,7 @@ macOS의 `crates/terminal`은 같은 `TermView`와 Metal 렌더러를 `Embedded`
 | 설정 키를 더한다 | `crates/core/src/config.rs`: `Config`의 필드와 `Config::default()`의 기본값, `KNOBS` 표의 한 행(이름, 종류, 설명, 읽고 쓰는 법). 파일 읽기, `config schema`, 설정 페이지가 그 표를 따른다 |
 | 터미널의 동작과 키를 더한다 | `crates/core/src/bindings.rs`: `Action`과 `ACTIONS` 표의 한 행(`[keys]`의 이름, 설명, 기본 키. macOS의 표는 따로다). 하는 일은 `view/actions.rs`의 `View::perform`. command palette와 도움말은 표에서 나온다 |
 | 창이 할 일을 더한다 | `crates/core/src/view/effect.rs`의 `Effect`, 그리고 세 플랫폼의 창이 `Effect`를 받는 자리 |
+| 세션이 끝나도 남는 인계 메모 | `crates/terminal/src/cli/msg.rs`. 데몬을 거치지 않고 작업별 로컬 디렉터리를 쓴다 |
 | 요청이나 알림을 더한다 | `crates/proto`의 메시지(enum의 끝에 붙이고 `VERSION`을 올린다), 데몬의 `daemon/requests/`, 보내는 쪽(`crates/core/src/view/`나 `crates/terminal/src/cli/`) |
 | 프로그램의 출력에서 무언가를 알아본다 | `crates/daemon/src/scan.rs`(해석기가 버리는 것)와 `answers.rs`(질의의 답), 그것이 `Daemon`에 하는 일은 `daemon/events.rs` |
 | 화면에 무언가를 그린다 | `crates/core/src/view/draw.rs`(프레임의 단계)와 `crates/core/src/scene/` |
