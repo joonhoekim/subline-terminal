@@ -3,9 +3,11 @@
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -118,7 +120,54 @@ def unique_tasks(pairs):
     return tasks
 
 
-def dispatch(state, args, text):
+def output_file(name):
+    """Read one finished file under the agreed working directory, without following links."""
+    path = Path(name)
+    if not path.parts or path.is_absolute() or '..' in path.parts:
+        raise ValueError('Output must be relative to the shared directory')
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    parent = os.open('.', flags | os.O_DIRECTORY)
+    try:
+        for part in path.parts[:-1]:
+            child = os.open(part, flags | os.O_DIRECTORY, dir_fd=parent)
+            os.close(parent)
+            parent = child
+        fd = os.open(path.name, flags, dir_fd=parent)
+    finally:
+        os.close(parent)
+    with os.fdopen(fd, 'rb') as stream:
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError('Expected a regular output file')
+        digest = hashlib.sha256()
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+        after = os.fstat(fd)
+        if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+            raise ValueError('Output changed while reading it')
+    return dict(path=str(path), sha256=digest.hexdigest())
+
+
+def inputs(state, key):
+    """Export only the direct producers. No controller stages, private run data or file reads."""
+    tasks = state.get('tasks', {})
+    if key.startswith('@') or key not in tasks:
+        raise ValueError('Unknown task')
+    sources = {}
+    for dep in tasks[key]['needs']:
+        if dep.startswith('@'):
+            continue
+        task = tasks[dep]
+        attempts = task['attempts']
+        if not attempts or attempts[-1]['status'] != 'done':
+            raise ValueError(f'Unfinished prerequisite: {dep}')
+        last = attempts[-1]
+        sources[dep] = dict(owner=last['owner'], attempt=last.get('number', len(attempts)),
+                            files=task.get('outputs', []))
+    return dict(task=key, inputs=sources)
+
+
+def dispatch(state, args, text, outputs=()):
     if state['next'] != 'work':
         raise ValueError('Task changes require the work phase')
     work = worklog.Work(state)
@@ -131,6 +180,8 @@ def dispatch(state, args, text):
         return work.take(args.by, args.task)
     elif args.command == 'finish':
         work.finish(args.task, args.attempt, args.result)
+        if outputs:
+            work.tasks[args.task]['outputs'] = outputs
     elif args.command == 'retry':
         work.retry(args.task, gate)
         state['working_since'] = None
@@ -156,6 +207,9 @@ def main():
     finish.add_argument('task')
     finish.add_argument('attempt', type=int)
     finish.add_argument('result', choices=['done', 'parked', 'failed'])
+    finish.add_argument('--output', action='append', metavar='FILE', help='record a relative file on done (repeatable)')
+    give = commands.add_parser('inputs', parents=[run], help='export the direct prerequisites and their file references')
+    give.add_argument('task')
     retry = commands.add_parser('retry', parents=[run], help='release a parked or failed task for another attempt')
     retry.add_argument('task')
     report = commands.add_parser('report', parents=[run], help='inspect dependencies and timings without reading advice')
@@ -176,10 +230,18 @@ def main():
         folder = Path(tempfile.mkdtemp(prefix='slt-goal-'))
     else:
         folder = args.run
+    outputs = []
+    if args.command == 'finish' and args.output:
+        if args.result != 'done':
+            raise ValueError('Only done tasks can hand on files')
+        outputs = [output_file(name) for name in args.output]
     path = folder / 'state.json'
     with (folder / 'lock').open('a') as lock:
-        if args.command == 'report':
+        if args.command in ('report', 'inputs'):
             snapshot = json.loads(path.read_text(encoding='utf-8'))
+            if args.command == 'inputs':
+                print(json.dumps(inputs(snapshot, args.task)))
+                return
             result = worklog.Work(snapshot).report()
             result['phase'] = snapshot['next']
             if args.brief:
@@ -198,12 +260,14 @@ def main():
         if args.command != 'start':
             state = json.loads(path.read_text(encoding='utf-8'))
             if args.command == 'status':
+                for task in state.get('tasks', {}).values():
+                    task.pop('outputs', None)
                 print(json.dumps(state, ensure_ascii=False, indent=2))
                 return
             if args.command in ('consult', 'decide'):
                 update(state, args, text)
             else:
-                response = dispatch(state, args, text)
+                response = dispatch(state, args, text, outputs)
         draft = folder / 'pending.json'
         draft.write_text(json.dumps(state, ensure_ascii=False), encoding='utf-8')
         draft.replace(path)

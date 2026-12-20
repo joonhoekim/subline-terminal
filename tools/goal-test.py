@@ -73,6 +73,21 @@ class Decisions(unittest.TestCase):
         self.assertEqual(report['ready'], ['test'])
         self.assertEqual(report['critical_path'], ['@consult-1.build', '@consult-1', '@decide-1', 'build'])
 
+    def test_consumer_keeps_the_same_inputs_across_advice_and_retry(self):
+        self.task('plan', '{"build": [], "test": ["build"]}')
+        self.task('take', task='build', by='builder')
+        self.task('finish', task='build', attempt=1, result='done')
+        expected = goal.inputs(self.state, 'test')
+        self.assertEqual(list(expected['inputs']), ['build'])
+        for attempt in (1, 2):
+            self.task('take', task='test', by='tester')
+            self.task('finish', task='test', attempt=attempt, result='parked')
+            self.check()
+            self.decide('continue')
+            self.task('retry', task='test')
+            self.assertEqual(goal.inputs(self.state, 'test'), expected)
+            self.assertEqual(self.state['tasks']['test']['needs'], [f'@decide-{attempt}', 'build'])
+
     def test_no_advice_while_there_is_work_to_take_or_in_flight(self):
         self.task('plan', '{"build": []}')
         with self.assertRaises(ValueError):

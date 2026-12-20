@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the goal task graph and concurrent claims without a daemon or a model."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -14,6 +15,7 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 SCRIPTS = Path(__file__).resolve().parents[1] / '.agents/skills/slt-goal/scripts'
 sys.path.insert(0, str(SCRIPTS))
+import goal
 import worklog
 
 
@@ -122,11 +124,76 @@ class Commands(unittest.TestCase):
                                text=True, capture_output=True, timeout=10, check=True)
         self.folder = json.loads(start.stdout)['run']
         self.assertEqual(Path(self.folder).resolve().parent, Path(folder).resolve())
-        self.call('plan', '{"build": []}')
+        self.call('plan', text='{"build": []}')
 
-    def call(self, command, text=''):
-        return subprocess.run([*self.cmd, command, self.folder], input=text, text=True,
-                              capture_output=True, timeout=10, check=True).stdout
+    def call(self, *args, text='', ok=True):
+        result = subprocess.run([*self.cmd, args[0], self.folder, *args[1:]], input=text, text=True,
+                                cwd=Path(self.folder).parent, capture_output=True, timeout=10)
+        if not ok:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn('Traceback', result.stderr)
+            self.assertEqual(result.stdout, '')
+            return
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_inputs_identify_only_the_direct_successful_attempt_even_after_a_file_changes(self):
+        root = Path(self.folder).parent
+        (root / 'build').mkdir()
+        name = 'build/검사 결과'
+        (root / name).write_bytes(b'original')
+        (root / 'other').write_bytes(b'not for verify')
+        self.call('plan', text='{"other": [], "notes": [], "verify": ["build", "notes"]}')
+        self.call('take', 'other', '--by', 'unrelated')
+        self.call('finish', 'other', '1', 'done', '--output', 'other')
+        self.call('take', 'notes', '--by', 'writer')
+        self.call('finish', 'notes', '1', 'done')
+        self.call('take', 'build', '--by', 'old')
+        self.call('finish', 'build', '1', 'failed')
+        self.call('retry', 'build')
+        self.call('take', 'build', '--by', 'new')
+        self.call('inputs', 'verify', ok=False)
+        self.call('finish', 'build', '1', 'done', '--output', 'other', ok=False)
+        self.call('finish', 'build', '2', 'done', '--output', name)
+        (root / name).write_bytes(b'replaced')
+        expected = dict(path=name, sha256=hashlib.sha256(b'original').hexdigest())
+        self.assertEqual(json.loads(self.call('inputs', 'verify')), dict(task='verify', inputs=dict(
+            build=dict(owner='new', attempt=2, files=[expected]), notes=dict(owner='writer', attempt=1, files=[]))))
+        for flags in (['status'], ['report'], ['report', '--brief'], ['report', '--html']):
+            report = self.call(*flags)
+            self.assertNotIn('build/', report)
+            self.assertNotIn(expected['sha256'], report)
+
+    def test_a_bad_output_does_not_finish_the_attempt_or_publish_partial_results(self):
+        root = Path(self.folder).parent
+        (root / 'file').write_text('exists')
+        (root / 'link').symlink_to('file')
+        (root / 'alias').symlink_to('.')
+        os.mkfifo(root / 'pipe')
+        self.call('take', 'build')
+        for bad in ['../file', 'link', 'alias/file', str(root / 'file'), 'pipe', 'missing']:
+            with self.subTest(bad=bad):
+                self.call('finish', 'build', '1', 'done', '--output', 'file', '--output', bad, ok=False)
+        self.call('finish', 'build', '1', 'failed', '--output', 'file', ok=False)
+        self.assertEqual(json.loads(self.call('report'))['running'], ['build'])
+        self.assertNotIn('outputs', self.call('status'))
+        self.call('finish', 'build', '1', 'done', '--output', 'file')
+
+    def test_a_finish_that_loses_its_attempt_while_reading_cannot_publish(self):
+        self.call('take', 'build')
+
+        def concurrent_finish(name):
+            self.call('finish', 'build', '1', 'failed')
+            self.call('retry', 'build')
+            self.call('take', 'build', '--by', 'new')
+            return dict(path=name, sha256='a' * 64)
+
+        argv = ['goal.py', 'finish', self.folder, 'build', '1', 'done', '--output', 'old']
+        with patch.object(sys, 'argv', argv), patch.object(goal, 'output_file', side_effect=concurrent_finish):
+            with self.assertRaisesRegex(ValueError, 'No matching running attempt'):
+                goal.main()
+        current = json.loads(self.call('report', '--brief'))['in_flight']['build']
+        self.assertEqual((current['number'], current['owner']), (2, 'new'))
 
     def test_concurrent_claims_give_one_owner_the_only_task(self):
         owners = ('one', 'two')

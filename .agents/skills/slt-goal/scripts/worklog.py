@@ -121,7 +121,8 @@ class Work:
         self.tasks[archive] = task
         step.update(outcome=step['status'], status='done')
         node['needs'].append(archive)
-        self.tasks[key] = dict(needs=[gate], added_ms=now(), attempts=[],
+        producers = [dep for dep in task['needs'] if not dep.startswith('@')]
+        self.tasks[key] = dict(needs=[gate, *producers], added_ms=now(), attempts=[],
                                offset=task.get('offset', 0) + len(task['attempts']))
 
     def stage(self, key, owner, start, end, outcome, needs=None):
