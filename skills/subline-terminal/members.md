@@ -65,6 +65,21 @@ A brief has:
 - How to ask: your session's name, only for what it cannot find out, and not the user. It goes on with the rest meanwhile.
 - How to report: into a file that begins with at most 10 lines for you (the conclusion, the files changed, the sessions it left running, what was checked, what is left), long output as paths; then one line to your session (`NAME1: done, see …`) and `subline-terminal status done '<one line>'`. For long work, which parts you want early, each in its own file with one line `NAME1: part, see …`.
 
+## Give a short-lived member a visible assignment
+
+A one-shot command may never report what it is doing. When it has no status hook, set a short public assignment **inside** its session. For example, on Unix, from the lead's session:
+
+```sh
+name=$(subline-terminal run -d --parent . --name check-focus -- sh -c '
+  subline-terminal status busy "$1"
+  shift
+  exec "$@"
+' member 'Check focus after resizing' freehand -p "$brief")
+subline-terminal ls --reports .
+```
+
+Pass the brief as an argument, not as shell code. Keep the private goal and prompt out of the status. Ask the member to `say` a short finding if useful. A short session can end between two observations. Use `wait` for its exit and `msg` for a handover that must survive it.
+
 ## Leave a note for a later member
 
 For a handover across sessions or worktrees, the lead can make one board in a trusted private local folder. Give authorised members the same absolute DIR and agree topics such as `review`. No need to keep a sender alive or type into another session. A board is optional: a shared report alone often suffices.
