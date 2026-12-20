@@ -5,9 +5,10 @@ use super::helpers::*;
 use super::rig::{self, Rig, Win, key};
 
 /// A window on session `name` with the list beside it, `others` made before it without one.
+/// Leave room for the list beside split panes even when the desktop tiles the test windows.
 fn listed(name: &str, others: &[&str]) -> Option<(Rig, Win)> {
     let mut rig = Rig::anywhere(name)?;
-    rig.configure("[sessions]\nsidebar = true");
+    rig.configure("size = 9\n[sessions]\nsidebar = true");
     for other in others {
         rig.cli(&["new", "-d", other]);
     }
@@ -51,10 +52,10 @@ fn a_session_dragged_from_the_list_onto_a_panes_right_side_opens_beside_it() {
 fn going_to_a_session_of_another_tree_switches_the_view_and_coming_back_brings_the_panes_again() {
     let Some((rig, win)) = listed("home", &["away"]) else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::D]);
-    let split = win.until("two panes", |s| pane_names(s).len() == 2 && Win::at_prompt(s));
+    let split = win.until("two panes with away listed", |s| pane_names(s).len() == 2 && Win::at_prompt(s) && side_row(s, "away").is_some());
     let both = pane_names(&split);
     rig.click(side_row(&split, "away").unwrap());
-    let s = win.until("a view of away alone", |s| pane_names(s) == ["away"]);
+    let s = win.until("a view of away alone with home listed", |s| pane_names(s) == ["away"] && side_row(s, "home").is_some());
     rig.shot("away");
     rig.click(side_row(&s, "home").unwrap());
     let s = win.until("home's view again", |s| pane_names(s) == both && s["name"] == "home");
