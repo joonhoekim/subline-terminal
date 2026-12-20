@@ -36,7 +36,7 @@ class Tasks(unittest.TestCase):
         self.clock.return_value = 120
         work.finish('left', 1, 'failed')
         self.clock.return_value = 130
-        work.retry('left')
+        work.retry('left', 1)
         work.take('one', 'left')
         self.clock.return_value = 145
         work.finish('right', 1, 'done')
@@ -96,7 +96,7 @@ class Tasks(unittest.TestCase):
                 work.finish('build', 1, result)
                 self.assertEqual(work.report()[result], ['build'])
                 self.assertEqual(work.take('two')['next'], 'resolve')
-                work.retry('build')
+                work.retry('build', 1)
                 self.assertEqual(work.report()['ready'], ['build'])
                 self.assertEqual(work.take('two')['attempt'], 2)
                 self.assertEqual(work.report()['blocked'], ['test'])
@@ -119,7 +119,7 @@ class Tasks(unittest.TestCase):
         parked = dict(docs=dict(owner='writer', number=1))
         self.assertEqual(brief()['needs_attention'], dict(parked, build=dict(owner='first', number=1)))
 
-        work.retry('build')
+        work.retry('build', 1)
         self.assertEqual(brief()['needs_attention'], parked)
         work.take('second', 'build')
         running = brief()
@@ -128,18 +128,41 @@ class Tasks(unittest.TestCase):
         work.finish('build', 2, 'parked')
         self.assertEqual(brief()['needs_attention'], dict(parked, build=dict(owner='second', number=2)))
 
-        work.retry('build')
+        work.retry('build', 2)
         work.take('third', 'build')
         work.finish('build', 3, 'done')
         self.assertEqual(brief()['needs_attention'], parked)
-        work.retry('docs')
+        work.retry('docs', 1)
         self.assertEqual(brief()['needs_attention'], {})
+
+    def test_a_retry_at_clock_zero_is_ready(self):
+        self.clock.return_value = 0
+        self.work.plan(dict(build=[]))
+        self.work.take('one')
+        self.work.finish('build', 1, 'parked')
+        self.work.retry('build', 1)
+        self.assertEqual(self.work.take('two')['attempt'], 2)
+
+    def test_a_delayed_retry_cannot_release_a_later_parked_attempt(self):
+        work = self.work
+        work.plan(dict(build=[]))
+        work.take('first')
+        work.finish('build', 1, 'failed')
+        work.retry('build', 1)
+        work.take('second')
+        work.finish('build', 2, 'parked')
+        before = deepcopy(work.tasks)
+        with self.assertRaisesRegex(ValueError, 'attempt'):
+            work.retry('build', 1)
+        self.assertEqual(work.tasks, before)
+        work.retry('build', 2)
+        self.assertEqual(work.take('third')['attempt'], 3)
 
     def test_stale_finish_cannot_close_a_new_attempt(self):
         self.work.plan(dict(build=[]))
         self.work.take('one')
         self.work.finish('build', 1, 'failed')
-        self.work.retry('build')
+        self.work.retry('build', 1)
         self.work.take('two')
         with self.assertRaises(ValueError):
             self.work.finish('build', 1, 'done')
@@ -224,6 +247,50 @@ class Commands(unittest.TestCase):
                 goal.main()
         current = json.loads(self.call('report', '--brief'))['in_flight']['build']
         self.assertEqual((current['number'], current['owner']), (2, 'new'))
+
+    def test_a_retry_without_a_number_never_releases_the_second_attempt(self):
+        self.call('take', 'build')
+        self.call('finish', 'build', '1', 'failed')
+        self.call('retry', 'build')
+        self.call('take', 'build')
+        self.call('finish', 'build', '2', 'parked')
+        self.call('retry', 'build', ok=False)
+        self.call('retry', 'build', '2')
+        self.assertEqual(json.loads(self.call('take', 'build'))['attempt'], 3)
+
+    def test_interruption_on_either_side_of_the_finish_commit(self):
+        self.call('plan', text='{"verify": ["build"]}')
+        self.call('take', 'build')
+        root = Path(self.folder).parent
+        (root / 'result').write_text('complete file')
+        stop = """import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv.pop(1))
+import goal
+replace = Path.replace
+when = sys.argv.pop(1)
+def interrupt(path, target):
+    if when == 'after':
+        replace(path, target)
+    os._exit(23)
+Path.replace = interrupt
+goal.main()
+"""
+
+        def interrupt(when):
+            cmd = [sys.executable, '-B', '-c', stop, SCRIPTS, when, 'finish', self.folder,
+                   'build', '1', 'done', '--output', 'result']
+            self.assertEqual(subprocess.run(cmd, cwd=root, timeout=10).returncode, 23)
+
+        interrupt('before')
+        self.assertEqual(json.loads(self.call('report'))['running'], ['build'])
+        self.call('inputs', 'verify', ok=False)
+        interrupt('after')
+        self.assertEqual(json.loads(self.call('report'))['ready'], ['verify'])
+        self.call('finish', 'build', '1', 'failed', ok=False)
+        self.call('retry', 'build', '1', ok=False)
+        files = json.loads(self.call('inputs', 'verify'))['inputs']['build']['files']
+        self.assertEqual(files, [dict(path='result', sha256=hashlib.sha256(b'complete file').hexdigest())])
 
     def test_concurrent_claims_give_one_owner_the_only_task(self):
         owners = ('one', 'two')

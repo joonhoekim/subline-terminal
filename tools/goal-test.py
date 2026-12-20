@@ -63,7 +63,7 @@ class Decisions(unittest.TestCase):
         self.task('finish', task='build', attempt=1, result='failed')
         self.check()
         self.decide('continue')
-        self.task('retry', task='build')
+        self.task('retry', task='build', attempt=1)
         claim = self.task('take', task=None, by='two')
         self.assertEqual(claim['attempt'], 2)
         with self.assertRaises(ValueError):
@@ -84,7 +84,10 @@ class Decisions(unittest.TestCase):
             self.task('finish', task='test', attempt=attempt, result='parked')
             self.check()
             self.decide('continue')
-            self.task('retry', task='test')
+            if attempt == 2:
+                with self.assertRaisesRegex(ValueError, 'attempt'):
+                    self.task('retry', task='test', attempt=1)
+            self.task('retry', task='test', attempt=attempt)
             self.assertEqual(goal.inputs(self.state, 'test'), expected)
             self.assertEqual(self.state['tasks']['test']['needs'], [f'@decide-{attempt}', 'build'])
 

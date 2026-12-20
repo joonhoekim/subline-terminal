@@ -103,10 +103,13 @@ class Work:
         current = attempts[-1]
         current.update(status=result, end_ms=max(current['start_ms'], now()))
 
-    def retry(self, key, gate=None):
+    def retry(self, key, attempt, gate=None):
         task = self.tasks.get(key, {})
-        if not task.get('attempts') or task['attempts'][-1]['status'] not in ('failed', 'parked') or task.get('retry'):
+        attempts = task.get('attempts', [])
+        if not attempts or attempts[-1]['status'] not in ('failed', 'parked') or 'retry' in task:
             raise ValueError('Only a failed or parked task can be retried')
+        if attempt != attempts[-1].get('number', len(attempts)):
+            raise ValueError('No matching failed or parked attempt; check report --brief before retrying')
         if gate and task.get('before_advice'):
             self.split_attempts(key, gate)
         self.tasks[key]['retry'] = now()
@@ -150,7 +153,7 @@ class Work:
             missing = [dep for dep in deps if rows[dep]['status'] != 'done']
             attempts = task['attempts']
             status = attempts[-1]['status'] if attempts else ('blocked' if missing else 'ready')
-            if task.get('retry'):
+            if 'retry' in task:
                 status = 'ready'
             active = 0
             for step in attempts:

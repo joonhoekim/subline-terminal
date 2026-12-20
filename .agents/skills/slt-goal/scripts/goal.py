@@ -183,7 +183,7 @@ def dispatch(state, args, text, outputs=()):
         if outputs:
             work.tasks[args.task]['outputs'] = outputs
     elif args.command == 'retry':
-        work.retry(args.task, gate)
+        work.retry(args.task, args.attempt, gate)
         state['working_since'] = None
     report = work.report()
     return {key: report[key] for key in ('next', 'ready', 'running', 'blocked', 'failed', 'parked')}
@@ -212,6 +212,7 @@ def main():
     give.add_argument('task')
     retry = commands.add_parser('retry', parents=[run], help='release a parked or failed task for another attempt')
     retry.add_argument('task')
+    retry.add_argument('attempt', type=int, nargs='?', default=1, help='failed or parked attempt number (default: 1)')
     report = commands.add_parser('report', parents=[run], help='inspect dependencies and timings without reading advice')
     output = report.add_mutually_exclusive_group()
     output.add_argument('--html', action='store_true')

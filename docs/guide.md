@@ -590,6 +590,8 @@ For separable work the agent records tasks and prerequisites. It takes a ready t
 
 With the run folder as `RUN`, `python3 .agents/skills/slt-goal/scripts/goal.py report RUN --brief` shows owners, blockers and the critical path. Omit the option for JSON with each attempt or use `--html` for an offline snapshot. Reports contain task and owner identifiers, not the goal, evidence or conversations.
 
+If a reply is lost, check the current report before repeating any work. A file alone does not mean the task is done. Only after confirming the worker has stopped, and with permission, mark its unfinished attempt with `finish RUN build 1 failed`. Once the obstacle is resolved, `retry RUN build 1` releases that failed or parked attempt. The number defaults to 1, not the latest attempt. Use `take` to claim the next attempt.
+
 When a later task needs a file, `finish RUN build 2 done --output out/check.json` records its relative path and SHA-256 from the agreed directory. Repeat `--output` for several regular files. For a task `verify` that depends on `build`, `inputs RUN verify` lists its direct prerequisites, their owners, successful attempts and any recorded files. It does not copy or recheck files. Share only authorised entries, not `RUN`. Check the attempt and the file's SHA-256 before use. A match grants no permission to run it.
 
 The critical path has the longest sum of elapsed attempt times along the declared dependencies. It includes waits within attempts but not delays before the first attempt or between retries. `max_saving_ms` bounds the reduction in path length from shortening one task alone. It does not predict completion time or productivity.
