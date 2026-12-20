@@ -246,32 +246,16 @@ impl Builder<'_> {
                 self.glyphs(fonts, &text, face, (x, y), fg);
                 let line = grid.scale.max(1.0).round();
                 let under = cell.underline.map_or(fg, |c| palette.rgb(c));
-                let (low, w) = (y + ch - 2.0 * line, cw * width);
-                // Pieces `on` long every `every`, counted from the screen's left so cells join;
-                // each `rise(i)` lines up from the underline's place.
-                let mut pieces = |on: f32, every: f32, rise: &dyn Fn(i32) -> f32| {
-                    let mut i = ((x - grid.origin.0) / every).ceil() as i32;
-                    while grid.origin.0 + i as f32 * every < x + w {
-                        let at = grid.origin.0 + i as f32 * every;
-                        self.rect((at, low - rise(i) * line, on.min(x + w - at), line), under);
-                        i += 1;
-                    }
-                };
-                if cell.flags & flags::UNDERCURL != 0 {
-                    pieces(2.0 * line, 2.0 * line, &|i| (i % 2) as f32);
-                } else if cell.flags & flags::DOTTED_UNDERLINE != 0 {
-                    pieces(line, 2.0 * line, &|_| 0.0);
-                } else if cell.flags & flags::DASHED_UNDERLINE != 0 {
-                    pieces((cw * 0.5).round(), cw, &|_| 0.0);
-                } else if cell.flags & (flags::UNDERLINE | flags::DOUBLE_UNDERLINE) != 0 {
-                    self.rect((x, low, w, line), under);
-                }
-                if cell.flags & flags::DOUBLE_UNDERLINE != 0 {
-                    self.rect((x, y + ch - 4.0 * line, cw * width, line), under);
-                }
-                if cell.flags & flags::STRIKEOUT != 0 {
-                    self.rect((x, y + (ch / 2.0).round(), cw * width, line), fg);
-                }
+                subline_terminal_surface::decoration::strokes(cell.flags, grid.origin.0, (x, y, cw, ch), line, |rect, ink| {
+                    use subline_terminal_surface::decoration::Ink;
+                    self.rect(
+                        rect,
+                        match ink {
+                            Ink::Underline => under,
+                            Ink::Foreground => fg,
+                        },
+                    );
+                });
             }
             let line = grid.scale.max(1.0).round();
             let edge = palette.rgb(c.box_color);
