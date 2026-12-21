@@ -321,6 +321,10 @@ Ctrl+letter is the program's key, so the terminal's actions are on Ctrl+Shift. O
 
 The terminal displays Kitty graphics, Sixel and iTerm2 inline files. Try `chafa -f kitty`, `chafa -f sixels` or `chafa -f iterm` with a picture. Animated files show their first frame.
 
+Paste a picture with Cmd+V on macOS or Ctrl+Shift+V elsewhere, or drop an image file on a local pane. The terminal pastes the file path. Clipboard pixels become a private PNG in the system temporary folder. The file stays there for the program to read after you press Enter. Check that your program accepts image paths before sending. A remote SLT connection cannot use local files.
+
+The last four pictures appear in the top right of the pane. Click one to enlarge it, click again to shrink it or right-click to hide it. Enter and Esc hide all previews. Hiding a picture leaves the text in the input box. Plain paths and Markdown in program output do not load pictures.
+
 `subline-terminal image preview.png` draws a PNG in the current terminal. `subline-terminal image -` reads from stdin. It fits one static PNG (up to 32 MiB and 16 × 2²⁰ pixels) to the window. Others attached to the session can see it and it can stay in scrollback. The command refuses non-terminal stdout. A CLI that captures output and redraws the conversation must use the [picture protocol](design/pictures.md) itself.
 
 ### Links and file paths

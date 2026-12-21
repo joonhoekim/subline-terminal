@@ -8,12 +8,13 @@ use std::{cell::RefCell, collections::BTreeSet};
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
     rc::Retained,
-    runtime::{AnyObject, Sel},
+    runtime::{AnyObject, ProtocolObject, Sel},
     sel,
 };
 use objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSCursor, NSEvent, NSEventModifierFlags, NSEventPhase,
-    NSResponder, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSCursor, NSDragOperation, NSDraggingInfo, NSEvent,
+    NSEventModifierFlags, NSEventPhase, NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeTIFF, NSResponder, NSTextInputClient,
+    NSTrackingArea, NSTrackingAreaOptions, NSView,
 };
 use objc2_foundation::{
     NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSObjectProtocol, NSPoint, NSRange, NSRangePointer, NSRect, NSSize, NSString, NSUInteger,
@@ -82,6 +83,16 @@ pub struct Ivars {
     waiting: Option<Retry>,
     /// The pointer's shape over the view.
     pointer: PointerShape,
+}
+
+pub(super) fn picture(board: &NSPasteboard) -> Option<crate::attachment::Source> {
+    // Safety: the pasteboard types are AppKit constants.
+    let (file, png, tiff) = unsafe { (NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeTIFF) };
+    if let Some(url) = board.stringForType(file) {
+        return crate::attachment::local_url(&url.to_string());
+    }
+    let data = board.dataForType(png).or_else(|| board.dataForType(tiff))?;
+    (data.length() <= crate::attachment::LIMIT).then(|| crate::attachment::Source::Bytes(data.to_vec()))
 }
 
 define_class!(
@@ -254,6 +265,25 @@ define_class!(
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
             self.key_equivalent(event)
+        }
+
+        #[unsafe(method(draggingEntered:))]
+        fn dragging_entered(&self, _sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            NSDragOperation::Copy
+        }
+
+        #[unsafe(method(performDragOperation:))]
+        fn drop_picture(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
+            if let Some(source) = picture(&sender.draggingPasteboard()) {
+                let p = self.convertPoint_fromView(sender.draggingLocation(), None);
+                let at = (p.x, p.y);
+                self.on_window(move |w| {
+                    source.paste(&mut w.view, Some(at));
+                });
+                true
+            } else {
+                false
+            }
         }
 
         #[unsafe(method(mouseDown:))]
@@ -445,6 +475,9 @@ impl TermView {
         // Safety: NSView's designated initialiser.
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         view.setWantsLayer(true);
+        // Safety: the pasteboard types are AppKit constants.
+        let types = unsafe { [NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeTIFF] };
+        view.registerForDraggedTypes(&NSArray::from_slice(&types));
         view
     }
 

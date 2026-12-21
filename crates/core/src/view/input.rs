@@ -87,6 +87,10 @@ impl View {
 
     fn key_kind(&mut self, event: &Key, kind: keys::Kind) {
         use bindings::Action;
+        if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter | Keysym::Escape) && !self.attachments.images.is_empty() {
+            self.attachments = Default::default();
+            self.changed();
+        }
         self.resize.ended_by = None;
         if self.pointer.menu.take().is_some() {
             self.changed();

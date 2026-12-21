@@ -322,3 +322,32 @@ fn embedded_picture_needs_live_pixels_and_an_uncovered_cell() {
     rig.view.open_settings();
     assert!(rig.view.embedded_picture(at(1.5)).is_none());
 }
+
+#[test]
+fn a_pasted_picture_previews_locally_and_only_its_path_is_typed() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes { bracketed_paste: true, ..Modes::default() });
+    assert!(rig.view.paste_picture("/tmp/a b.png", (2, 1), vec![255; 8], None));
+    assert_eq!(rig.inputs(), [b"\x1b[200~'/tmp/a b.png'\x1b[201~".to_vec()]);
+    let preview = |rig: &mut Rig| {
+        let frame = rig.view.frame(&mut scene::Atlas::default(), &mut Nowhere);
+        let drawn = &frame.panes.last().unwrap().pictures[0];
+        ((f64::from(drawn.vertices[0]) + 2.) / rig.view.shared.scale, (f64::from(drawn.vertices[1]) + 2.) / rig.view.shared.scale)
+    };
+    let small = preview(&mut rig);
+    rig.pointer(small, Pointer::Press(Some(mouse::Button::Left)));
+    let large = preview(&mut rig);
+    assert_ne!(small, large);
+    rig.pointer(large, Pointer::Press(Some(mouse::Button::Right)));
+    assert!(rig.view.attachments.images.is_empty());
+    assert!(rig.inputs().is_empty());
+    for _ in 0..5 {
+        assert!(rig.view.paste_picture("/tmp/drop.png", (1, 1), vec![0; 4], Some((100., 25.))));
+    }
+    assert_eq!(rig.view.attachments.images.len(), 4);
+    assert_eq!(rig.inputs().len(), 5);
+    assert!(!rig.view.paste_picture("/tmp/x\ny", (1, 1), vec![0; 4], None));
+    rig.view.machine = Some("remote".into());
+    assert!(!rig.view.paste_picture("/tmp/local.png", (1, 1), vec![0; 4], None));
+    assert!(rig.inputs().is_empty());
+}

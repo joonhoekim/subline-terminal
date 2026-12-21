@@ -9,6 +9,8 @@ publish.workspace = true
 description = "A terminal whose sessions outlive its windows: the window, and the commands that list, start and drive the sessions"
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "gif", "tiff", "png", "bmp"] }
+tempfile = "3"
 base64 = "0.22.1"
 png = "0.18.1"
 serde = { version = "1.0.229", features = ["derive"] }

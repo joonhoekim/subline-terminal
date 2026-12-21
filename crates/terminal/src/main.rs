@@ -3,6 +3,9 @@
 //! its sessions running; `subline-terminal attach NAME` shows one again, and `attach --here NAME`
 //! in the terminal it is typed in.
 
+#[cfg(any(target_os = "linux", windows))]
+mod attachment;
+
 mod cli;
 mod platform;
 

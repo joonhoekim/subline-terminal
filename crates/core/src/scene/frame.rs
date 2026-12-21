@@ -134,3 +134,23 @@ impl<T> PictureCache<T> {
         held
     }
 }
+
+impl Frame {
+    /// Local previews have their own texture namespace above the terminal cells.
+    pub(crate) fn preview(&mut self, id: u32, pic: &crate::picture::Picture, rect: Rect, outline: Rgb) {
+        let mut vertices = vec![];
+        builder::quad(&mut vertices, rect.inset(-2.).tuple(), [0.; 4], [outline[0], outline[1], outline[2], 1.], 0.);
+        builder::quad(&mut vertices, rect.tuple(), [0.; 4], [1.; 4], 0.);
+        let mut pixels = vec![];
+        builder::quad(&mut pixels, rect.tuple(), [0., 0., 1., 1.], [1.; 4], 2.);
+        self.panes.push(PaneFrame {
+            id: u32::MAX,
+            under: vertices.len(),
+            vertices,
+            view: (1., 0., 0.),
+            smooth: true,
+            clip: (rect.x as i32 - 2, rect.y as i32 - 2, rect.w.ceil() as i32 + 5, rect.h.ceil() as i32 + 5),
+            pictures: vec![Drawn { id, version: pic.version, width: pic.width, height: pic.height, rgba: pic.rgba.clone(), vertices: pixels }],
+        });
+    }
+}

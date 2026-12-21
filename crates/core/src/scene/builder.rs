@@ -26,7 +26,7 @@ impl Inline {
     }
 }
 
-fn quad(vertices: &mut Vec<f32>, (x, y, w, h): (f32, f32, f32, f32), uv: [f32; 4], color: [f32; 4], mode: f32) {
+pub(super) fn quad(vertices: &mut Vec<f32>, (x, y, w, h): (f32, f32, f32, f32), uv: [f32; 4], color: [f32; 4], mode: f32) {
     let [u0, v0, u1, v1] = uv;
     for (px, py, u, v) in [(x, y, u0, v0), (x + w, y, u1, v0), (x, y + h, u0, v1), (x + w, y, u1, v0), (x + w, y + h, u1, v1), (x, y + h, u0, v1)] {
         vertices.extend_from_slice(&[px, py, u, v, color[0], color[1], color[2], color[3], mode]);

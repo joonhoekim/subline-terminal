@@ -71,6 +71,38 @@ fn windows_text(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\n', "\r\n")
 }
 
+pub fn picture(hwnd: HWND) -> Option<crate::attachment::Source> {
+    use crate::attachment::{LIMIT, Source};
+    use windows_sys::Win32::System::{DataExchange::RegisterClipboardFormatW, Memory::GlobalSize, Ole::CF_DIB};
+    if !open(hwnd) {
+        return None;
+    }
+    let mut result = None;
+    // Safety: the clipboard owns the memory. Copy only a bounded slice under the global lock.
+    unsafe {
+        let png = RegisterClipboardFormatW(windows_sys::w!("PNG"));
+        for format in [png, CF_DIB as u32] {
+            let mem = GetClipboardData(format);
+            if mem.is_null() {
+                continue;
+            }
+            let size = GlobalSize(mem);
+            if size == 0 || size > LIMIT {
+                continue;
+            }
+            let ptr = GlobalLock(mem) as *const u8;
+            if !ptr.is_null() {
+                let bytes = std::slice::from_raw_parts(ptr, size).to_vec();
+                GlobalUnlock(mem);
+                result = Some(if format == png { Source::Bytes(bytes) } else { Source::Dib(bytes) });
+                break;
+            }
+        }
+        CloseClipboard();
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

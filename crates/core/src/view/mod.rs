@@ -30,6 +30,7 @@ use crate::{
 mod actions;
 mod appearance;
 mod arrange;
+mod attachments;
 mod conn;
 mod context;
 mod drag;
@@ -267,6 +268,7 @@ pub struct View {
     went: Vec<(String, usize)>,
     /// The pane the paste asked for goes to once the text comes, and where it comes from.
     paste_to: Option<(PaneId, PasteSource)>,
+    attachments: attachments::Recent,
     /// The folder new sessions start in, when not the program's.
     cwd: Option<std::path::PathBuf>,
     /// The environment new sessions start with, when not the program's.
@@ -347,6 +349,7 @@ impl View {
             ime: Ime::default(),
             holds: 0,
             paste_to: None,
+            attachments: Default::default(),
             cwd: None,
             env: None,
             flows: Flows::default(),

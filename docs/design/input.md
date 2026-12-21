@@ -231,3 +231,8 @@ It is done in this order.
 - The selection mode while lines are unwrapped (`toggle-wrap`, [Drawing](drawing.md)).
 - The selection mode while another session is looked at in the sidebar and while a page that covers the window is up.
 - The keys inside it are not changed with `[keys]`.
+
+
+## Pasting a picture
+
+Pasting a clipboard picture or dropping a picture file into a local session inserts its path without pressing Enter. Up to four recent pictures appear in that pane. Click to enlarge or shrink one, right-click to dismiss it. Enter clears the previews. Paths in program output never trigger a file read.

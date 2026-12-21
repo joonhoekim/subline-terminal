@@ -91,6 +91,9 @@ impl View {
             self.report(id, held, mouse::Event::Release, position);
         }
         self.end_layout_grab();
+        if self.attachment_press(b, position) {
+            return;
+        }
         let left = b == mouse::Button::Left;
         match self.press_to(position, By::Pointer, left) {
             PressTo::Menu => {

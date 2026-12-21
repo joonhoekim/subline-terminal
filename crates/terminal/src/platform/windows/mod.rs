@@ -164,6 +164,11 @@ impl App {
             // The view keeps the primary selection itself (`Primary::Kept`).
             Effect::Primary(_) => {}
             Effect::Paste(_) => {
+                if let Some(pic) = clipboard::picture(self.hwnd)
+                    && pic.paste(&mut self.view, None)
+                {
+                    return;
+                }
                 if let Some(text) = clipboard::get(self.hwnd) {
                     self.view.paste(text);
                 }
@@ -613,6 +618,25 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
 /// A message to the window; none for DefWindowProc's.
 fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     match message {
+        WM_DROPFILES => {
+            use windows_sys::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
+            let drop = wparam as HDROP;
+            let mut point = POINT::default();
+            // Safety: WM_DROPFILES supplies the handle. Query its first path into a sized buffer before releasing the handle.
+            let path = unsafe {
+                let len = DragQueryFileW(drop, 0, std::ptr::null_mut(), 0);
+                let mut path = vec![0u16; len as usize + 1];
+                let n = DragQueryFileW(drop, 0, path.as_mut_ptr(), len + 1);
+                DragQueryPoint(drop, &mut point);
+                DragFinish(drop);
+                String::from_utf16(&path[..n as usize]).ok()?
+            };
+            with_app(|app| {
+                let at = (point.x as f64 / app.scale, point.y as f64 / app.scale);
+                crate::attachment::Source::File(path.into()).paste(&mut app.view, Some(at));
+            })
+            .map(|()| 0)
+        }
         WM_CLOSE => with_app(|app| app.view.close()).map(|()| 0),
         WM_DESTROY => {
             // Safety: the thread's own message loop ends.
@@ -647,6 +671,7 @@ fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
         WM_GETMINMAXINFO => {
             // Safety: the window's own DPI, and the structure the message points at.
             unsafe {
+                windows_sys::Win32::UI::Shell::DragAcceptFiles(hwnd, 1);
                 let dpi = GetDpiForWindow(hwnd).max(96);
                 let s = dpi as f64 / 96.0;
                 let mut r = RECT { left: 0, top: 0, right: (MIN_SIZE.0 as f64 * s) as i32, bottom: (MIN_SIZE.1 as f64 * s) as i32 };
@@ -788,6 +813,7 @@ fn create_window() -> Result<(HWND, u32), Box<dyn std::error::Error>> {
         if hwnd.is_null() {
             return Err(std::io::Error::last_os_error().into());
         }
+        windows_sys::Win32::UI::Shell::DragAcceptFiles(hwnd, 1);
         let dpi = GetDpiForWindow(hwnd).max(96);
         let s = dpi as f64 / 96.0;
         let mut r = RECT { left: 0, top: 0, right: (DEFAULT_SIZE.0 as f64 * s).round() as i32, bottom: (DEFAULT_SIZE.1 as f64 * s).round() as i32 };

@@ -384,7 +384,7 @@ impl View {
 
     /// The pane whose screen is under a surface point, below its header, when the list does not
     /// lie over it there.
-    fn screen_under(&self, at: (f64, f64)) -> Option<PaneId> {
+    pub(super) fn screen_under(&self, at: (f64, f64)) -> Option<PaneId> {
         let id = self.pane_under(at)?;
         let body = self.arrangement().tile(id).body;
         self.inside(at, body).then_some(id)

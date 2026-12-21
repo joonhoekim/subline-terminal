@@ -298,7 +298,8 @@ impl View {
             headings: &over.headings,
         });
         let content = scene::Content { size: self.buffer_size(), panes, chrome: &chrome, labels: &labels, side, panel: over.panel.as_ref() };
-        let frame = scene::build(atlas, texture, &mut self.shared.fonts, &self.shared.palette, &content);
+        let mut frame = scene::build(atlas, texture, &mut self.shared.fonts, &self.shared.palette, &content);
+        self.draw_attachments(&mut frame);
         self.frames += 1;
         self.shared.dirty = false;
         frame

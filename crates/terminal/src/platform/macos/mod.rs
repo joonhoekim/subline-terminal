@@ -290,9 +290,14 @@ impl App {
                 board.setString_forType(&NSString::from_str(&text), unsafe { NSPasteboardTypeString });
             }
             Effect::Paste(_) => {
+                let board = NSPasteboard::generalPasteboard();
+                if let Some(source) = view::picture(&board)
+                    && source.paste(&mut w.view, None)
+                {
+                    return;
+                }
                 // Safety: the pasteboard type is AppKit's constant.
-                let text = NSPasteboard::generalPasteboard().stringForType(unsafe { NSPasteboardTypeString });
-                if let Some(text) = text {
+                if let Some(text) = board.stringForType(unsafe { NSPasteboardTypeString }) {
                     w.view.paste(text.to_string());
                 }
             }
