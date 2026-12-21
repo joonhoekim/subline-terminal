@@ -905,6 +905,7 @@ mod tests {
         choose(&mut s, "ui.edition");
         s.edit();
         key(&mut s, Keysym::Down, None, Modifiers::default());
+        key(&mut s, Keysym::Down, None, Modifiers::default());
         let (rows, canvas) = rows_of(&s, 24, 32);
         let saved = rows.iter().find(|r| r.contains("custom") && r.contains('●')).expect("saved edition");
         assert!(!saved.contains('▌'));
@@ -914,7 +915,7 @@ mod tests {
         assert!(rows[title + 2].contains("Aa"));
         assert!(rows[title + 3].contains("editorial · paper"));
         for row in title..=title + 3 {
-            assert_eq!(canvas.at(row, 21), Some(Hit::Theme(1)));
+            assert_eq!(canvas.at(row, 21), Some(Hit::Theme(2)));
             assert_eq!(canvas.at(row, 22), None, "the scrollbar is outside the card");
         }
     }

@@ -220,7 +220,7 @@ fn the_edition_list_changes_only_the_preview_until_enter() {
     press_key(&mut rig, Keysym::Return);
     press_key(&mut rig, Keysym::Down);
     press_key(&mut rig, Keysym::Return);
-    assert_eq!(rig.view.shared.config.edition, crate::edition::Edition::Editorial);
+    assert_eq!(rig.view.shared.config.edition, crate::edition::Edition::Classic);
 }
 
 #[test]

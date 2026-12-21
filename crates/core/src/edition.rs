@@ -10,6 +10,7 @@ choice! {
     pub(crate) enum Edition {
         #[default]
         Custom = "custom",
+        Classic = "classic",
         Editorial = "editorial",
         EditorialNight = "editorial-night",
         Workstation = "workstation",
@@ -26,6 +27,9 @@ impl Edition {
     pub(crate) fn defaults(self) -> Config {
         let (style, body, title, size, line, width, theme) = match self {
             Self::Custom => return Config::default(),
+            Self::Classic => {
+                return Config { edition: self, font: Some("D2Coding".into()), color_theme: "ayu-dark".into(), ..Config::default() };
+            }
             Self::Gameboy => (Style::Gameboy, "NeoDunggeunmo", "NeoDunggeunmo", 16.0, 1.25, 264.0, "gameboy"),
             Self::Silence => (Style::Silence, "Iosevka", "Helvetica Neue", 16.0, 1.42, 224.0, "silence"),
             Self::Garden => (Style::Garden, "Iosevka", "Georgia", 17.0, 1.38, 276.0, "garden"),
