@@ -56,6 +56,7 @@ mod session;
 mod sidebar;
 use sidebar::SidePoint;
 mod instruments;
+mod slc;
 mod split;
 #[cfg(test)]
 mod tests;
@@ -275,6 +276,7 @@ pub struct View {
     focus_transition: Option<FocusTransition>,
     /// The views left, one for each tree, the latest first: their layouts, the panes detached.
     views: Vec<panes::Kept>,
+    slc: slc::Slc,
     /// The session whose tree's other sessions the window shows as they come and go.
     following: Option<Following>,
     /// The focused pane's session, and the one that had the focus before it (`last-session`).
@@ -323,6 +325,7 @@ impl View {
             state_file: config::state_path(),
             font_size,
             window_title: String::new(),
+            slc: slc::Slc::new(machine.is_none()),
             machine,
             reaching: None,
             frames: 0,
@@ -337,7 +340,7 @@ impl View {
             embedded: false,
             palette: None,
             page: None,
-            sidebar: Sidebar { list, expanded, drawer: false, focused: false, browse: None },
+            sidebar: Sidebar { list, expanded, slc_expanded: false, in_slc: false, drawer: false, focused: false, browse: None },
             exe: std::env::current_exe().map(|p| (p.clone(), proto::program::stamp(&p))).unwrap_or_default(),
             exit: false,
             shown: Shown::default(),

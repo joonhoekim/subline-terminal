@@ -93,6 +93,7 @@ impl View {
         }
         match notice {
             Notice::Attached { name } => {
+                self.slc.attached(self.panes.all[&id].conn.id(), &name, &self.sidebar.list.sessions);
                 if id == self.panes.focus {
                     if let Some(current) = self.page.as_mut().and_then(|p| p.current.as_mut()) {
                         current.clone_from(&name);
@@ -130,6 +131,11 @@ impl View {
                     self.conns.window.send(&Request::List);
                 }
                 self.changed();
+            }
+            Notice::Error(err) if self.slc.opening == Some(self.panes.all[&id].conn.id()) => {
+                self.session_answered(id);
+                self.back_from_slc(false);
+                self.failed(err);
             }
             // A pane whose session never came (gone, or a name taken) closes, and says why.
             Notice::Error(err) if self.panes.all.len() > 1 && self.panes.all[&id].screen.is_none() => self.close_pane(id, Some((err, Tone::Alarm))),
@@ -302,6 +308,9 @@ impl View {
     /// The environment new sessions start with, which the window tells the daemon: this one's
     /// own when it was given one (`KEY=value` each), else the program's.
     pub fn set_env(&mut self, env: Vec<Vec<u8>>) {
+        if self.machine.is_none() && !self.embedded {
+            self.slc.set_env(&env);
+        }
         self.env = Some(env);
         self.send_env();
     }

@@ -197,7 +197,7 @@ impl Conn {
         self.id == id && self.stream.is_some()
     }
 
-    #[cfg(test)]
+    /// The connection awaiting a session switch.
     pub(super) fn id(&self) -> ConnId {
         self.id
     }

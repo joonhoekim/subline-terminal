@@ -32,7 +32,7 @@ The topbar shows the current session in place of the window's title. There is no
 
 What it shows:
 
-- From the left, `[sidebar button] [remote] name · folder · running program · Ended (code N)`. The last part is there only when the session has ended.
+- From the left, `[sidebar button] [remote] [slc] name · folder · running program · Ended (code N)`. The last part is there only when the session has ended.
 - When the program tells its progress (OSC 9;4, [Programs](programs.md)), the progress is written beside the program's name and also drawn as a bar along the topbar's lower side.
 - While the sidebar is collapsed it also shows a summary of the badges of the sessions this window does not show: the number of sessions that are waiting, done or error (`? 2`), bells and notifications (`! 2`), unseen output (`• 2`).
 - While one pane is shown alone, the mark of that is here too ([Panes](panes.md)).
@@ -47,9 +47,10 @@ The buttons:
 
 - The button at the left end collapses the sidebar and brings it back.
 - The remote, right of the sidebar button, is which machine's daemon the window is attached to. On a window on another machine it is `⇄ HOST` on the accent colour (with ` · connecting again` while it connects again), and on this machine's a button shaped as a screen. Pressing it brings up [Opening a remote window](#opening-a-remote-window).
+- A local desktop window that can run slc has an `slc` button beside the remote button. It starts `slc --window` directly in the home folder and keeps the previous pane layout. Each window tracks its own session by ID so a reused name cannot select another session. The name starts with `slc-view-` so slc can omit its own sessions. The session sidebar starts collapsed in slc. The window remembers its expansion separately in each view.
 - At the right are the buttons for splitting, the command history, find and the command palette (`>_`). When the window decorations are `client`, the close button comes to the right of them.
 - When there are two panes or more, a button for folding panes and one for resizing them come to the left of the split button. Pressing them is the same as `fold-panes` and `resize-panes` with their keys. While the panes are [folded](panes.md#folded-panes) the folding button is lit and shows the icon that opens them. They come and go, so they are at the left end of the group, and the other buttons do not move.
-- The buttons are one set of single-colour icons that the window draws.
+- The window draws the icon buttons in a single colour.
 
 The topbar and the window decorations:
 

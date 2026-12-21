@@ -34,6 +34,7 @@ mod roles;
 mod session_list;
 mod sessions;
 mod sizing;
+mod slc;
 mod splits;
 mod stack_below;
 mod start;
@@ -140,7 +141,8 @@ impl Rig {
         let (daemon, takes, envs) = (Rc::new(RefCell::new(Vec::new())), Rc::new(Cell::new(None)), Rc::new(RefCell::new(Vec::new())));
         let let_go = Rc::new(RefCell::new(Vec::new()));
         let connector = Pairs { daemon: daemon.clone(), takes: takes.clone(), envs: envs.clone(), machine, let_go: let_go.clone() };
-        let view = View::new(start, config, Box::new(connector), abilities, (800, 400)).unwrap();
+        let mut view = View::new(start, config, Box::new(connector), abilities, (800, 400)).unwrap();
+        view.slc.program = None;
         Self { view, daemon, takes, envs, let_go, held: Modifiers::default() }
     }
 

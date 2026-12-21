@@ -306,6 +306,7 @@ impl View {
         let Some(bar) = self.topbar() else { return };
         match bar.buttons.iter().find(|(_, l)| self.inside(at, l.rect)).map(|(b, _)| *b) {
             Some(TopButton::Sidebar) => self.toggle_expanded(),
+            Some(TopButton::Slc) => self.toggle_slc(),
             Some(TopButton::Split) => {
                 self.perform(bindings::Action::Split);
             }

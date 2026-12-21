@@ -36,6 +36,13 @@ impl View {
     /// The list marks the sessions the panes show, the focused pane's strongest, and those that
     /// want looking at.
     pub(super) fn sync_list(&mut self) {
+        let in_slc = self.showing_slc();
+        if self.sidebar.in_slc != in_slc && !self.pane().name.is_empty() {
+            self.sidebar.in_slc = in_slc;
+            std::mem::swap(&mut self.sidebar.expanded, &mut self.sidebar.slc_expanded);
+            self.side_unfocus();
+            self.fit();
+        }
         let others: Vec<&Pane> = self.panes.tree.panes().iter().filter(|p| **p != self.panes.focus).filter_map(|p| self.panes.all.get(p)).collect();
         self.sidebar.list.shown = others.iter().map(|p| p.name.clone()).filter(|n| !n.is_empty()).collect();
         self.sidebar.list.alerted = others.iter().filter(|p| p.alerted).map(|p| p.name.clone()).collect();
@@ -94,6 +101,8 @@ impl View {
     /// the last pane has its exit notice.
     pub(super) fn list_came(&mut self, sessions: &[proto::SessionInfo]) {
         let change = ListChange::of(&self.sidebar.list.sessions, sessions);
+        let was_slc = self.showing_slc();
+        self.slc.listed(sessions);
         self.views_follow(&change);
         let mut away = self.sessions_went(&change.gone, sessions);
         let moved = self.parts_listed();
@@ -105,6 +114,9 @@ impl View {
             self.resized();
         }
         if let Some(id) = last {
+            if was_slc {
+                return self.back_from_slc(false);
+            }
             match self.panes.all.get_mut(&id) {
                 Some(pane) if pane.ended.is_none() => pane.gone = true,
                 _ => self.cleared(id),

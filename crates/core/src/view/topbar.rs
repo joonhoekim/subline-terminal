@@ -18,13 +18,15 @@ pub(super) enum TopButton {
     History,
     Find,
     Remote,
+    Slc,
     More,
     Close,
 }
 
 impl TopButton {
-    fn icon(self) -> char {
+    fn text(self) -> String {
         match self {
+            Self::Slc => return "slc".into(),
             Self::Sidebar => crate::boxes::SIDEBAR,
             Self::Fold => crate::boxes::FOLD,
             Self::Resize => crate::boxes::RESIZE,
@@ -35,6 +37,7 @@ impl TopButton {
             Self::More => crate::boxes::PALETTE,
             Self::Close => crate::boxes::CLOSE,
         }
+        .into()
     }
 
     /// What the probe calls it.
@@ -44,6 +47,7 @@ impl TopButton {
             Self::Fold => "fold",
             Self::Resize => "resize",
             Self::Remote => "remote",
+            Self::Slc => "slc",
             Self::Split => "split",
             Self::History => "history",
             Self::Find => "find",
@@ -52,8 +56,9 @@ impl TopButton {
         }
     }
 
-    fn action(self) -> bindings::Action {
-        match self {
+    fn action(self) -> Option<bindings::Action> {
+        Some(match self {
+            Self::Slc => return None,
             Self::Sidebar => bindings::Action::Sidebar,
             Self::Fold => bindings::Action::FoldPanes,
             Self::Resize => bindings::Action::ResizePanes,
@@ -63,7 +68,7 @@ impl TopButton {
             Self::Find => bindings::Action::Find,
             Self::More => bindings::Action::Palette,
             Self::Close => bindings::Action::CloseWindow,
-        }
+        })
     }
 }
 
@@ -90,8 +95,8 @@ impl View {
         if self.shared.config.decorations == config::Decorations::Client {
             right.push(TopButton::Close);
         }
-        // The list's button and the remote at the left, the rest at the right.
-        let step = h.min(((w - lead).max(0.0) / (right.len() + 2) as f32).floor());
+        let slc = self.offers_slc();
+        let (step, slc_w) = button_widths((w - lead).max(0.0), right.len() + 2, h, slc.then_some(5.0 * cw));
         let unit = ui.px(1.0);
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
         let idle = if pocket {
@@ -111,7 +116,8 @@ impl View {
             })
         };
         let button = |at: f32, which: TopButton| {
-            let on = which == TopButton::Fold && self.others_folded();
+            let unfold = which == TopButton::Fold && self.others_folded();
+            let on = unfold || which == TopButton::Slc && self.showing_slc();
             let selected = on || self.pointer.pressed.or(self.pointer.hover) == Some(Target::Top(which));
             let bg = if pocket && selected {
                 p.foreground
@@ -120,7 +126,7 @@ impl View {
             } else {
                 idle
             };
-            let icon = if on { crate::boxes::UNFOLD } else { which.icon() };
+            let text = if unfold { crate::boxes::UNFOLD.into() } else { which.text() };
             let inset = if pocket {
                 ui.px(5.0)
             } else if machine {
@@ -128,7 +134,8 @@ impl View {
             } else {
                 0.0
             };
-            let rect = Rect::new(at, 0.0, step, h).inset(inset);
+            let width = if which == TopButton::Slc { slc_w } else { step };
+            let rect = Rect::new(at, 0.0, width, h).inset(inset);
             let fg = if pocket && selected {
                 p.background
             } else if self.styled() && (on || which == TopButton::Sidebar) {
@@ -136,7 +143,9 @@ impl View {
             } else {
                 p.foreground
             };
-            (which, Label { lettering: Lettering::Icon(ui.style), text: icon.into(), rect, bg, fg, bold: true, alpha: 1.0 })
+            let lettering =
+                if which == TopButton::Slc { Lettering::Text { size: ui.px(13.0).min(rect.w * 0.5), mono: true } } else { Lettering::Icon(ui.style) };
+            (which, Label { lettering, text, rect, bg, fg, bold: true, alpha: 1.0 })
         };
         let mut buttons = vec![button(lead, TopButton::Sidebar)];
         // Beside the list's button, which machine the window is on: the host in the accent on a
@@ -154,10 +163,14 @@ impl View {
         };
         let remote_w = remote.1.rect.w;
         buttons.push(remote);
+        let mut left = lead + step + remote_w;
+        if slc {
+            buttons.push(button(lead + step * 2.0, TopButton::Slc));
+            left = lead + step * 2.0 + slc_w;
+        }
         for (i, which) in right.iter().rev().enumerate() {
             buttons.push(button(w - step * (i + 1) as f32, *which));
         }
-        let left = lead + step + remote_w;
         let room = (w - left - step * right.len() as f32 - cw).max(0.0);
         let info = self.shown_info();
         let pane = self.pane();
@@ -306,10 +319,16 @@ impl View {
         let Some(Target::Top(which)) = self.pointer.hover.filter(|_| self.pointer.tip.is_some_and(|(_, shown)| shown)) else { return None };
         let bar = self.topbar()?;
         let (_, button) = bar.buttons.iter().find(|(b, _)| *b == which)?;
-        let name = (lang::t().action)(which.action());
-        let text = match self.shared.config.keys.short_of(which.action()) {
-            Some(key) => format!("{name}  {key}"),
-            None => name.to_owned(),
+        let text = if let Some(action) = which.action() {
+            let name = (lang::t().action)(action);
+            match self.shared.config.keys.short_of(action) {
+                Some(key) => format!("{name}  {key}"),
+                None => name.to_owned(),
+            }
+        } else if self.showing_slc() {
+            lang::t().slc_back.to_owned()
+        } else {
+            lang::t().slc_show.to_owned()
         };
         let ui = self.ui();
         let (cw, ch) = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height));
@@ -321,6 +340,14 @@ impl View {
         let bg = p.background.map(|c| c + (1.0 - c) * 0.16);
         Some(Label { lettering: ui.text(14.0, false), text, rect, bg: if self.styled() { ui.surface } else { bg }, fg: p.foreground, bold: false, alpha: 0.97 })
     }
+}
+
+/// The icons keep their square when there is room. The text button can use spare width,
+/// but in a narrow window it shares the available width with the icons.
+fn button_widths(room: f32, icons: usize, height: f32, text: Option<f32>) -> (f32, f32) {
+    let slots = icons + usize::from(text.is_some());
+    let step = height.min((room / slots as f32).floor());
+    (step, text.map_or(0.0, |w| w.max(height).min(room - icons as f32 * step)))
 }
 
 /// The topbar's words after the name (` · folder · program · ended`) in `room` pixels beside
@@ -359,7 +386,18 @@ fn last_folders(path: &str, n: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{fit_parts, last_folders};
+    use super::{button_widths, fit_parts, last_folders};
+
+    #[test]
+    fn slc_shares_a_narrow_topbar_without_displacing_the_window_controls() {
+        assert_eq!(button_widths(600.0, 9, 40.0, None), (40.0, 0.0));
+        assert_eq!(button_widths(600.0, 9, 40.0, Some(50.0)), (40.0, 50.0));
+        for width in 10..420 {
+            let (step, text) = button_widths(width as f32, 9, 40.0, Some(50.0));
+            assert!(step >= 1.0 && text >= step);
+            assert!(step * 9.0 + text <= width as f32);
+        }
+    }
 
     #[test]
     fn the_topbars_folder_is_its_last_folders_when_the_settings_ask() {

@@ -82,7 +82,7 @@ impl View {
     /// The view shown left: kept as its layout, the latest first, and every pane but the
     /// focused one closed, which stays alone in a tree of the settings' mode to show what comes
     /// next.
-    fn leave_view(&mut self) {
+    pub(super) fn leave_view(&mut self) {
         self.commit_preedit();
         let mut saved = self.kept();
         if saved.retain(|n| !n.is_empty()) {
