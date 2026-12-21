@@ -140,6 +140,39 @@ fn waiting_group() -> Picker {
 }
 
 #[test]
+fn a_finished_lead_shows_the_waiting_descendant_even_when_filtered_or_folded() {
+    let mut p = Picker::default();
+    let mut list = crate::tree::tests::listed(&["lead", "mid<lead", "child<mid", "other"]);
+    list[0].status = Some(subline_terminal_proto::Status { state: Activity::Done, note: "finished".into(), since_ms: 0 });
+    list[2].status = Some(subline_terminal_proto::Status { state: Activity::Waiting, note: "permission".into(), since_ms: 0 });
+    p.set_sessions(list);
+    p.fold("lead", true);
+    let (row, _) = find(&p, "lead");
+    let detail = &side(&p)[row + 1];
+    assert!(detail.contains("? ← child") && detail.contains("?1") && !detail.contains("finished"), "{detail}");
+    assert_eq!(p.own_activity(&p.sessions[0]), None);
+    assert_eq!(p.waiting_after("other").as_deref(), Some("child"));
+    typing(&mut p, "lead");
+    let (row, _) = find(&p, "○ lead");
+    assert!(side(&p)[row + 1].contains("? ← child"));
+    p.simple = true;
+    assert!(side(&p)[row].contains('?'));
+}
+
+#[test]
+fn moving_a_monitored_program_moves_its_mark_before_the_next_list() {
+    let mut p = Picker::default();
+    let mut list = crate::tree::tests::listed(&["first", "job<first", "second"]);
+    list[1].program = Some("make".into());
+    p.set_sessions(list);
+    let detail = |p: &Picker, name| side(p)[find(p, name).0 + 1].clone();
+    assert!(detail(&p, "first").contains("◉ ← job"));
+    assert!(p.reparent("job", Some("second")).is_some());
+    assert!(!detail(&p, "first").contains('◉'));
+    assert!(detail(&p, "second").contains("◉ ← job"));
+}
+
+#[test]
 fn left_folds_the_group_chosen_and_what_is_drawn_counts_its_row_alone() {
     let mut p = waiting_group();
     key(&mut p, Keysym::Home, None, false, false);

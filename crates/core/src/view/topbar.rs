@@ -201,8 +201,9 @@ impl View {
             let others = self.sidebar.list.sessions.iter().filter(|s| !self.shows(&s.name));
             let (mut asking, mut bells, mut unseen) = (0, 0, 0);
             for s in others {
-                match (crate::activity::shown(s), s.bell, s.unseen) {
-                    (Some((proto::Activity::Waiting | proto::Activity::Done | proto::Activity::Error, _)), ..) => asking += 1,
+                use proto::activity::State;
+                match (self.sidebar.list.own_activity(s), s.bell, s.unseen) {
+                    (Some(State::Waiting | State::Done | State::Error), ..) => asking += 1,
                     (_, true, _) => bells += 1,
                     (_, false, true) => unseen += 1,
                     _ => {}
@@ -226,7 +227,15 @@ impl View {
         } else {
             (name, cwd)
         };
-        let name = if pocket { format!("▶ {name}") } else { name };
+        let name = if let Some(i) = info.and_then(|s| self.sidebar.list.indicator(s))
+            && let Some(source) = &i.source
+        {
+            format!("{} {name} {source}", i.mark)
+        } else if pocket {
+            format!("▶ {name}")
+        } else {
+            name
+        };
         let rest = fit_parts([cwd, program, ended], &name, &marks, room, cw);
         let name_w = (width(&name) + 2.0 * cw).min(room);
         let rest_w = width(&rest).min((room - name_w).max(0.0));

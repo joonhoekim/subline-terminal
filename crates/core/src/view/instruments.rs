@@ -1,6 +1,7 @@
 //! The Workstation totals and the Instrument pane selector read the same status as the sessions list.
 
 use super::*;
+use proto::activity::State;
 
 impl View {
     pub(super) fn instruments(&self, a: &Arrangement) -> Vec<Label> {
@@ -24,13 +25,13 @@ impl View {
         labels.push(text(grid, right, r.right() - right, p.foreground));
         let mut counts = [0usize; 4];
         for session in &self.sidebar.list.sessions {
-            let Some((activity, _)) = crate::activity::shown(session) else { continue };
+            let Some(activity) = self.sidebar.list.own_activity(session) else { continue };
             counts[match activity {
-                proto::Activity::Busy => 0,
-                proto::Activity::Waiting => 1,
-                proto::Activity::Done => 2,
-                proto::Activity::Error => 3,
-                proto::Activity::Idle => continue,
+                State::Working => 0,
+                State::Waiting => 1,
+                State::Done => 2,
+                State::Error => 3,
+                State::Idle | State::Monitoring => continue,
             }] += 1;
         }
         let colours = [ui.accent, p.rgb(tui::YELLOW), p.rgb(tui::GREEN), p.rgb(tui::RED)];
@@ -110,15 +111,8 @@ impl View {
         let pane = &self.panes.all[&id];
         let info = self.info_of(id);
         let progress = info.and_then(|i| i.progress);
-        let activity = info.and_then(crate::activity::shown).map(|s| s.0);
-        let state = match activity {
-            Some(proto::Activity::Busy) => Some(0),
-            Some(proto::Activity::Waiting) => Some(1),
-            Some(proto::Activity::Done) => Some(2),
-            Some(proto::Activity::Error) => Some(3),
-            _ => None,
-        };
-        let lamp = if active { ink } else { state.map_or(ui.muted, |i| [ui.accent, p.rgb(tui::YELLOW), p.rgb(tui::GREEN), p.rgb(tui::RED)][i]) };
+        let status = info.and_then(|i| self.sidebar.list.indicator(i));
+        let lamp = if active { ink } else { status.map_or(ui.muted, |i| p.rgb(i.colour)) };
         let tag = |rect, text, fg, size, mono| Label { rect, text, fg, bg, lettering: ui.text(size, mono), alpha: 0.0, bold: true };
         let dial = Rect::new(r.x + ui.px(10.0), r.y + ui.px(10.0), ui.px(40.0), ui.px(40.0));
         if let Some(progress) = progress.filter(|p| p.kind != proto::ProgressKind::Indeterminate) {
@@ -133,7 +127,20 @@ impl View {
         let title = Rect::new(x, r.y + ui.px(5.0), w, ui.px(24.0));
         out.push(Label { text: pane.name.clone(), rect: title, lettering: ui.inline(16.0, false, 0.0, false), bg, fg: ink, bold: true, alpha: 0.0 });
         let tile = a.tile(id);
-        let mut value = state.map(|i| lang::t().meter_labels[i].to_string()).unwrap_or_default();
+        let mut value = status.map_or_else(String::new, |i| {
+            if let Some(source) = &i.source {
+                return format!("{} {source}", i.mark);
+            }
+            let labels = lang::t().meter_labels;
+            match i.state {
+                State::Working => labels[0],
+                State::Waiting => labels[1],
+                State::Done => labels[2],
+                State::Error => labels[3],
+                State::Monitoring | State::Idle => i.mark,
+            }
+            .to_owned()
+        });
         if let Some(progress) = progress {
             if !value.is_empty() {
                 value.push_str("  ");

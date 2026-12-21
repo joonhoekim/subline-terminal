@@ -1,4 +1,4 @@
-use subline_terminal_proto::{Exit, SessionId};
+use subline_terminal_proto::{Activity, Exit, SessionId};
 
 use super::*;
 

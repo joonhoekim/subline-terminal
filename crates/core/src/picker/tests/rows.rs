@@ -76,6 +76,7 @@ fn lines_said_before_the_status_changed_are_faint_and_the_folder_said_shows() {
     use subline_terminal_proto::{Activity, Status, Teller, Telling, flags};
     let told = |changed_ms| Some(Telling { by: Teller::Command, group: 1, changed_ms });
     let said = |name: &str, changed_ms| SessionInfo {
+        id: SessionId(changed_ms),
         title: String::new(),
         tail: vec![format!("{name} passed")],
         said_ms: Some(100),
@@ -148,6 +149,7 @@ fn a_sessions_second_row_says_what_it_is_doing_before_its_title() {
     let mut p = picker();
     let said = |state, note: &str| Some(subline_terminal_proto::Status { state, note: note.into(), since_ms: 0 });
     let mut build = session("build", 0, None);
+    build.id = SessionId(1);
     build.status = said(Activity::Waiting, "permission");
     p.set_sessions(vec![session("main", 1, None), build.clone()]);
     let (row, _) = find(&p, "build");
@@ -165,7 +167,8 @@ fn the_session_that_waits_comes_before_one_finished_one_that_rang_and_one_unseen
     let mut p = picker();
     let said =
         |name: &str, state| SessionInfo { status: Some(subline_terminal_proto::Status { state, note: String::new(), since_ms: 0 }), ..session(name, 0, None) };
-    let all = |more: Vec<SessionInfo>| [vec![session("main", 1, None)], more].concat();
+    let all =
+        |more: Vec<SessionInfo>| std::iter::once(session("main", 1, None)).chain(more).zip(1..).map(|(s, id)| SessionInfo { id: SessionId(id), ..s }).collect();
     p.set_sessions(all(vec![session("a", 0, None), session("b", 0, None)]));
     assert_eq!(p.waiting_after("main"), None, "none wants looking at");
     p.set_sessions(all(vec![SessionInfo { unseen: true, ..session("a", 0, None) }, SessionInfo { bell: true, ..session("b", 0, None) }]));

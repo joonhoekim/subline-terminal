@@ -50,7 +50,7 @@ pub fn claude_event(input: &Value, here: &Path) -> Hook {
             Some(file) => (status(Activity::Busy, Note::Edited(file.to_owned(), here.to_owned())), None),
             None => (status(Activity::Busy, Note::Keep), None),
         },
-        "Stop" => (status(Activity::Idle, Note::Keep), None),
+        "Stop" => (status(Activity::Done, Note::Keep), None),
         // The turn ended on an error (the API's).
         "StopFailure" => (status(Activity::Error, Note::Keep), None),
         "Notification" => match input["notification_type"].as_str() {
@@ -177,7 +177,7 @@ mod tests {
             event(json!({ "hook_event_name": "UserPromptSubmit", "prompt": "x" })),
             Hook { status: status(Activity::Busy, Note::Set(String::new())), peers: Some(true), say: Some("› x\n".into()) }
         );
-        assert_eq!(event(json!({ "hook_event_name": "Stop" })), Hook { status: status(Activity::Idle, Note::Keep), peers: None, say: None });
+        assert_eq!(event(json!({ "hook_event_name": "Stop" })), Hook { status: status(Activity::Done, Note::Keep), peers: None, say: None });
         let stopped = event(json!({ "hook_event_name": "Stop", "last_assistant_message": "Done.\n\n- a\n- b\n" }));
         assert_eq!(stopped.say.as_deref().map(last_lines), Some(vec!["Done.".to_owned(), "- a".into(), "- b".into()]), "what it answered");
         let asks = event(json!({ "hook_event_name": "Notification", "notification_type": "permission_prompt", "message": "Claude needs your permission" }));

@@ -242,7 +242,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 - 세션이 많거나 창이 작으면 사이드바 맨 위의 `Simple`을 누른다: 세션마다 이름과 시간만 한 행에 보인다. 다시 누르면 돌아온다.
 - 목록은 트리다: 옆에 띄운 세션은 부른 세션 아래에 들여 쓰여 보인다([사이드바의 트리](#사이드바의-트리)). 같은 자리의 세션끼리는 돌고 있는 세션 먼저, 만든 순서다. 안 본 출력, 벨, 알림(OSC 9 등)이 배지로 붙는다.
 - 순서는 바꿀 수 있다: 세션을 끌어 놓거나(마우스와 펜은 누른 채 끌고, 손가락은 길게 눌러 메뉴가 뜬 뒤 그대로 끈다. Esc로 그만둔다) Ctrl+Shift+PageUp·PageDown을 누른다. 키는 같은 부모 아래의 돌고 있는 세션끼리만 옮기고, 찾는 말이 있는 동안은 옮기지 않는다. 순서는 데몬이 가져서 모든 창, `ls`, Ctrl+1~9가 같이 따르고 핫 리스타트 뒤에도 남는다.
-- 세션의 둘째 줄은 프로그램이 알린 상태로 시작한다: `▸` busy, `?` waiting, `✓` done, `✕` error. 그 뒤는 진행률(`40%`), 알린 메모 순이다(메모는 상태 표시가 있을 때만 보인다). 메모가 보이지 않으면 제목이고, 제목이 없거나 제목이 이름 자리에 보이는 세션은 폴더다.
+- 세션의 상태는 `▸` working, `◉` monitoring, `?` waiting, `✓` done, `✕` error로 표시한다. 자식 세션의 상태가 보일 때는 메모 자리에 `← 세션 이름`이 나온다. 리드의 작업이 끝나도 멤버가 일하면 working, 백그라운드 명령만 남으면 monitoring이다. 대기 건수와 다음 대기 세션으로 이동할 때는 실제로 기다리는 세션만 센다.
 - 세션을 여럿 골라 한꺼번에 끝낼 수 있다. Shift를 누른 채 세션을 누르면 보고 있는 세션(또는 마지막에 그냥 누른 세션)부터 그 세션까지 모두 고르고, Ctrl(macOS는 Cmd, 거기서 Ctrl+누름은 오른쪽 버튼이다)을 누른 채 누르면 그 세션 하나를 더 고르거나 뺀다(처음 고를 때는 보고 있는 세션도 함께 고른다). 목록이 키를 가진 동안 Shift+↑↓도 고른다. 고른 세션은 `✓`와 짙은 바탕으로 보인다. 고른 세션 가운데 하나를 오른쪽 버튼으로 누르면 [고른 세션 모두 종료]가 나오고, 목록의 끝내기 키(Ctrl+X, Delete)도 한 번 묻고 모두 끝낸다. 그냥 누르거나 Esc를 누르거나 키가 터미널로 돌아가면 고른 것이 풀린다.
 - 세션이 자리보다 많으면 목록 오른쪽 변에 스크롤바가 보인다(위치만 보이고 끌지는 못한다). 휠, 트랙패드의 두 손가락, 손가락으로 끌기가 목록을 넘긴다.
 - 세션을 오른쪽 버튼으로 누르면(손가락은 길게) 메뉴가 나온다: 이름 바꾸기, 종료, 새 창에서 보기, 옆에 열기(포커스된 pane의 세션에는 없다), 창에서 빼기(pane이 둘 이상인 창에서 그 세션의 pane이 있을 때), 접기·펴기(자식이 있을 때).
@@ -351,7 +351,7 @@ subline-terminal send build $'cargo test\n'   # 그 세션에서 cargo test 실�
 subline-terminal attach build                 # 그 세션을 창으로 본다
 ```
 
-`--wait [시간]`을 붙이면 보낸 뒤 세션의 출력이 오고 그 시간(기본 `500ms`, `1s`·`2m`처럼) 동안 더 오지 않을 때까지 기다린다. 그 뒤 `capture`로 읽는다. 셸의 명령이면 그 명령이 끝날 때까지 기다리는 `exec`가 맞고, `--wait`는 REPL처럼 프롬프트를 표시하지 않는 프로그램에 쓴다. 입력의 echo도 출력이므로, 말없이 오래 계산하는 프로그램에는 시간을 넉넉히 준다. spinner처럼 쉬지 않고 그리는 프로그램(Claude Code 등)은 잠잠해지지 않으니 `wait NAME --for idle,waiting`을 쓴다. `--timeout`(기본 1분)이 지나면 코드 124로 끝나고, 세션이 끝나면 곧 끝난다. 기다리는 동안 세션의 이름이 바뀌거나 세션이 목록에서 사라지면 오류다.
+`--wait [시간]`을 붙이면 보낸 뒤 세션의 출력이 오고 그 시간(기본 `500ms`, `1s`·`2m`처럼) 동안 더 오지 않을 때까지 기다린다. 그 뒤 `capture`로 읽는다. 셸의 명령이면 그 명령이 끝날 때까지 기다리는 `exec`가 맞고, `--wait`는 REPL처럼 프롬프트를 표시하지 않는 프로그램에 쓴다. 입력의 echo도 출력이므로, 말없이 오래 계산하는 프로그램에는 시간을 넉넉히 준다. spinner처럼 쉬지 않고 그리는 프로그램(Claude Code 등)은 잠잠해지지 않으니 `wait NAME --for idle,waiting,done,error`을 쓴다. `--timeout`(기본 1분)이 지나면 코드 124로 끝나고, 세션이 끝나면 곧 끝난다. 기다리는 동안 세션의 이름이 바뀌거나 세션이 목록에서 사라지면 오류다.
 
 ```sh
 subline-terminal send py $'print(sum(range(10)))\n' --wait
@@ -490,9 +490,11 @@ subline-terminal say                               # 다시 화면의 끝을 보
 - 한 세션 트리의 동시 작업과 잠금 대기를 브라우저에서 보려면 저장소의 [Work map 예제](testing.ko.md#work-map)를 쓴다.
 - JSON을 읽는 쪽은 모르는 필드와 모르는 `event`를 무시한다. 한 버전 안에서 필드는 더해지기만 한다([바깥 프로그램이 읽는 JSON](design/protocol.ko.md#바깥-프로그램이-읽는-json)).
 
-어떤 에이전트든 제 hook 체계에서 이 명령들을 부르면 된다: 시작할 때 `status idle ''`와 `peers`, 프롬프트마다 `status busy`와 `peers --changed`(찍은 것을 맥락에 넣는다), 파일을 쓴 뒤 `status busy --edited FILE`, 끝나면 `status idle`.
+어떤 에이전트든 자체 hook에서 이 명령들을 부를 수 있다. 시작할 때 `status idle ''`와 `peers`, 프롬프트마다 `status busy`와 `peers --changed`(출력을 맥락에 넣는다), 파일을 쓴 뒤 `status busy --edited FILE`, 턴을 마치면 `status done`을 실행한다.
 
-Claude Code에는 그것을 한 번에 하는 `subline-terminal hook claude`가 있다. hook의 JSON(stdin)을 읽어 위와 같이 한다(권한·질문·계획의 승인을 기다릴 때 waiting, API 오류로 끝나면 error, 세션이 끝나면 `status clear`). 세션의 터미널에서 대화형으로 도는 Claude Code만 상태를 알린다: 그 안에서 돈 `claude -p`나, 세션에서 띄운 편집기의 Claude 패널은 알리지 않는다. Claude Code는 상태를 터미널에도 직접 알리므로(OSC 7501) hook은 그것이 닿지 않을 때(tmux 안, 이전 버전)의 보완이고, 메모(고친 파일)와 `peers`는 hook으로만 온다. `~/.claude/settings.json`:
+Claude Code용 `subline-terminal hook claude`는 표준 입력으로 hook의 JSON을 읽는다. 턴을 정상적으로 마치면(`Stop`) `done`, API 오류로 끝나면(`StopFailure`) `error`를 알린다. 뒤늦게 온 `Stop`은 이미 알린 `error`를 바꾸지 않는다. 권한이나 답변, 계획 승인을 기다리면 `waiting`, 대기 알림을 받거나 사용자가 도구 실행을 중단하면 `idle`을 알린다. 세션이 끝나면 `status clear`를 실행한다.
+
+세션의 터미널에서 대화형으로 실행하는 Claude Code만 hook으로 상태를 알린다. 그 안에서 실행한 `claude -p`나 편집기의 Claude 패널은 알리지 않는다. Claude Code는 상태를 터미널에도 직접 알리므로(OSC 7501) hook은 이 보고가 터미널에 닿지 않을 때(tmux 안, 이전 버전)도 상태를 알린다. 메모(고친 파일)와 `peers`는 hook으로만 온다. `~/.claude/settings.json`에 다음과 같이 설정한다.
 
 ```json
 {

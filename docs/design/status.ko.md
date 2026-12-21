@@ -92,6 +92,14 @@
 - 프로그램으로 띄운 세션(`run`)에는 앞에 있을 셸이 없다. 그 프로그램이 도는 동안 앞에 있는 프로그램이므로([프로그램이 기대하는 것](programs.ko.md#폴더와-앞의-프로그램)) 첫 규칙에 해당하지 않고, 나머지 규칙으로 짐작한다.
 - Windows는 셸로 띄운 세션의 앞의 프로그램을 알지 못하므로([프로그램이 기대하는 것](programs.ko.md)) 그 세션의 짐작은 늘 idle이다. 프로그램으로 띄운 세션은 다른 플랫폼과 같이 짐작한다.
 
+## 자식 세션이 있는 목록
+
+리드가 답을 마친 뒤에도 멤버가 일하거나 질문할 수 있다. 목록은 세션을 접거나 필터링하기 전에 실행 중인 자식부터 부모까지 표시 상태를 계산한다. 세션이 직접 알린 상태와 `status`·`wait`의 판정은 그대로 둔다.
+
+- 우선순위는 waiting, error, working, monitoring 순이다. 우선순위가 같으면 자신의 상태를 쓰고, 자식끼리는 세션 번호가 작은 쪽을 쓴다. 자식의 done·idle은 부모에 표시하지 않는다.
+- 직접 알린 상태가 우선이다. 보고가 없으면 앞에서 실행 중인 프로그램의 벨·알림으로 waiting을 짐작한다. 부모가 있고 창에 붙지 않은 세션에서 에이전트 이외의 명령이 실행 중이면 monitoring으로 본다. 셸 프롬프트나 출력이 끊긴 것만으로는 monitoring이나 done이 되지 않는다.
+- 창은 다음 목록이 올 때까지 유지할 수 있는 표시만 쓴다. `ls --json`과 `ls --watch`는 목록을 출력하는 시점에 알려진 에이전트의 최근 3초 출력도 반영한다. `display_state`는 표시 상태, `display_source`는 그 상태를 낸 세션 번호, `display_inferred`는 짐작한 상태인지다. `activity`와 `status`는 각 세션의 값이다.
+
 ## OSC 7501
 
 - 프로그램이 `OSC 7501 ; state=…:msg=…:progress=… ST`로 제 상태를 알리면 데몬이 세션의 알린 상태로 넣는다.
@@ -218,9 +226,10 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
   | PostToolUse | busy. Edit·MultiEdit·Write·NotebookEdit가 받은 파일은 메모에 둔다(최근 셋) |
   | PreToolUse(AskUserQuestion·ExitPlanMode) | waiting |
   | Notification(`permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `worker_permission_prompt`, 종류 없음) | waiting |
-  | Notification(`idle_prompt`), Stop | idle |
+  | Notification(`idle_prompt`) | idle |
   | 그 밖의 Notification | 바꾸지 않는다 |
   | PostToolUseFailure | busy. 사용자가 멈춘 것이면 idle |
+  | Stop | done. hook이나 명령, OSC 7501로 이미 error를 알렸으면 뒤늦게 온 Stop은 그 상태를 바꾸지 않는다 |
   | StopFailure | error |
   | SessionEnd | 알린 상태를 지운다 |
 

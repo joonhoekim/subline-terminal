@@ -190,17 +190,9 @@ impl View {
             });
         }
         let info = self.info_of(id);
-        let doing = info.and_then(crate::activity::shown);
-        let note = info.and_then(|i| i.status.as_ref()).map(|said| said.note.as_str()).filter(|n| doing.is_some() && !n.is_empty());
-        let mark = doing.map(|(state, mark)| {
-            let colour = match state {
-                proto::Activity::Waiting => tui::YELLOW,
-                proto::Activity::Done => tui::GREEN,
-                proto::Activity::Error => tui::RED,
-                proto::Activity::Busy | proto::Activity::Idle => tui::ACCENT,
-            };
-            (mark, p.rgb(colour), true)
-        });
+        let doing = info.and_then(|i| self.sidebar.list.indicator(i));
+        let note = doing.zip(info).and_then(|(status, session)| status.note(session));
+        let mark = doing.map(|i| (i.mark, p.rgb(i.colour), true));
         let mark = if pocket && active {
             Some((mark.map_or("▶", |m| m.0), fg, true))
         } else if machine {
@@ -210,7 +202,7 @@ impl View {
                 out.push(Label::patch(lamp, mark.map_or(if active { ui.accent } else { ui.rule }, |m| m.1), 1.0));
                 x += side + cw;
             }
-            None
+            mark.filter(|_| doing.is_some_and(|i| i.source.is_some()))
         } else {
             mark
         };

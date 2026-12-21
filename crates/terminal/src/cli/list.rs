@@ -87,13 +87,28 @@ pub(super) fn all() -> Result<Vec<SessionInfo>> {
     }
 }
 
+fn list_value(list: &[SessionInfo]) -> Value {
+    let display = proto::activity::project(list, Some(now_ms()));
+    Value::Array(
+        list.iter()
+            .map(|s| {
+                let mut row = to_json(s);
+                let shown = display.get(&s.id).filter(|d| d.state.is_some());
+                row["display_state"] = json!(shown.and_then(|d| d.state).map(|state| state.word()));
+                row["display_source"] = json!(shown.map(|d| d.source));
+                row["display_inferred"] = json!(shown.is_some_and(|d| d.inferred));
+                row
+            })
+            .collect(),
+    )
+}
+
 pub fn list_json() -> Result<()> {
     let listed = match super::connect_to_running()? {
         Some(mut daemon) => sessions(&mut daemon)?,
         None => Vec::new(),
     };
-    let list: Vec<Value> = listed.iter().map(to_json).collect();
-    println!("{}", Value::Array(list));
+    println!("{}", list_value(&listed));
     Ok(())
 }
 
@@ -135,7 +150,7 @@ pub fn watch() -> Result<()> {
     let mut last = String::new();
     let mut out = std::io::stdout();
     let failed = subscribe(|list| {
-        let line = Value::Array(list.iter().map(to_json).collect()).to_string();
+        let line = list_value(&list).to_string();
         if line == last {
             return None;
         }
@@ -191,6 +206,18 @@ mod tests {
     use super::*;
     use crate::cli::fixtures::*;
     use proto::Activity;
+
+    #[test]
+    fn an_ancestors_display_keeps_its_own_report() {
+        let lead = session(1, Path::new("."), None, Some(Activity::Done));
+        let child = SessionInfo { parent: Some(lead.id), ..session(2, Path::new("."), Some("make"), None) };
+        let row = &list_value(&[lead, child])[0];
+        assert_eq!(row["activity"], "done");
+        assert_eq!(row["status"]["state"], "done");
+        assert_eq!(row["display_state"], "monitoring");
+        assert_eq!(row["display_source"], 2);
+        assert_eq!(row["display_inferred"], true);
+    }
 
     #[test]
     fn reports_include_only_the_branch_and_never_the_screen_tail() {

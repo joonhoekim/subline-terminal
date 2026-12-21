@@ -218,10 +218,10 @@ fn the_workstation_meter_counts_only_states_shown_on_the_list() {
     let mut rig = workstation();
     let status = |state| Some(proto::Status { state, note: String::new(), since_ms: 0 });
     rig.window(Notice::Sessions(vec![
-        proto::SessionInfo { status: status(proto::Activity::Busy), ..info("s") },
-        proto::SessionInfo { program: Some("build".into()), notified_ms: 2, ..info("build") },
-        proto::SessionInfo { status: status(proto::Activity::Done), ..info("done") },
-        proto::SessionInfo { status: status(proto::Activity::Error), ended: Some(Exit { code: Some(1) }), ..info("old") },
+        proto::SessionInfo { id: SessionId(1), status: status(proto::Activity::Busy), ..info("s") },
+        proto::SessionInfo { id: SessionId(2), parent: Some(SessionId(1)), program: Some("build".into()), notified_ms: 2, ..info("build") },
+        proto::SessionInfo { id: SessionId(3), status: status(proto::Activity::Done), ..info("done") },
+        proto::SessionInfo { id: SessionId(4), status: status(proto::Activity::Error), ended: Some(Exit { code: Some(1) }), ..info("old") },
         info("idle"),
     ]));
     let a = rig.view.arrangement();
@@ -232,6 +232,17 @@ fn the_workstation_meter_counts_only_states_shown_on_the_list() {
     let tile = a.tile(rig.view.panes.focus);
     assert!(meter.iter().any(|l| l.text == format!("{} × {}", tile.cols, tile.rows)));
     rig.frame();
+}
+
+#[test]
+fn the_topbar_names_the_waiting_source_and_counts_it_once() {
+    let mut rig = workstation();
+    let mut list = crate::tree::tests::listed(&["s", "mid<s", "job<mid"]);
+    list[2].status = Some(proto::Status { state: proto::Activity::Waiting, note: "permission".into(), since_ms: 0 });
+    rig.window(Notice::Sessions(list));
+    let top = rig.view.topbar().unwrap();
+    assert!(top.words.iter().any(|l| l.text == "? s ← job"));
+    assert!(top.words.iter().any(|l| l.text == "? 1"));
 }
 
 #[test]
@@ -340,6 +351,16 @@ fn settings_hide_the_selector_without_reflowing_the_panes() {
     assert_eq!(rig.view.grid_of(ids[1]), grid);
     rig.view.set_size((320, 600));
     assert!(rig.view.meter().is_none());
+}
+
+#[test]
+fn an_instrument_channel_names_the_session_it_monitors() {
+    let (mut rig, _) = deck();
+    let mut list = crate::tree::tests::listed(&["s", "t", "u", "job<u"]);
+    list[3].program = Some("make".into());
+    rig.window(Notice::Sessions(list));
+    let labels = rig.view.instruments(&rig.view.arrangement());
+    assert!(labels.iter().any(|l| l.text == "◉ ← job"));
 }
 
 #[test]

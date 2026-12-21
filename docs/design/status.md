@@ -92,6 +92,14 @@ When the program does not tell, the status is guessed from what the terminal saw
 - A session started with a program (`run`) has no shell that could be in front. While it runs, that program is the program in front ([What programs expect](programs.md#the-folder-and-the-program-in-front)), so the first rule does not apply to it, and it is guessed by the other rules.
 - Windows does not know the program in front of a session started with a shell ([What programs expect](programs.md)), so the guess for that session is always idle. A session started with a program is guessed as on the other platforms.
 
+## Lists with child sessions
+
+A lead can finish its answer while a member is still working or asking a question. The list computes the displayed state from live children up to their parents before folding or filtering. The session's report and the decisions of `status` and `wait` stay the same.
+
+- Waiting takes precedence over error, then working and monitoring. Ties favour the session itself, then the lowest source session number. A child's done or idle never transfers to its parent.
+- A direct report takes precedence for its own session. Without one, a foreground program's bell or notification can indicate waiting. A detached session with a live parent and a foreground command other than a recognised agent indicates monitoring. A shell prompt or silence alone never implies monitoring or done.
+- The window uses only marks that can stay until the next list arrives. At each snapshot `ls --json` and `ls --watch` also consider output from a recognised agent in the last three seconds. `display_state` gives the displayed state, `display_source` the session number it comes from and `display_inferred` whether it was guessed. `activity` and `status` still describe the session itself.
+
 ## OSC 7501
 
 - When a program tells its status with `OSC 7501 ; state=…:msg=…:progress=… ST`, the daemon puts it in as the session's told status.
@@ -218,9 +226,10 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
   | PostToolUse | busy. The files that Edit, MultiEdit, Write and NotebookEdit were given are put in the note (the last three) |
   | PreToolUse (AskUserQuestion, ExitPlanMode) | waiting |
   | Notification (`permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `worker_permission_prompt`, no kind) | waiting |
-  | Notification (`idle_prompt`), Stop | idle |
+  | Notification (`idle_prompt`) | idle |
   | Any other Notification | Not changed |
   | PostToolUseFailure | busy. idle when the user stopped it |
+  | Stop | done. If the hook, the command or OSC 7501 has already reported error, a late Stop leaves that error in place |
   | StopFailure | error |
   | SessionEnd | Clears the told status |
 

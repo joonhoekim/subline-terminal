@@ -476,14 +476,17 @@ impl Program {
         self.set_status(status, proto::Teller::Report);
     }
 
-    /// Saying idle leaves done and error: those go once the session is used.
+    /// Idle leaves done and error until the session is used. A hook may announce the end
+    /// of a turn after its failure has already been reported.
     fn set_status(&mut self, status: Option<(proto::Activity, String)>, by: proto::Teller) {
+        use proto::Activity::{Done, Error, Idle};
         let was = self.status.as_ref().map(|(s, _)| s.state);
-        if matches!(was, Some(proto::Activity::Done | proto::Activity::Error)) && matches!(status, Some((proto::Activity::Idle, _))) {
+        let next = status.as_ref().map(|(state, _)| *state);
+        if matches!((was, next, by), (Some(Done | Error), Some(Idle), _) | (Some(Error), Some(Done), proto::Teller::Hook)) {
             return;
         }
         let (group, now) = (self.front.group, now_ms());
-        let changed = if was == status.as_ref().map(|(state, _)| *state) { self.told_by.1 } else { now };
+        let changed = if was == next { self.told_by.1 } else { now };
         self.told_by = (by, changed);
         self.status = status.map(|(state, note)| (proto::Status { state, note, since_ms: now }, group));
     }
@@ -663,6 +666,26 @@ mod tests {
 
     use super::{Program, Redraw};
     use crate::ids::Source;
+
+    #[test]
+    fn only_a_hooks_done_leaves_a_told_error_in_place() {
+        let size = Size { cols: 8, rows: 2, cell_width: 1, cell_height: 1 };
+        let mut p = Program::ended_with(Source(1), size, &mpsc::channel().0, None);
+        for by in [Teller::Hook, Teller::Command, Teller::Report] {
+            let failure = Some((Activity::Error, "failed".into()));
+            if by == Teller::Report {
+                p.report(failure);
+            } else {
+                p.tell(failure, by, None);
+            }
+            let before = p.status.clone();
+            p.tell(Some((Activity::Done, String::new())), Teller::Hook, None);
+            assert_eq!(p.status, before);
+            assert_eq!(p.telling().unwrap().by, by);
+            p.tell(Some((Activity::Done, "fixed".into())), Teller::Command, None);
+            assert_eq!(p.status.as_ref().unwrap().0.state, Activity::Done);
+        }
+    }
 
     #[test]
     fn what_a_program_gone_from_the_front_finished_does_not_hold_off_the_nexts_idle() {

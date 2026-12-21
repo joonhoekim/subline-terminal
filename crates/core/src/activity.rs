@@ -1,22 +1,18 @@
 //! What a session does, for the lists that show it and the commands that tell it: what its
 //! program said (`subline-terminal status`), else what its terminal shows of it.
 
-use subline_terminal_proto::{Activity, Progress, ProgressKind, SessionInfo};
+use std::collections::HashMap;
 
-/// Programs taken as at work when they say nothing themselves (agents) \[잠정\]; not `node`,
-/// which most things are.
-const AT_WORK: &[&str] = &["claude", "codex", "gemini", "aider", "opencode"];
+pub use subline_terminal_proto::activity::{BUSY_MS, RANG_MS};
+use subline_terminal_proto::activity::{State, agent, project};
+use subline_terminal_proto::{Activity, Color, Progress, ProgressKind, SessionId, SessionInfo};
+
+use crate::tui;
 
 /// It said what it does, or runs a program known to work on its own.
 pub fn at_work(s: &SessionInfo) -> bool {
-    s.ended.is_none() && (s.status.is_some() || s.program.as_deref().is_some_and(|p| AT_WORK.contains(&p)))
+    s.ended.is_none() && (s.status.is_some() || s.program.as_deref().is_some_and(agent))
 }
-
-/// Output this recent is a program at work \[잠정\].
-pub const BUSY_MS: u64 = 3000;
-/// A bell or notification at most this long before the last output is still the last thing it
-/// did: a program draws its question, then rings.
-pub const RANG_MS: u64 = 1500;
 
 /// What it does, as it said, else as its terminal shows: a program writing is busy, one that
 /// rang or asked for a notification since it last wrote waits, any other idle (as is the shell
@@ -66,7 +62,7 @@ pub fn rule(s: &SessionInfo, now: u64, waited_for: bool) -> Rule {
         _ if s.ended.is_some() => Rule::Ended,
         _ if s.status.is_some() => Rule::Told,
         _ if !waited_for && s.program.is_none() => Rule::Shell,
-        _ if s.notified_ms > 0 && s.notified_ms + RANG_MS >= s.active_ms => Rule::Rang,
+        _ if s.notified_ms > 0 && s.notified_ms.saturating_add(RANG_MS) >= s.active_ms => Rule::Rang,
         _ if now.saturating_sub(s.active_ms) < BUSY_MS => Rule::Wrote,
         _ => Rule::Quiet,
     }
@@ -79,23 +75,45 @@ pub fn came_ms(s: &SessionInfo) -> u64 {
     s.status.as_ref().map_or(s.active_ms.max(s.notified_ms), |told| told.since_ms)
 }
 
-/// What a list of sessions shows of what one does: what its program said unless that is idle,
-/// and of what is guessed only waiting, which no clock changes. With its mark, a cell wide.
-pub(crate) fn shown(s: &SessionInfo) -> Option<(Activity, &'static str)> {
-    let state = match &s.status {
-        _ if s.ended.is_some() => return None,
-        Some(said) => said.state,
-        None if s.program.is_some() && s.notified_ms > 0 && s.notified_ms + RANG_MS >= s.active_ms => Activity::Waiting,
-        None => return None,
-    };
-    let mark = match state {
-        Activity::Idle => return None,
-        Activity::Busy => "▸",
-        Activity::Waiting => "?",
-        Activity::Done => "✓",
-        Activity::Error => "✕",
-    };
-    Some((state, mark))
+pub(crate) fn mark(state: State) -> Option<(&'static str, Color)> {
+    Some(match state {
+        State::Working => ("▸", tui::ACCENT),
+        State::Monitoring => ("◉", tui::ACCENT),
+        State::Waiting => ("?", tui::YELLOW),
+        State::Done => ("✓", tui::GREEN),
+        State::Error => ("✕", tui::RED),
+        State::Idle => return None,
+    })
+}
+
+/// The mark on a row or pane and, for an inherited state, the session it comes from.
+pub(crate) struct Indicator {
+    pub(crate) state: State,
+    pub(crate) own: Option<State>,
+    pub(crate) mark: &'static str,
+    pub(crate) colour: Color,
+    pub(crate) source: Option<String>,
+}
+
+impl Indicator {
+    pub(crate) fn note<'a>(&'a self, session: &'a SessionInfo) -> Option<&'a str> {
+        self.source.as_deref().or_else(|| session.status.as_ref().map(|s| s.note.as_str()).filter(|n| !n.is_empty()))
+    }
+}
+
+/// Project the whole tree before filtering or folding it. Only guesses that need no clock
+/// can stay on screen until the next list arrives.
+pub(crate) fn indicators(sessions: &[SessionInfo]) -> HashMap<SessionId, Indicator> {
+    let names: HashMap<_, _> = sessions.iter().map(|s| (s.id, s.name.as_str())).collect();
+    project(sessions, None)
+        .into_iter()
+        .filter_map(|(id, display)| {
+            let state = display.state?;
+            let (mark, colour) = mark(state)?;
+            let source = (display.source != id).then(|| format!("← {}", names[&display.source]));
+            Some((id, Indicator { state, own: display.counted(), mark, colour, source }))
+        })
+        .collect()
 }
 
 /// Its program said its last lines before the state it told last changed: they are of the work
@@ -153,14 +171,15 @@ mod tests {
     }
 
     #[test]
-    fn a_list_shows_what_was_said_and_of_guesses_only_waiting() {
+    fn a_single_row_shows_what_was_said_and_of_guesses_only_waiting() {
+        let shown = |s: &SessionInfo| indicators(std::slice::from_ref(s)).get(&s.id).map(|i| (i.state, i.mark));
         let dir = PathBuf::from("/r");
         let said = |state| shown(&session(1, &dir, Some("claude"), Some(state))).map(|(_, mark)| mark);
         assert_eq!([said(Activity::Busy), said(Activity::Waiting), said(Activity::Done), said(Activity::Error)], [Some("▸"), Some("?"), Some("✓"), Some("✕")]);
         assert_eq!(said(Activity::Idle), None);
         let quiet = session(1, &dir, Some("codex"), None);
         assert_eq!(shown(&SessionInfo { active_ms: 5000, ..quiet.clone() }), None, "writing or quiet is not told apart without a clock");
-        assert_eq!(shown(&SessionInfo { active_ms: 5000, notified_ms: 5200, ..quiet.clone() }).map(|(a, _)| a), Some(Activity::Waiting), "it rang last");
+        assert_eq!(shown(&SessionInfo { active_ms: 5000, notified_ms: 5200, ..quiet.clone() }).map(|(a, _)| a), Some(State::Waiting), "it rang last");
         assert_eq!(shown(&SessionInfo { active_ms: 5000, notified_ms: 5200, program: None, ..quiet.clone() }), None, "the shell rang");
         assert_eq!(shown(&SessionInfo { ended: Some(Exit { code: Some(0) }), ..session(1, &dir, Some("claude"), Some(Activity::Busy)) }), None);
     }

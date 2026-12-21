@@ -15,9 +15,10 @@
 //!
 //! What a key or a press comes to is a [`Choice`], which the view does.
 
+use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use subline_terminal_proto::{Activity, Color, Cursor, CursorShape, Modes, Screen, SessionInfo, flags};
+use subline_terminal_proto::{Color, Cursor, CursorShape, Modes, Screen, SessionId, SessionInfo, activity::State, flags};
 
 use crate::bindings::{Keymap, Local, Place};
 use crate::keys::{self, Key, Keysym, Modifiers};
@@ -86,6 +87,7 @@ pub(crate) enum Choice {
 #[derive(Default)]
 pub(crate) struct Picker {
     pub(crate) sessions: Vec<SessionInfo>,
+    indicators: HashMap<SessionId, crate::activity::Indicator>,
     /// The machine whose sessions these are, when it is another: on the remote button.
     pub(crate) machine: Option<String>,
     /// The session this window shows, when the list is over it: the focused pane's.
@@ -232,6 +234,20 @@ impl Picker {
         }
     }
 
+    pub(crate) fn indicator(&self, session: &SessionInfo) -> Option<&crate::activity::Indicator> {
+        self.indicators.get(&session.id)
+    }
+
+    /// Counts and navigation use a session's own activity. A child that waits counts once
+    /// even when its mark also appears on several ancestors.
+    pub(crate) fn own_activity(&self, session: &SessionInfo) -> Option<State> {
+        self.indicator(session)?.own
+    }
+
+    fn update_indicators(&mut self) {
+        self.indicators = crate::activity::indicators(&self.sessions);
+    }
+
     pub(crate) fn set_sessions(&mut self, sessions: Vec<SessionInfo>) {
         let mut chosen = self.chosen_name();
         // The one chosen ended or went: the one that comes into its place is chosen, not
@@ -239,6 +255,7 @@ impl Picker {
         let ran = |list: &[SessionInfo], name: &str| list.iter().any(|s| s.name == name && s.ended.is_none());
         let left = chosen.as_ref().is_some_and(|name| ran(&self.sessions, name) && !ran(&sessions, name)).then_some(self.selected);
         self.sessions = sessions;
+        self.update_indicators();
         self.moving.take_if(|m| !ran(&self.sessions, &m.name));
         // The rename sent went through: the one chosen is the session by its new name, and so
         // is one marked.
@@ -625,9 +642,9 @@ impl Picker {
         let rows = crate::tree::rows(&self.sessions, false);
         let running: Vec<&SessionInfo> = rows.iter().map(|r| &self.sessions[r.index]).filter(|s| s.ended.is_none()).collect();
         let from = running.iter().position(|s| s.name == name).map_or(0, |i| i + 1);
-        let wants = |s: &SessionInfo| match crate::activity::shown(s) {
-            Some((Activity::Waiting, _)) => Some(0),
-            Some((Activity::Done | Activity::Error, _)) => Some(1),
+        let wants = |s: &SessionInfo| match self.own_activity(s) {
+            Some(State::Waiting) => Some(0),
+            Some(State::Done | State::Error) => Some(1),
             _ if s.bell => Some(2),
             _ if s.unseen => Some(3),
             _ => None,

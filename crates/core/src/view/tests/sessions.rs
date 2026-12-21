@@ -99,7 +99,10 @@ fn a_key_goes_to_the_session_that_waits() {
     rig.key(&key('J'));
     assert_eq!(attach_asked(&rig.requests()), None, "none waits");
     let waiting = proto::Status { state: proto::Activity::Waiting, note: String::new(), since_ms: 0 };
-    rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("b"), proto::SessionInfo { status: Some(waiting), ..info("c") }]));
+    let mut sessions = crate::tree::tests::listed(&["s", "b", "c"]);
+    sessions[0].attached = 1;
+    sessions[2].status = Some(waiting);
+    rig.window(Notice::Sessions(sessions));
     rig.key(&key('J'));
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("c"));
 }

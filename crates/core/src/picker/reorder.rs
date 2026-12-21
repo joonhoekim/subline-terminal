@@ -74,6 +74,7 @@ impl Picker {
         let chosen = self.chosen_name();
         // Left where it is in the daemon's list when its place among its siblings is so already.
         self.sessions = if moved.before.is_some() { after } else { self.with(i, parent, None) };
+        self.update_indicators();
         if let Some(k) = chosen.and_then(|name| self.items().iter().position(|&i| self.sessions[i].name == name)) {
             self.selected = k;
         }
@@ -198,6 +199,7 @@ impl Picker {
         let parent = p.map(|p| self.sessions[p].id);
         let chosen = self.chosen_name();
         self.sessions[i].parent = parent;
+        self.update_indicators();
         if let Some(k) = chosen.and_then(|name| self.items().iter().position(|&i| self.sessions[i].name == name)) {
             self.selected = k;
         }

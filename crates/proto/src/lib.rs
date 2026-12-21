@@ -15,6 +15,7 @@
 //! - [`shell_integration`]: the scripts the daemon gives the shells it starts, which the command
 //!   line also prints.
 
+pub mod activity;
 pub mod client;
 pub mod env;
 pub mod names;

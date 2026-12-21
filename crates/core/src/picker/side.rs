@@ -378,6 +378,12 @@ impl Picker {
         if let Some((m, colour)) = mark {
             put_right(c, m, colour, None);
         }
+        if self.simple
+            && let Some(status) = self.indicator(s)
+            && (status.source.is_none() || row.summary.is_empty())
+        {
+            put_right(c, status.mark, status.colour, None);
+        }
         if row.below > 0 {
             let count = format!("{}{}", if s.folded { "▸" } else { "▾" }, row.below);
             put_right(c, &count, Color::Foreground, Some(Hit::Fold(k)));
@@ -418,9 +424,9 @@ impl Picker {
             about_end -= w + 1;
         }
         let mut col = from;
-        let doing = crate::activity::shown(s);
-        if let Some((state, mark)) = doing {
-            col = c.put(r + 1, col..about_end, mark, state_colour(state), bg, flags::BOLD) + 1;
+        let doing = self.indicator(s);
+        if let Some(status) = doing {
+            col = c.put(r + 1, col..about_end, status.mark, status.colour, bg, flags::BOLD) + 1;
         }
         if let Some(p) = s.progress {
             let colour = match p.kind {
@@ -433,7 +439,7 @@ impl Picker {
         for (words, colour) in self.lock_words(s) {
             col = c.put(r + 1, col..about_end, &words, colour, bg, flags::BOLD) + 1;
         }
-        let note = s.status.as_ref().map(|said| said.note.as_str()).filter(|note| doing.is_some() && !note.is_empty());
+        let note = doing.and_then(|status| status.note(s));
         // Under a title in the name's place, or with no title, the folder.
         let folder = s.dir.as_deref().or(s.cwd.as_deref()).map(tui::tilde).unwrap_or_default();
         let about = note.unwrap_or(if numbered || s.title.is_empty() { &folder } else { &s.title });
@@ -626,16 +632,6 @@ fn fitting(summary: &[(String, Color)], mut room: usize) -> &[(String, Color)] {
     &summary[..n]
 }
 
-/// The colour a status is drawn in.
-fn state_colour(state: Activity) -> Color {
-    match state {
-        Activity::Waiting => YELLOW,
-        Activity::Done => GREEN,
-        Activity::Error => RED,
-        Activity::Busy | Activity::Idle => ACCENT,
-    }
-}
-
 impl Picker {
     /// The colour of the bar at the left end of session `i`'s rows, when this window shows it
     /// or one of `hidden`, those its folded row hides: the accent for the focused pane's.
@@ -644,15 +640,14 @@ impl Picker {
         if names().any(|n| self.current.as_ref() == Some(n)) { Some(ACCENT) } else { names().any(|n| self.shown.contains(n)).then_some(DIM) }
     }
 
-    /// What the sessions `hidden` are doing, counted: those that wait, failed, finished and
-    /// are busy, each with its mark and colour.
+    /// Count the hidden sessions by their own activity, with the most urgent first.
     fn summary(&self, hidden: &[usize]) -> Vec<(String, Color)> {
-        [Activity::Waiting, Activity::Error, Activity::Done, Activity::Busy]
+        [State::Waiting, State::Error, State::Done, State::Working, State::Monitoring]
             .into_iter()
             .filter_map(|state| {
-                let shown = hidden.iter().filter_map(|&h| crate::activity::shown(&self.sessions[h])).filter(|(a, _)| *a == state);
-                let (n, mark) = shown.fold((0, ""), |(n, _), (_, mark)| (n + 1, mark));
-                (n > 0).then(|| (format!("{mark}{n}"), state_colour(state)))
+                let (mark, colour) = crate::activity::mark(state)?;
+                let n = hidden.iter().filter(|&&h| self.own_activity(&self.sessions[h]) == Some(state)).count();
+                (n > 0).then(|| (format!("{mark}{n}"), colour))
             })
             .collect()
     }

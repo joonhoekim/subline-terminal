@@ -70,12 +70,26 @@ impl Tree {
 #[test]
 fn the_hooks_tell_what_the_session_does_from_its_start_to_its_end() {
     let t = Tree::start("hook-status");
-    for (event, state) in [("SessionStart", "idle"), ("UserPromptSubmit", "busy"), ("Stop", "idle")] {
+    for (event, state) in [("SessionStart", "idle"), ("UserPromptSubmit", "busy"), ("Stop", "done")] {
         t.hook(Some(t.b), event);
         assert_eq!(t.state_of_b(), state, "{event}");
     }
+    t.hook_with(Some(t.b), "Notification", r#","notification_type":"idle_prompt""#);
+    assert_eq!(t.state_of_b(), "done");
     t.hook(Some(t.b), "SessionEnd");
     assert_eq!(listed(&t.daemon, "b")["status"], Value::Null);
+}
+
+#[test]
+fn a_late_stop_keeps_the_failure_until_the_next_prompt() {
+    let t = Tree::start("hook-failure");
+    t.hook(Some(t.b), "StopFailure");
+    t.hook(Some(t.b), "Stop");
+    assert_eq!(t.state_of_b(), "error");
+    t.hook(Some(t.b), "UserPromptSubmit");
+    assert_eq!(t.state_of_b(), "busy");
+    t.hook(Some(t.b), "Stop");
+    assert_eq!(t.state_of_b(), "done");
 }
 
 #[test]

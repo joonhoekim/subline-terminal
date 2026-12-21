@@ -30,9 +30,9 @@ fn headed() -> (Rig, PaneId) {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["left"], Modes::default());
     let other = rig.beside("build", &["right"]);
-    let mut build = info("build");
-    build.status = Some(proto::Status { state: proto::Activity::Waiting, note: "asks".into(), since_ms: 0 });
-    rig.window(Notice::Sessions(vec![info("s"), build]));
+    let mut list = crate::tree::tests::listed(&["s", "build"]);
+    list[1].status = Some(proto::Status { state: proto::Activity::Waiting, note: "asks".into(), since_ms: 0 });
+    rig.window(Notice::Sessions(list));
     rig.view.panes.all.get_mut(&other).unwrap().alerted = true;
     (rig, other)
 }
@@ -42,6 +42,18 @@ fn with_one_pane_there_is_no_header() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["left"], Modes::default());
     assert!(rig.view.chrome(&rig.view.arrangement()).is_empty(), "one pane: as it was");
+}
+
+#[test]
+fn the_focused_header_identifies_the_session_it_monitors() {
+    let (mut rig, _) = headed();
+    let mut list = crate::tree::tests::listed(&["s", "build", "job<s"]);
+    list[0].status = Some(proto::Status { state: proto::Activity::Done, note: "finished".into(), since_ms: 0 });
+    list[2].program = Some("make".into());
+    rig.window(Notice::Sessions(list));
+    let chrome = rig.view.chrome(&rig.view.arrangement());
+    let texts: Vec<_> = chrome.iter().map(|l| l.text.as_str()).filter(|s| !s.is_empty()).collect();
+    assert!(texts.starts_with(&["◉", "s", "← job"]), "{texts:?}");
 }
 
 #[test]

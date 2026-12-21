@@ -525,11 +525,13 @@ impl Picker {
         let bound = Rect::new(0.0, y, w - 3.0, step - 1.0);
         l.panel.hits.push((bound, Hit::Item(k)));
         l.item_surface(bound, chosen, hot, shown);
-        let status = crate::activity::shown(s);
+        let status = self.indicator(s);
         let colour = if l.style == Style::Gameboy {
             fg
         } else if s.ended.is_some() {
             p.rgb(RED)
+        } else if let Some(status) = status.filter(|i| i.source.is_some()) {
+            p.rgb(status.colour)
         } else if let Some(progress) = s.progress {
             p.rgb(match progress.kind {
                 subline_terminal_proto::ProgressKind::Error => RED,
@@ -538,7 +540,7 @@ impl Picker {
                 _ => ACCENT,
             })
         } else {
-            status.map(|(state, _)| p.rgb(state_colour(state))).unwrap_or(dim)
+            status.map_or(dim, |i| p.rgb(i.colour))
         };
         let title_h = if self.simple || step < 52.0 {
             step
@@ -566,7 +568,7 @@ impl Picker {
             match s.progress.map(|p| p.kind) {
                 Some(subline_terminal_proto::ProgressKind::Error) => Some("✕"),
                 Some(subline_terminal_proto::ProgressKind::Paused) => Some("‖"),
-                _ => status.map(|(_, mark)| mark),
+                _ => None,
             }
         } else {
             None
@@ -653,6 +655,12 @@ impl Picker {
             l.panel.hits.push((r, Hit::Fold(k)));
             l.line(r, text, 12.0, if l.style == Style::Gameboy { fg } else { accent }, Role::Detail);
         }
+        if (self.simple || step < 52.0)
+            && let Some(status) = status
+        {
+            right -= 17.0;
+            l.line(Rect::new(right, title_y, 16.0, title_h), status.mark, 12.0, colour, Role::Detail);
+        }
         let numbered = !s.title.is_empty() && s.name.chars().all(|c| c.is_ascii_digit());
         let title = if numbered { &s.title } else { &s.name };
         let heading = Rect::new(x, title_y, right - x - 4.0, title_h);
@@ -687,15 +695,15 @@ impl Picker {
         if self.simple || step < 52.0 {
             return;
         }
-        let about = s.status.as_ref().map(|said| said.note.as_str()).filter(|note| status.is_some() && !note.is_empty());
+        let about = status.and_then(|i| i.note(s));
         let folder = s.dir.as_deref().or(s.cwd.as_deref()).map(tui::tilde).unwrap_or_default();
         let note = about.unwrap_or(if numbered || s.title.is_empty() { &folder } else { &s.title });
         let mut parts = Vec::new();
         for (words, _) in self.summary(&hidden) {
             parts.push(words);
         }
-        if let Some((_, mark)) = status {
-            parts.push(mark.to_string());
+        if let Some(status) = status {
+            parts.push(status.mark.to_string());
         }
         if l.style != Style::Instrument
             && let Some(progress) = s.progress
@@ -766,6 +774,29 @@ mod tests {
             Paint::Text { text, rect, .. } if text == word => panel.hit(rect.x + rect.w * 0.5, rect.y + rect.h * 0.5),
             _ => None,
         })
+    }
+
+    #[test]
+    fn a_childs_error_replaces_the_leads_done_mark_until_the_child_ends() {
+        use subline_terminal_proto::{Activity, Exit, Status};
+
+        let mut picker = Picker::default();
+        let mut list = listed(&["lead", "job<lead"]);
+        list[0].status = Some(Status { state: Activity::Done, note: "finished".into(), since_ms: 0 });
+        list[1].status = Some(Status { state: Activity::Error, note: "failed".into(), since_ms: 0 });
+        picker.set_sessions(list.clone());
+        for style in [Style::Workstation, Style::Garden, Style::Instrument, Style::Silence, Style::Gameboy] {
+            picker.simple = false;
+            let full = panel(&picker, style);
+            assert_eq!(text_hit(&full, "✕ ← job"), Some(Hit::Item(0)));
+            assert_eq!(text_hit(&full, "✕ failed"), Some(Hit::Item(1)));
+            picker.simple = true;
+            assert_eq!(text_hit(&panel(&picker, style), "✕"), Some(Hit::Item(0)));
+        }
+        list[1].ended = Some(Exit { code: Some(1) });
+        picker.set_sessions(list);
+        picker.simple = false;
+        assert_eq!(text_hit(&panel(&picker, Style::Workstation), "✓ finished"), Some(Hit::Item(0)));
     }
 
     #[test]
