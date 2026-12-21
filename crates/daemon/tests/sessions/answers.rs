@@ -36,7 +36,7 @@ fn the_cursor_and_the_terminal_answer_when_asked() {
     a.send(Request::Input(answer("\\033[2;5H\\033[6n", "R")));
     a.until_text("<[2;5>");
     a.send(Request::Input(answer("\\033[c", "c")));
-    a.until_text("<[?6>");
+    a.until_text("<[?6;4>");
     a.send(Request::Input(answer("\\033[>1u\\033[?u", "u")));
     a.until_text("<[?1>");
 }

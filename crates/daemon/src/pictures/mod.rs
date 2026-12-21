@@ -1,12 +1,14 @@
-//! Pictures (the kitty graphics protocol): its commands (`ESC _ G … ESC \`) picked out of the
+//! Pictures sent with kitty graphics, iTerm2 or Sixel. Commands are picked out of the
 //! output where the terminal stands just before them, the pixels they send kept by the session
 //! as RGBA, and a picture put on the screen as cells ([`IMAGE_CELL`]) that say which picture and
 //! which part of it they show, so it scrolls, is dumped and is cut like text.
 
 mod cells;
 mod file;
+mod inline;
 mod keys;
 mod load;
+mod sixel;
 mod split;
 #[cfg(test)]
 mod tests;
@@ -25,7 +27,7 @@ use alacritty_terminal::{
 };
 use subline_terminal_proto::{self as proto, IMAGE_CELL, ImageRef, image};
 
-pub use self::split::{Piece, Split};
+pub use self::split::{Format, Piece, Split};
 use self::{
     cells::{id_of, place, referenced},
     keys::Keys,
@@ -42,6 +44,8 @@ const CAP: usize = 64 << 20;
 
 /// kitty's error code and what went wrong.
 type Error = (&'static str, &'static str);
+
+type Pixels = (u32, u32, Vec<u8>);
 
 pub struct Picture {
     pub version: u32,
@@ -191,6 +195,33 @@ impl Pictures {
         Some(answer)
     }
 
+    pub fn receive<T: EventListener>(&mut self, term: &mut Term<T>, format: Format, body: &[u8]) -> Option<String> {
+        let (keys, pixels) = match format {
+            Format::Kitty => return self.command(term, body),
+            Format::Iterm => inline::file(body, self.cell, (term.columns(), term.screen_lines()))?,
+            Format::Sixel => (Keys { action: b'T', ..Keys::default() }, sixel::decode(body)?),
+        };
+        let mut id = 0;
+        let _ = self.store(term, &keys, &mut id, pixels);
+        None
+    }
+
+    fn store<T: EventListener>(&mut self, term: &mut Term<T>, keys: &Keys, id: &mut u32, (width, height, rgba): Pixels) -> Result<(), Error> {
+        if *id == 0 {
+            *id = self.fresh();
+        }
+        let (natural, (width, height, rgba)) = ((width, height), smaller(width, height, rgba));
+        (self.version, self.stamp) = (self.version + 1, self.stamp + 1);
+        // Its cells stay where they are and show the new pixels: over the same grid.
+        let grid = self.map.get(id).map_or((0, 0), |p| p.grid);
+        self.map.insert(*id, Picture { stamp: self.stamp, ..Picture::new(self.version, width, height, rgba, natural, grid, keys.number) });
+        self.trim(term, *id);
+        if keys.action == b'T' {
+            self.put(term, *id, keys)?;
+        }
+        Ok(())
+    }
+
     fn run<T: EventListener>(&mut self, term: &mut Term<T>, keys: &Keys, data: &[u8], id: &mut u32) -> Result<(), Error> {
         match keys.action {
             0 | b't' | b'T' | b'q' => {
@@ -201,18 +232,7 @@ impl Pictures {
                 if keys.action == b'q' {
                     return Ok(());
                 }
-                if *id == 0 {
-                    *id = self.fresh();
-                }
-                let (natural, (width, height, rgba)) = ((width, height), smaller(width, height, rgba));
-                (self.version, self.stamp) = (self.version + 1, self.stamp + 1);
-                // Its cells stay where they are and show the new pixels: over the same grid.
-                let grid = self.map.get(id).map_or((0, 0), |p| p.grid);
-                self.map.insert(*id, Picture { stamp: self.stamp, ..Picture::new(self.version, width, height, rgba, natural, grid, keys.number) });
-                self.trim(term, *id);
-                if keys.action == b'T' {
-                    self.put(term, *id, keys)?;
-                }
+                self.store(term, keys, id, (width, height, rgba))?;
                 Ok(())
             }
             b'p' => {

@@ -4,7 +4,11 @@
 
 subline-terminal takes the kitty graphics protocol. It is the protocol that fastfetch, yazi, chafa and timg use. A picture is bound to cells, so it scrolls as text does, stays in the scrollback, and passes through a hot restart with its session.
 
-Sixel and iTerm2's picture protocol are not taken ([Roadmap](../roadmap.md)).
+Sixel (DCS q) and iTerm2 inline files (OSC 1337 with `inline=1`) use the same picture store and cells. A path or Markdown in ordinary output never opens a file.
+
+- Single-file iTerm2 transfers accept PNG, JPEG, GIF and TIFF. Sizes may be in cells, pixels, percentages or auto. No file is written to disk.
+- Sixel uses a 256-entry palette. The primary device attributes reply includes 4 for Sixel support. Repainting a column counts toward the decoding budget.
+- Both formats accept sequences up to 8 MiB. The usual pixel and session storage limits apply.
 
 ## Pictures are bound to cells
 
@@ -20,7 +24,7 @@ Sixel and iTerm2's picture protocol are not taken ([Roadmap](../roadmap.md)).
 - Turning a graphics command into the bytes of placeholders and putting them into the output stream is not done. This is because the SGR cannot be put back, and with the cursor's column unknown the text would wrap at the right end.
 - A graphics command inside synchronized output ends that update early. This is so that the picture is placed at the cursor of the text before it.
 
-## The commands taken
+## Kitty commands
 
 | What | What is taken |
 | --- | --- |

@@ -289,8 +289,8 @@ impl Program {
         pty.found_to(move |f| drop(found.send(Message::Event(source, Ev::Found(f)))));
         let (tap, pictures, answers) = (self.tap.clone(), self.pictures.clone(), events.clone());
         let parsed = Box::new(move |bytes: &[u8], held| locked(&tap).parsed(bytes, held));
-        let graphics = Box::new(move |term: &mut Term<Proxy>, body: &[u8]| {
-            if let Some(answer) = locked(&pictures).command(term, body) {
+        let graphics = Box::new(move |term: &mut Term<Proxy>, format: crate::pictures::Format, body: &[u8]| {
+            if let Some(answer) = locked(&pictures).receive(term, format, body) {
                 let _ = answers.send(Message::Event(source, Ev::Answer(answer)));
             }
         });

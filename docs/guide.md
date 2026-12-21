@@ -319,7 +319,7 @@ While long lines are unwrapped (Ctrl+Shift+G) scrolling goes sideways: a finger 
 
 Ctrl+letter is the program's key, so the terminal's actions are on Ctrl+Shift. Only the text size's +, − and 0 also work with Ctrl alone.
 
-Pictures: the terminal takes the kitty graphics protocol (`fastfetch --logo-type kitty-direct`, yazi, `chafa -f kitty`). There are no animated pictures and no sixel.
+The terminal displays Kitty graphics, Sixel and iTerm2 inline files. Try `chafa -f kitty`, `chafa -f sixels` or `chafa -f iterm` with a picture. Animated files show their first frame.
 
 `subline-terminal image preview.png` draws a PNG in the current terminal. `subline-terminal image -` reads from stdin. It fits one static PNG (up to 32 MiB and 16 × 2²⁰ pixels) to the window. Others attached to the session can see it and it can stay in scrollback. The command refuses non-terminal stdout. A CLI that captures output and redraws the conversation must use the [picture protocol](design/pictures.md) itself.
 

@@ -65,7 +65,7 @@ fn a_client_attached_as_bytes_answers_the_programs_questions_while_it_has_the_se
     w.until_text("<>");
     w.send(Request::Focus(true));
     w.send(Request::Input(answer("\\033[c", "c")));
-    w.until_text("<[?6>");
+    w.until_text("<[?6;4>");
 }
 
 #[cfg(unix)]

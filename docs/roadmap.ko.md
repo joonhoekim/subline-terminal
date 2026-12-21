@@ -33,7 +33,7 @@ slc처럼 화면 전체를 쓰는 프로그램은 마지막 행에 배경색이 
 ## 나중
 
 - subline 연동: subline 셸에 세션 목록을 둔다. 데몬의 목록 요청을 그대로 쓴다.
-- 그림: sixel과 iTerm2의 그림 프로토콜, 움직이는 그림, 그림 자르기와 `z`([그림](design/pictures.ko.md)).
+- 그림: 움직이는 그림, 그림 자르기와 `z`([그림](design/pictures.ko.md)).
 - Orca 연동([Orca와 함께 쓰기](design/orca.ko.md)):
   - Orca 플러그인. 이 레포가 아니라 따로 된 레포에 둔다. Orca 사이드바에 워크스페이스의 세션(`ls --json`의 `tree`가 그 worktree인 것)을 보이고, 누르면 `orca terminal create --command "subline-terminal attach --here NAME"`으로 연다. 플러그인이 워크스페이스를 지우는 이벤트를 받으면 archive script 대신 거기서 세션을 끝낸다.
 - 여러 기계의 데몬을 한 사이드바에: `remote`는 창 하나가 기계 하나에 붙는다. 한 창의 사이드바가 여러 데몬의 세션을 함께 보인다. 지금의 방법은 [다른 기계의 세션](design/remote.ko.md)에, 먼저 정할 것은 [미결 질문](open-questions.ko.md#다른-기계의-데몬에-붙기)에 있다.

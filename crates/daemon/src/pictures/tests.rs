@@ -73,7 +73,7 @@ fn pieces(chunks: &[&[u8]]) -> (Vec<u8>, Vec<Vec<u8>>) {
         while let Some(piece) = split.next(&mut chunk) {
             match piece {
                 Piece::Text(t) => text.extend_from_slice(t),
-                Piece::Command(c) => commands.push(c),
+                Piece::Command(_, c) => commands.push(c),
             }
         }
     }
@@ -349,4 +349,53 @@ fn a_picture_too_large_to_keep_is_kept_smaller_and_its_cells_count_the_pixels_se
     let kept = p.get(1).unwrap();
     assert_eq!((kept.width, kept.height, kept.natural), (2048, 1024, (4096, 2048)));
     assert_eq!(kept.grid, (297, 103), "the cells count the pixels sent, as far as the marks go");
+}
+
+#[test]
+fn inline_strings_leave_other_osc_and_dcs_intact_across_every_read_boundary() {
+    let sample = b"before\x1b]1337;Other=x\x07\x1bP1$rtest\x1b\\\x1b]1337;File=inline=1:ab\x07\x1bP0;1q#1~\x1b\\\x1b]1337;File=inline=1:cd\x1b\\after";
+    for cut in 0..=sample.len() {
+        assert_eq!(
+            pieces(&[&sample[..cut], &sample[cut..]]),
+            (b"before\x1b]1337;Other=x\x07\x1bP1$rtest\x1b\\after".to_vec(), vec![b"inline=1:ab".to_vec(), b"0;1q#1~".to_vec(), b"inline=1:cd".to_vec()])
+        );
+    }
+    let (text, commands) = pieces(&[b"\x1b]1337;File=inline=1:", &vec![b'A'; 8 << 20], b"\x07done"]);
+    assert!(commands.is_empty());
+    assert_eq!(text, b"done");
+}
+
+#[test]
+fn iterm_only_places_inline_files_and_fits_the_requested_box() {
+    let mut p = pictures();
+    let mut t = term(20, 8);
+    let pixel = pixels(2, 1);
+    let png = base64(&png_of(2, 1, png::ColorType::Rgba, &pixel));
+    for header in ["name=dGVzdA==", "inline=0", "inline=1;width=99999999999999"] {
+        p.receive(&mut t, Format::Iterm, format!("{header}:{png}").as_bytes());
+    }
+    assert!(p.map.is_empty());
+    let body = format!("name=dGVzdA==;inline=1;width=50%;height=40px:{png}");
+    p.receive(&mut t, Format::Iterm, body.as_bytes());
+    let pic = p.get(FIRST).unwrap();
+    assert_eq!(pic.rgba, pixel);
+    assert_eq!(pic.grid, (8, 2));
+    assert_eq!(cells(&t).len(), 16);
+    assert_eq!(cursor(&t), (1, 8));
+}
+
+#[test]
+fn sixel_palette_runs_and_overpainting_share_the_sessions_picture_cells() {
+    let mut p = pictures();
+    let mut t = term(20, 8);
+    for malformed in [b"q!4294967295~" as &[u8], b"q#999999~", b"q\"1;1;65535;65535?", b"q#1;2;250;0;0~", b"q!10"] {
+        p.receive(&mut t, Format::Sixel, malformed);
+    }
+    assert!(p.map.is_empty());
+    p.receive(&mut t, Format::Sixel, b"0;1q\"1;1;2;2#0;2;100;0;0!2@$#1;2;0;100;0A");
+    let pic = p.get(FIRST).unwrap();
+    assert_eq!(pic.natural, (2, 2));
+    assert_eq!(pic.rgba, [255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 0]);
+    assert_eq!(cells(&t), [(0, 0, FIRST, 0, 0)]);
+    assert_eq!(cursor(&t), (0, 1));
 }

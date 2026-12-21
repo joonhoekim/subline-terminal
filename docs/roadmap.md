@@ -33,7 +33,7 @@ Change drawing and layout as each design needs. Choose the next experiment from 
 ## Later
 
 - subline integration: a list of sessions in the subline shell. It uses the daemon's list request as it is.
-- Pictures: sixel and iTerm2's picture protocol, animated pictures, cropping a picture and `z` ([Pictures](design/pictures.md)).
+- Pictures: animated pictures, cropping a picture and `z` ([Pictures](design/pictures.md)).
 - Working with Orca ([Working with Orca](design/orca.md)):
   - An Orca plugin, in a repository of its own, not this one. It shows a workspace's sessions (those whose `tree` in `ls --json` is that worktree) in Orca's sidebar, and opens one with `orca terminal create --command "subline-terminal attach --here NAME"`. When the plugin gets the event of a workspace removed, it ends the sessions there in place of the archive script.
 - Several machines' daemons in one sidebar: with `remote` one window attaches to one machine. One window's sidebar shows the sessions of several daemons together. The way of now is in [Sessions on another machine](design/remote.md), and what is to be decided first in [Open questions](open-questions.md#attaching-to-another-machines-daemon).

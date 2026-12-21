@@ -43,7 +43,7 @@ const MAX_LOCKED_READ: usize = u16::MAX as usize;
 pub type Parsed = Box<dyn FnMut(&[u8], usize) + Send>;
 
 /// A graphics command's body, to do to the terminal, which is locked.
-pub type Graphics<U> = Box<dyn FnMut(&mut Term<U>, &[u8]) + Send>;
+pub type Graphics<U> = Box<dyn FnMut(&mut Term<U>, pictures::Format, &[u8]) + Send>;
 
 pub struct EventLoop<T: EventedPty, U: EventListener> {
     poll: Arc<Poller>,
@@ -120,14 +120,14 @@ where
             while let Some(piece) = state.pictures.next(&mut rest) {
                 match piece {
                     pictures::Piece::Text(text) => state.parser.advance(&mut Writer(terminal), text),
-                    pictures::Piece::Command(body) => {
+                    pictures::Piece::Command(format, body) => {
                         // What a synchronized update holds back comes before the picture.
                         if state.parser.sync_timeout().sync_timeout().is_some() {
                             state.parser.stop_sync(&mut Writer(terminal));
                         }
                         // The parser never saw the command: it is where the command's end leaves it.
                         state.parser.advance(&mut Writer(terminal), b"\x1b\\");
-                        (self.graphics)(terminal, &body);
+                        (self.graphics)(terminal, format, &body);
                     }
                 }
             }

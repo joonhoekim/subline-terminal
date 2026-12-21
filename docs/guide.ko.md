@@ -319,7 +319,7 @@ slc의 맨 윗줄에서 Shift를 누른 채 왼쪽 버튼을 클릭하면 slc에
 
 Ctrl+글자는 프로그램의 키라 터미널의 동작은 Ctrl+Shift에 둔다. 글자 크기의 +, −, 0만 Ctrl만으로도 된다.
 
-그림: kitty 그래픽 프로토콜을 받는다(`fastfetch --logo-type kitty-direct`, yazi, `chafa -f kitty`). 움직이는 그림과 sixel은 없다.
+터미널에서 Kitty 그래픽, Sixel, iTerm2 인라인 파일을 볼 수 있다. `chafa -f kitty`, `chafa -f sixels`, `chafa -f iterm`으로 그림을 출력해 본다. 움직이는 그림은 첫 프레임만 보인다.
 
 `subline-terminal image preview.png`는 현재 터미널에 PNG를 표시한다. `subline-terminal image -`는 표준 입력으로 읽는다. 정적인 PNG 한 장(32 MiB, 16 × 2²⁰픽셀 이하)을 창에 맞게 표시한다. 같은 세션을 보는 사용자에게도 보이고 스크롤백에 남을 수 있다. 표준 출력이 터미널이 아니면 거부한다. 명령 출력을 수집해 대화를 다시 그리는 CLI는 [그림 프로토콜](design/pictures.ko.md)을 직접 사용해야 한다.
 

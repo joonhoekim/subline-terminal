@@ -49,6 +49,9 @@ impl Kept {
     /// The parser's report of a mode (DECRQM), which says "not known" of those kept here, with
     /// what they are.
     pub fn report(&self, text: String) -> String {
+        if text == "\x1b[?6c" {
+            return "\x1b[?6;4c".into();
+        }
         for (mode, on) in self.all() {
             if text == format!("\x1b[?{mode};0$y") {
                 return format!("\x1b[?{mode};{}$y", if on { 1 } else { 2 });
@@ -157,7 +160,7 @@ mod tests {
         assert_eq!(kept.report("\x1b[?2031;0$y".into()), "\x1b[?2031;1$y");
         assert_eq!(kept.report("\x1b[?2048;0$y".into()), "\x1b[?2048;2$y");
         assert_eq!(kept.report("\x1b[?69;0$y".into()), "\x1b[?69;0$y");
-        assert_eq!(kept.report("\x1b[?6c".into()), "\x1b[?6c");
+        assert_eq!(kept.report("\x1b[?6c".into()), "\x1b[?6;4c");
     }
 
     #[test]
