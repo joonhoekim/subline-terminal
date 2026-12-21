@@ -50,6 +50,8 @@ pub enum Effect {
     Paste(PasteSource),
     /// A link or a file, in what the desktop opens it with.
     Open(String),
+    /// A web button activated by the user. The window resolves its local cache key.
+    Web(String),
     /// A link or a file, in the program setting `setting` names for it: `words` are the program
     /// and its arguments, run by `window::open_with`; what kept it from starting goes to
     /// `View::failed`.

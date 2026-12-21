@@ -35,3 +35,11 @@ pub use wire::{
     MessageKind, Modes, Notice, Progress, ProgressKind, RESET, Redrawn, Request, Rgb, Rows, SavedLayout, Screen, SessionId, SessionInfo, SessionLock, Size,
     Status, Stream, TAIL_LINES, Target, Teller, Telling, Ticket, Told, VERSION, compat, flags, image, kitty, layout, read, write,
 };
+
+/// The local cache key in an OSC 8 web button. A relay can pass just these links
+/// through without copying arbitrary escape sequences from a session.
+pub fn web_key(link: &str) -> Option<&str> {
+    let key = link.strip_prefix("slt-web:")?;
+    let (id, kind) = key.split_once('.')?;
+    (id.len() == 24 && id.bytes().all(|c| c.is_ascii_alphanumeric()) && matches!(kind, "html" | "url")).then_some(key)
+}

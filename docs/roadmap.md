@@ -34,10 +34,8 @@ Change drawing and layout as each design needs. Choose the next experiment from 
 
 - subline integration: a list of sessions in the subline shell. It uses the daemon's list request as it is.
 - Pictures: animated pictures, cropping a picture and `z` ([Pictures](design/pictures.md)).
-- Open a web document from terminal output. A shell or agent could explicitly offer a local HTML file or an HTTP(S) URL. `slt web` is an example command name.
-  - Start with a title, source and static preview in the output. A click opens a web view over the SLT window, like the [picture viewer](design/pictures.md), with HTML, CSS and JavaScript. Closing it returns to the same pane and scroll position. Keep the path or URL readable where previews are unavailable.
-  - Redrawing scrollback or reattaching to a session must not run a page. Give a page no implicit access to shell input or local files. Let the user pass results back to a session through a separate action.
-  - Keep web tools separate from the terminal. SLT presents them the same way with any harness, with or without SLC. Consider direct interaction in the output after checking focus, resource use off screen and behaviour across windows and remote sessions.
+- [Web pages](guide.md#web-pages) in the window on Linux and Windows. Compare startup cost, memory after closing and keyboard focus with the desktop browser.
+  - Consider direct interaction in the output, remote sessions and passing a chosen result to a session. Keep web tools independent of the terminal and the harness.
 - Working with Orca ([Working with Orca](design/orca.md)):
   - An Orca plugin, in a repository of its own, not this one. It shows a workspace's sessions (those whose `tree` in `ls --json` is that worktree) in Orca's sidebar, and opens one with `orca terminal create --command "subline-terminal attach --here NAME"`. When the plugin gets the event of a workspace removed, it ends the sessions there in place of the archive script.
 - Several machines' daemons in one sidebar: with `remote` one window attaches to one machine. One window's sidebar shows the sessions of several daemons together. The way of now is in [Sessions on another machine](design/remote.md), and what is to be decided first in [Open questions](open-questions.md#attaching-to-another-machines-daemon).

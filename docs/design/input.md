@@ -116,6 +116,13 @@ A press of the pointer and a tap of a finger are taken by the first of the follo
 - Ctrl+click on a link opens the link even when the program wants the mouse. Ctrl+click where there is no link goes to the program.
 - A URL and a path are read on across wrapped rows (the row's wrap mark is used). Up to 16 rows are joined upward and downward.
 
+### Web buttons
+
+- The [web command](../guide.md#web-pages) writes an OSC 8 link with a random local cache key. The daemon keeps it as a link. A plain click on that button takes precedence over mouse reporting. An ordinary path or URL keeps its own behaviour.
+- Only activation resolves the key. Redraw, scrolling and attaching to a session never load a page. A program can relay the link using `subline_terminal_proto::web_key` to validate it. The link cannot specify a file path or a URL for the window to open.
+- The private cache beside the local daemon socket holds the HTML bytes or the live address. Keys expire after seven days. Writing another entry prunes expired entries and makes room within 128 entries and 64 MiB. Closing a page leaves its offer available. The cache can contain private text, including URL query parameters.
+- Web buttons bypass `open.url` and `open.file`. The macOS sheet uses a fresh non-persistent WebKit store and loads HTML without a file base URL. It has no bridge to session input. The desktop opener on Linux and Windows receives the address or the cached HTML file.
+
 ### The program that opens it
 
 - The program that opens a link is set by the command line of `open.url`, the program that opens a file by that of `open.file`. When it is empty, the platform's desktop opens it.

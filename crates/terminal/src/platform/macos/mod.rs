@@ -14,6 +14,7 @@ pub use embedded::Embedded;
 mod menu_bar;
 mod notify;
 mod render;
+mod sheet;
 mod view;
 
 use std::{
@@ -299,6 +300,11 @@ impl App {
                 // Safety: the pasteboard type is AppKit's constant.
                 if let Some(text) = board.stringForType(unsafe { NSPasteboardTypeString }) {
                     w.view.paste(text.to_string());
+                }
+            }
+            Effect::Web(link) => {
+                if let Err(error) = crate::web::resolve(&link).and_then(|page| sheet::show(&w.ns, page)) {
+                    w.view.failed(error);
                 }
             }
             Effect::Open(target) => open(&target),

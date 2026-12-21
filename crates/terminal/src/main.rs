@@ -132,6 +132,8 @@ The daemon
                                               its sessions over, and its sessions
 
 Settings and shells
+  web [--title TEXT] [--summary TEXT] SOURCE  offer a web page here; SOURCE is an HTTP(S) URL,
+                                              an HTML file or - for HTML from stdin
   image FILE                                  draw a PNG here; - reads from stdin
   config schema                               every setting: what it is, its kind, its default
   config get KEY                              a setting's value, its default when not set
@@ -277,6 +279,10 @@ fn main() {
             Some(o) if o.has("--watch") => list::watch().map(done),
             Some(_) => sessions::list().map(done),
             None => usage(&words),
+        },
+        ["web", rest @ ..] => match options(rest, &[Opt::value(&["--title"]), Opt::value(&["--summary"])]) {
+            Some(o) if o.rest.len() == 1 => subline_terminal::web::offer(o.rest[0], o.value("--title"), o.value("--summary")).map(done),
+            _ => usage(&words),
         },
         ["image", path] if !path.starts_with('-') || *path == "-" => cli::image::run(path).map(done),
         ["msg", rest @ ..] => cli::msg::run(rest).map(done),

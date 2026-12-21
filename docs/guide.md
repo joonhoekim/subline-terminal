@@ -331,6 +331,22 @@ The viewer uses the pixels the program sent. For a PNG at its original resolutio
 
 `subline-terminal image preview.png` draws a PNG in the current terminal. `subline-terminal image -` reads from stdin. It fits one static PNG (up to 32 MiB and 16 × 2²⁰ pixels) to the window. Others attached to the session can see it and it can stay in scrollback. The command refuses non-terminal stdout. A CLI that captures output and redraws the conversation must use the [picture protocol](design/pictures.md) itself.
 
+### Web pages
+
+```sh
+subline-terminal web --title "Build report" --summary "Compare the two runs" report.html
+subline-terminal web http://localhost:3000
+printf '<button onclick="this.textContent=Date()">Time</button>' | subline-terminal web -
+```
+
+Click **Open web** to run the page. The title, optional summary and source stay in the terminal. A command whose output goes to a pipe or a log prints plain text only. Run it in an attached terminal for the button. A CLI that redraws the output needs to preserve the marked link.
+
+A local page is a snapshot of one UTF-8 `.html` or `.htm` file, up to 8 MiB. Put styles and scripts in it. Use an HTTP(S) address for a site with separate assets or live updates. Open only pages you trust. They can run JavaScript and make network requests.
+
+On macOS the page opens over the window. Use Cmd++ and Cmd+− to zoom, Cmd+0 to reset, and **Reload** or Cmd+R for a live page. Copy selected text with Cmd+C. Click **Close** or press Esc or Cmd+W to return. Paste into the session yourself if you want to share a result.
+
+On Linux and Windows the desktop opens the page, usually in your regular browser. Its profile and permissions apply. A [web button](design/input.md#web-buttons) works on the machine that made it while its cache entry lasts. Run the command again to refresh an expired snapshot.
+
 ### Links and file paths
 
 Ctrl+click (with a finger, a long press and [Open link]) opens text on the screen. With the mouse over it, what can be opened is underlined. Inside a program that uses the mouse (Claude Code, vim and others) Ctrl+click on a link opens the link too (the underline shows while Ctrl is held).

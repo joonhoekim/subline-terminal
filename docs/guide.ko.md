@@ -331,6 +331,22 @@ macOS에서는 Cmd+V, 그 밖에서는 Ctrl+Shift+V로 그림을 붙여넣거나
 
 `subline-terminal image preview.png`는 현재 터미널에 PNG를 표시한다. `subline-terminal image -`는 표준 입력으로 읽는다. 정적인 PNG 한 장(32 MiB, 16 × 2²⁰픽셀 이하)을 창에 맞게 표시한다. 같은 세션을 보는 사용자에게도 보이고 스크롤백에 남을 수 있다. 표준 출력이 터미널이 아니면 거부한다. 명령 출력을 수집해 대화를 다시 그리는 CLI는 [그림 프로토콜](design/pictures.ko.md)을 직접 사용해야 한다.
 
+### 웹 페이지
+
+```sh
+subline-terminal web --title "빌드 보고서" --summary "두 실행 결과 비교" report.html
+subline-terminal web http://localhost:3000
+printf '<button onclick="this.textContent=Date()">Time</button>' | subline-terminal web -
+```
+
+**Open web**을 클릭하면 페이지가 실행된다. 제목, 요약을 지정했다면 요약, 원본 경로나 주소가 터미널에 남는다. 파이프나 로그로 출력하면 텍스트만 남는다. 버튼을 보려면 세션에 붙은 터미널에서 실행한다. 출력을 다시 그리는 CLI는 프로그램이 표시한 링크를 보존해야 한다.
+
+로컬 페이지는 UTF-8 `.html` 또는 `.htm` 파일 하나의 스냅샷이다. 최대 8 MiB다. 스타일과 스크립트를 파일 안에 넣는다. 다른 파일을 함께 불러오거나 실시간으로 바뀌는 사이트는 HTTP(S) 주소로 연다. 페이지는 JavaScript를 실행하고 네트워크 요청을 보낼 수 있으므로 신뢰하는 페이지만 연다.
+
+macOS에서는 창 위에 페이지가 열린다. Cmd++와 Cmd+−로 확대·축소하고 Cmd+0으로 배율을 되돌린다. **Reload**나 Cmd+R로 라이브 페이지를 새로 고친다. 선택한 글은 Cmd+C로 복사한다. **Close**를 클릭하거나 Esc 또는 Cmd+W를 누르면 돌아온다. 결과를 세션에 전달하려면 직접 붙여 넣는다.
+
+Linux와 Windows에서는 데스크톱에 지정한 앱이 페이지를 연다. 보통 평소 쓰는 브라우저가 열리며 그 프로필과 권한이 적용된다. [웹 버튼](design/input.ko.md#웹-버튼)은 만든 컴퓨터에 캐시가 남아 있는 동안 동작한다. 스냅샷이 만료되면 명령을 다시 실행한다.
+
 ### 링크와 파일 경로
 
 Ctrl+클릭(손가락은 길게 눌러 [링크 열기])이 화면의 글을 연다. 마우스를 올리면 열 수 있는 것에 밑줄이 그어진다. 마우스를 쓰는 프로그램(Claude Code, vim 등) 안에서도 링크 위의 Ctrl+클릭은 링크를 연다(밑줄은 Ctrl을 누른 동안 보인다).

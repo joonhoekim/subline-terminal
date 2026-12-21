@@ -204,6 +204,12 @@ impl Shared {
     }
 
     fn open_at(&mut self, link: &str, place: Option<links::Place>) {
+        if link.starts_with("slt-web:") {
+            if proto::web_key(link).is_some() {
+                self.out.push(Effect::Web(link.to_owned()));
+            }
+            return;
+        }
         self.out.push(match opener::chosen(link, place, &self.config.open_url, &self.config.open_file) {
             Some((setting, words)) => Effect::Run { setting, words },
             None => Effect::Open(link.to_owned()),

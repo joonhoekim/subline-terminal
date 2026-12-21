@@ -173,6 +173,11 @@ impl App {
                     self.view.paste(text);
                 }
             }
+            Effect::Web(link) => match subline_terminal::web::resolve(&link) {
+                Ok(subline_terminal::web::Page::Address(url)) => launch(Opening::Address(url), true),
+                Ok(subline_terminal::web::Page::Snapshot(path)) => launch(Opening::Path(path), true),
+                Err(error) => self.view.failed(error),
+            },
             Effect::Open(target) => open(target),
             Effect::Run { setting, words } => open_with(&mut self.view, setting, &words),
             Effect::Notify { .. } => self.flash(),
@@ -509,6 +514,10 @@ fn opening(target: &str) -> Option<Opening> {
 /// On a thread of its own: the shell may take its time.
 fn open(target: String) {
     let Some(opening) = opening(&target) else { return };
+    launch(opening, false);
+}
+
+fn launch(opening: Opening, web: bool) {
     std::thread::spawn(move || {
         let shell = |verb: windows_sys::core::PCWSTR, file: &std::ffi::OsStr| {
             let file: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(file).chain([0]).collect();
@@ -520,6 +529,7 @@ fn open(target: String) {
         };
         match opening {
             Opening::Address(address) => shell(w!("open"), address.as_ref()),
+            Opening::Path(path) if web => shell(w!("open"), path.as_os_str()),
             Opening::Path(path) if path.is_dir() => shell(w!("explore"), path.as_os_str()),
             Opening::Path(path) if path.is_file() => drop(spawn_detached(std::process::Command::new("notepad.exe").arg(&path))),
             Opening::Path(_) => {}

@@ -130,10 +130,34 @@ impl View {
                 self.pointer.grab = bar.map(Grab::ColorBar);
             }
             PressTo::Program
-                if left && !self.modifiers.shift && !self.modifiers.ctrl && !self.modifiers.alt && !self.modifiers.logo && self.open_picture_at(position) => {}
+                if left
+                    && !self.modifiers.shift
+                    && !self.modifiers.ctrl
+                    && !self.modifiers.alt
+                    && !self.modifiers.logo
+                    && (self.open_picture_at(position) || self.open_web_at(position)) => {}
             PressTo::Program => self.program_press(b, position),
             PressTo::Palette | PressTo::History | PressTo::Badge(_) | PressTo::Page | PressTo::Nothing => {}
         }
+    }
+
+    /// Only an explicit web button takes a plain click from a mouse-reporting
+    /// application. Inspect a single cell without scanning the row for paths.
+    fn open_web_at(&mut self, position: (f64, f64)) -> bool {
+        let Some((row, col)) = self.cell_at(self.panes.focus, position) else { return false };
+        let Some(screen) = self.pane().screen.as_ref() else { return false };
+        let Some(link) = screen
+            .cells
+            .get(row * screen.cols as usize + col)
+            .and_then(|cell| cell.link)
+            .and_then(|i| screen.links.get(i as usize))
+            .filter(|link| proto::web_key(link).is_some())
+        else {
+            return false;
+        };
+        let link = link.clone();
+        self.shared.open(&link);
+        true
     }
 
     /// A press on the focused pane: a link opened with Ctrl, a report the program asked for, a

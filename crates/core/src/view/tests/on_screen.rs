@@ -436,3 +436,27 @@ fn large_local_pictures_pan_inside_the_dialog_and_close_on_the_backdrop() {
     assert!(rig.view.viewer.is_none());
     assert!(rig.inputs().is_empty());
 }
+
+#[test]
+fn a_web_offer_opens_only_on_activation_and_takes_its_click_from_the_program() {
+    let mut rig = Rig::new(Start::New(None));
+    let modes = Modes { mouse: true, sgr_mouse: true, ..Modes::default() };
+    let rows = ["Open web", "ordinary"];
+    rig.attached(&rows, modes);
+    let mut offered = screen(&rows, modes);
+    let link = "slt-web:abcdefghijklmnopqrstuvwx.html";
+    offered.links.push(link.into());
+    offered.cells[1].link = Some(0);
+    rig.notice(Notice::Screen(offered.clone()));
+    rig.notice(Notice::Screen(offered));
+    let grid = rig.view.cell_grid();
+    let at = ((grid.origin.0 + 1.5 * grid.cell.0) as f64 / 2., (grid.origin.1 + 0.5 * grid.cell.1) as f64 / 2.);
+    rig.pointer(at, Pointer::Motion);
+    assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Web(_))));
+    rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    rig.pointer(at, Pointer::Release(Some(mouse::Button::Left)));
+    assert_eq!(rig.view.effects().iter().filter(|e| matches!(e, Effect::Web(url) if url == link)).count(), 1);
+    assert!(rig.inputs().is_empty());
+    rig.view.shared.open("slt-web:../bad.html");
+    assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Web(_) | Effect::Open(_) | Effect::Run { .. })));
+}

@@ -139,6 +139,11 @@ impl App {
             Effect::Primary(text) => self.set_primary(text),
             Effect::Paste(view::PasteSource::Clipboard) => self.paste_clipboard(),
             Effect::Paste(view::PasteSource::Primary) => self.paste_primary(),
+            Effect::Web(link) => match subline_terminal::web::resolve(&link) {
+                Ok(subline_terminal::web::Page::Address(url)) => open::open(url),
+                Ok(subline_terminal::web::Page::Snapshot(path)) => open::open(path.to_string_lossy().into_owned()),
+                Err(error) => self.view.failed(error),
+            },
             Effect::Open(target) => open::open(target),
             Effect::Run { setting, words } => open_with(&mut self.view, setting, &words),
             Effect::Notify { title, body } => {

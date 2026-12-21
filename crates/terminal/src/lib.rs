@@ -1,5 +1,7 @@
 //! The macOS terminal can own its window or share a host's window and event loop.
 
+pub mod web;
+
 #[cfg(target_os = "macos")]
 mod attachment;
 
