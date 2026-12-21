@@ -1,0 +1,116 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; frame-src about:; form-action 'none'">
+<base href="about:blank">
+<title>Review response</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#131925;color:#f1f5fb;font:14px system-ui;height:100dvh;display:flex;flex-direction:column;color-scheme:dark}
+iframe{border:0;width:100%;flex:1;min-height:0;background:white;color-scheme:light}
+footer{display:flex;align-items:center;padding:10px 14px;gap:10px;border-top:1px solid #344054;flex-wrap:wrap}
+strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:6ch}
+span{color:#b6c6db;font-size:13px}
+button,textarea{font:inherit;color:inherit;border-radius:8px;border:1px solid #495566;background:#202b3d;padding:8px 13px}
+button{cursor:pointer;font-weight:600}
+button:hover{filter:brightness(1.2)}
+button.primary{background:#92e7ce;color:#052c25;border-color:transparent}
+button:disabled{filter:grayscale(1);opacity:.55;cursor:default}
+section{flex:1;min-height:0;padding:12px 18px;overflow:auto}
+h1{font-size:18px;margin:0 0 10px}
+pre,textarea{white-space:pre-wrap;overflow-wrap:anywhere;width:100%;unicode-bidi:isolate}
+pre{background:#0b1019;padding:12px;line-height:1.45}
+[hidden]{display:none}
+@media(max-width:480px){footer{padding:6px;gap:6px}button{padding:7px}span{order:-1;width:100%}}
+</style>
+<iframe title="Interactive document" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+<section hidden>
+<h1>Review what the command receives</h1>
+<pre dir="ltr"></pre>
+<textarea aria-label="Response" rows="4" placeholder="Write your response"></textarea>
+</section>
+<footer>
+<strong></strong>
+<span role="status"></span>
+<button id="cancel">Cancel</button>
+<button id="back" hidden>Back</button>
+<button class="primary" id="review">Review</button>
+<button class="primary" id="send" hidden>Send</button>
+</footer>
+<script>
+'use strict';
+const find = selector => document.querySelector(selector);
+const page = find('iframe'), panel = find('section'), statusLine = find('span');
+const review = find('#review'), back = find('#back'), cancel = find('#cancel'), send = find('#send');
+const preview = find('pre'), text = find('textarea');
+const decode = s => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0)));
+find('strong').textContent = decode('@@TITLE@@');
+let latest, frozen, busy = false;
+function encode(value) {
+  const raw = JSON.stringify(value);
+  if (!raw || new TextEncoder().encode(raw).length > 1048576) throw Error();
+  return raw;
+}
+addEventListener('message', e => {
+  if (busy || !panel.hidden || e.source !== page.contentWindow || !e.data || !Object.hasOwn(e.data,'slt')) return;
+  try {
+    latest = encode(e.data.slt);
+    statusLine.textContent = 'Response ready';
+    review.disabled = false;
+  } catch {
+    latest = undefined;
+    statusLine.textContent = 'Expected JSON up to 1 MiB';
+    review.disabled = true;
+  }
+});
+function setReview(on) {
+  page.hidden = review.hidden = on;
+  panel.hidden = back.hidden = send.hidden = !on;
+  statusLine.textContent = '';
+  if (on) {
+    frozen = latest;
+    preview.hidden = frozen === undefined;
+    text.hidden = !preview.hidden;
+    preview.textContent = preview.hidden ? '' : JSON.stringify(JSON.parse(frozen), null, 2)
+      .replace(/[\u202a-\u202e\u2066-\u2069]/g, c => '\\u' + c.charCodeAt(0).toString(16));
+    if (preview.hidden) text.focus();
+    else back.focus();
+  } else review.focus();
+}
+review.onclick = () => setReview(true);
+back.onclick = () => setReview(false);
+function finish(action) {
+  if (busy) return;
+  let body;
+  try { body = action === 'cancel' ? 'null' : frozen ?? encode(text.value); }
+  catch { statusLine.textContent = 'Response exceeds 1 MiB'; return; }
+  busy = true;
+  for (const b of document.querySelectorAll('button')) b.disabled = true;
+  const message = '{"key":"@@KEY@@","action":"' + action + '","value":' + body + '}';
+  let completed = false;
+  window.sltComplete = ok => {
+    if (completed) return;
+    completed = true;
+    statusLine.textContent = ok ? (action === 'cancel' ? 'Cancelled' : 'Response sent') : 'Request closed or unavailable';
+  };
+  try {
+    if (window.webkit?.messageHandlers?.sltRespond) window.webkit.messageHandlers.sltRespond.postMessage(message);
+    else if (window.chrome?.webview) {
+      window.chrome.webview.addEventListener('message', e => window.sltComplete(e.data === 'ok'), {once:true});
+      window.chrome.webview.postMessage(message);
+    } else window.sltRespond(message);
+    setTimeout(() => window.sltComplete(false), 4000);
+  } catch { window.sltComplete(false); }
+  page.remove();
+  panel.hidden = false;
+  panel.replaceChildren();
+  for (const b of document.querySelectorAll('button')) b.hidden = true;
+}
+cancel.onclick = e => { if (e.isTrusted) finish('cancel'); };
+send.onclick = e => { if (e.isTrusted && e.detail < 2) finish('submit'); };
+page.style.visibility = 'hidden';
+page.addEventListener('load', () => {
+  requestAnimationFrame(() => { page.style.visibility = 'visible'; });
+}, {once:true});
+page.srcdoc = decode('@@BODY@@');
+</script>

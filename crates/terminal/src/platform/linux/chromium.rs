@@ -71,7 +71,9 @@ impl Browser {
             });
             drop(child);
             let Some(mut browser) = browser else { return };
-            let _ = run(&socket, page, size, commands, events, updates);
+            if let Err(error) = run(&socket, page, size, commands, events, updates) {
+                eprintln!("Web viewer: {error}");
+            }
             let _ = socket.shutdown(Shutdown::Both);
             for _ in 0..20 {
                 if matches!(browser.try_wait(), Ok(Some(_))) {
@@ -129,7 +131,7 @@ fn reply(reader: &mut impl BufRead, id: u32) -> io::Result<Value> {
     loop {
         let mut message = receive(reader)?;
         if message["id"] == id {
-            return message.get_mut("result").map(Value::take).ok_or_else(|| io::Error::other("browser setup failed"));
+            return message.get_mut("result").map(Value::take).ok_or_else(|| io::Error::other(format!("browser setup failed {id}")));
         }
     }
 }
@@ -152,20 +154,37 @@ fn run(
     send(socket, 4, Some(session), "Emulation.setDeviceMetricsOverride", metrics(size))?;
     reply(&mut reader, 4)?;
     send(socket, 5, Some(session), "Page.enable", json!({}))?;
-    if let Page::Snapshot(path) = &page {
-        let html = std::fs::read_to_string(path)?;
+    let html = match &page {
+        Page::Address(_) => None,
+        Page::Snapshot(path) => Some(std::fs::read_to_string(path)?),
+        Page::Question(_) => {
+            send(socket, 10, Some(session), "Runtime.enable", json!({}))?;
+            reply(&mut reader, 10)?;
+            send(socket, 9, Some(session), "Runtime.addBinding", json!({"name":"sltRespond"}))?;
+            reply(&mut reader, 9)?;
+            // A sandboxed child frame needs a site for its parent. Serve a
+            // synthetic origin on the private pipe before navigating to it.
+            send(socket, 12, Some(session), "Fetch.enable", json!({"patterns":[{"urlPattern":"*"}]}))?;
+            reply(&mut reader, 12)?;
+            None
+        }
+    };
+    if let Some(html) = html {
         send(socket, 6, Some(session), "Page.setDocumentContent", json!({"frameId":target,"html":html}))?;
         reply(&mut reader, 6)?;
     }
     send(socket, 7, Some(session), "Page.startScreencast", json!({"format":"jpeg","quality":92}))?;
-    if let Page::Address(url) = page {
+    const REVIEW: &str = "https://review.invalid/";
+    if matches!(&page, Page::Question(_)) {
+        send(socket, 8, Some(session), "Page.navigate", json!({"url":REVIEW}))?;
+    } else if let Page::Address(url) = &page {
         send(socket, 8, Some(session), "Page.navigate", json!({"url":url}))?;
     }
 
     let writer = socket.try_clone()?;
     let session = session.to_owned();
     thread::Builder::new().spawn(move || {
-        let mut id = 10u32;
+        let mut id = 13u32;
         for (method, params) in commands {
             if send(&writer, id, Some(&session), method, params).is_err() {
                 let _ = writer.shutdown(Shutdown::Both);
@@ -179,6 +198,28 @@ fn run(
         let message = receive(&mut reader)?;
         let params = &message["params"];
         match message["method"].as_str() {
+            Some("Fetch.requestPaused") => {
+                let id = &params["requestId"];
+                let response = if let Page::Question(question) = &page
+                    && params["request"]["url"] == REVIEW
+                    && params["frameId"] == target
+                {
+                    (
+                        "Fetch.fulfillRequest",
+                        json!({"requestId":id,"responseCode":200,"responseHeaders":[{"name":"Content-Type","value":"text/html; charset=utf-8"}],"body":STANDARD.encode(question.html())}),
+                    )
+                } else {
+                    ("Fetch.failRequest", json!({"requestId":id,"errorReason":"BlockedByClient"}))
+                };
+                events.send(response).map_err(|_| io::Error::other("closed"))?;
+            }
+            Some("Runtime.bindingCalled") if params["name"] == "sltRespond" => {
+                if let Page::Question(question) = &page
+                    && params["payload"].as_str().is_some_and(|s| question.submit(s))
+                {
+                    events.send(("Runtime.evaluate", json!({"expression":"window.sltComplete(true)"}))).map_err(|_| io::Error::other("closed"))?;
+                }
+            }
             Some("Page.screencastFrame") => {
                 let bytes = STANDARD.decode(params["data"].as_str().unwrap_or_default()).map_err(io::Error::other)?;
                 let frame = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).map_err(io::Error::other)?.into_rgba8();
@@ -188,7 +229,7 @@ fn run(
             Some(kind @ ("Page.frameStartedLoading" | "Page.frameStoppedLoading")) if params["frameId"] == target => {
                 updates.send(Update::Loading(kind == "Page.frameStartedLoading")).map_err(|_| io::Error::other("closed"))?;
             }
-            Some("Page.frameNavigated") if params["frame"]["parentId"].is_null() => {
+            Some("Page.frameNavigated") if params["frame"]["parentId"].is_null() && !matches!(&page, Page::Question(_)) => {
                 if let Some(url) = params["frame"]["url"].as_str().filter(|u| u.starts_with("https://") || u.starts_with("http://")) {
                     updates.send(Update::Address(url.chars().take(512).collect())).map_err(|_| io::Error::other("closed"))?;
                 }

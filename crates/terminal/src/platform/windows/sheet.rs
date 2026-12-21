@@ -74,17 +74,18 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lp
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
-fn fallback(page: &Page) {
+fn fallback(page: &Page, view: &mut View) {
     launch(
         match page {
             Page::Address(url) => Opening::Address(url.clone()),
             Page::Snapshot(path) => Opening::Path(path.clone()),
+            Page::Question(_) => return view.failed("Questions require an available WebView2 viewer.".into()),
         },
         true,
     );
 }
 
-pub(super) fn show(parent: HWND, page: Page, link: String, view: &View, scale: f64) -> Option<Rc<Sheet>> {
+pub(super) fn show(parent: HWND, page: Page, link: String, view: &mut View, scale: f64) -> Option<Rc<Sheet>> {
     let anchor = view.web_area(&link).filter(|a| a[2] >= 175. && a[3] >= 65.).map(|_| link);
     // Safety: a child class and controls on the terminal's thread. All strings end in NUL.
     let sheet = unsafe {
@@ -100,7 +101,7 @@ pub(super) fn show(parent: HWND, page: Page, link: String, view: &View, scale: f
         let host =
             CreateWindowExW(0, CLASS, std::ptr::null(), WS_CHILD | WS_CLIPCHILDREN | WS_BORDER, 0, 0, 0, 0, parent, null_mut(), instance, std::ptr::null());
         if host.is_null() {
-            fallback(&page);
+            fallback(&page, view);
             return None;
         }
         let control = |class, text, style, id: usize| {
@@ -120,7 +121,7 @@ pub(super) fn show(parent: HWND, page: Page, link: String, view: &View, scale: f
         || (sheet.reload.is_null() && matches!(sheet.page, Page::Address(_)))
         || sheet.start().is_err()
     {
-        fallback(&sheet.page);
+        fallback(&sheet.page, view);
         return None;
     }
     if !sheet.resize(view, scale, false) {
@@ -179,23 +180,27 @@ impl Sheet {
     fn load(&self, controller: ICoreWebView2Controller) -> Result<()> {
         let host = self.host;
         let source = self.source;
+        let question = matches!(self.page, Page::Question(_));
         let snapshot = matches!(self.page, Page::Snapshot(_));
         // Safety: all callbacks run in the sheet's STA and are released on controller.Close().
         unsafe {
             let web = controller.CoreWebView2()?.cast::<ICoreWebView2_18>()?;
             let settings = web.Settings()?;
-            settings.SetIsWebMessageEnabled(false)?;
+            settings.SetIsWebMessageEnabled(question)?;
             settings.SetAreHostObjectsAllowed(false)?;
             settings.SetAreDevToolsEnabled(false)?;
             controller.cast::<ICoreWebView2Controller4>()?.SetAllowExternalDrop(false)?;
-            let navigation = NavigationStartingEventHandler::create(Box::new(|_, args| {
-                let args = args.ok_or(E_FAIL)?;
-                let mut uri = PWSTR::null();
-                args.Uri(&mut uri)?;
-                args.SetCancel(!allowed(&take_pwstr(uri)))
-            }));
-            web.add_NavigationStarting(&navigation, &mut 0)?;
-            web.add_FrameNavigationStarting(&navigation, &mut 0)?;
+            let navigation = |frame| {
+                NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                    let args = args.ok_or(E_FAIL)?;
+                    let mut uri = PWSTR::null();
+                    args.Uri(&mut uri)?;
+                    let uri = take_pwstr(uri);
+                    args.SetCancel(if question { !question_navigation(&uri, frame) } else { !allowed(&uri) })
+                }))
+            };
+            web.add_NavigationStarting(&navigation(false), &mut 0)?;
+            web.add_FrameNavigationStarting(&navigation(true), &mut 0)?;
             web.add_LaunchingExternalUriScheme(
                 &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| args.ok_or(E_FAIL)?.SetCancel(true))),
                 &mut 0,
@@ -210,7 +215,13 @@ impl Sheet {
                 let mut uri = PWSTR::null();
                 web.ok_or(E_FAIL)?.Source(&mut uri)?;
                 let uri = take_pwstr(uri);
-                let text = if snapshot && uri == SNAPSHOT { "HTML snapshot" } else { &uri };
+                let text = if question && uri == SNAPSHOT {
+                    "Question"
+                } else if snapshot && uri == SNAPSHOT {
+                    "HTML snapshot"
+                } else {
+                    &uri
+                };
                 SetWindowTextW(source, wide(text).as_ptr());
                 Ok(())
             }));
@@ -232,7 +243,22 @@ impl Sheet {
                 Page::Address(url) => web.Navigate(&HSTRING::from(url))?,
                 Page::Snapshot(path) => {
                     let html = std::fs::read(path).map_err(|_| E_FAIL)?;
-                    load_snapshot(&web, html)?;
+                    load_snapshot(&web, html, false)?;
+                }
+                Page::Question(question) => {
+                    let reply = question.clone();
+                    let received = WebMessageReceivedEventHandler::create(Box::new(move |web, args| {
+                        let args = args.ok_or(E_FAIL)?;
+                        let mut source = PWSTR::null();
+                        args.Source(&mut source)?;
+                        let mut message = PWSTR::null();
+                        if take_pwstr(source) == SNAPSHOT && args.TryGetWebMessageAsString(&mut message).is_ok() && reply.submit(&take_pwstr(message)) {
+                            web.ok_or(E_FAIL)?.ExecuteScript(windows_core::w!("window.sltComplete(true)"), None)?;
+                        }
+                        Ok(())
+                    }));
+                    web.add_WebMessageReceived(&received, &mut 0)?;
+                    load_snapshot(&web, question.html().as_bytes().to_vec(), true)?;
                 }
             }
             controller.SetBounds(self.bounds())?;
@@ -398,7 +424,7 @@ fn remove_after_exit(environment: ICoreWebView2Environment10, profile: tempfile:
 
 /// NavigateToString has a 2 MiB limit. Serve just this document from memory,
 /// without giving the renderer a file URL or access to the cache directory.
-fn load_snapshot(web: &ICoreWebView2_18, html: Vec<u8>) -> Result<()> {
+fn load_snapshot(web: &ICoreWebView2_18, html: Vec<u8>, question: bool) -> Result<()> {
     // Safety: WebView2 retains the callback. The stream copies the bytes and
     // the response retains the stream.
     unsafe {
@@ -407,7 +433,12 @@ fn load_snapshot(web: &ICoreWebView2_18, html: Vec<u8>) -> Result<()> {
             let args = args.ok_or(E_FAIL)?;
             let mut uri = PWSTR::null();
             args.Request()?.Uri(&mut uri)?;
-            if take_pwstr(uri) == SNAPSHOT {
+            let uri = take_pwstr(uri);
+            let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT;
+            if question {
+                args.ResourceContext(&mut context)?;
+            }
+            if uri == SNAPSHOT && context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT {
                 let stream = SHCreateMemStream(Some(&html)).ok_or(E_FAIL)?;
                 let response = environment.CreateWebResourceResponse(
                     &stream,
@@ -415,15 +446,32 @@ fn load_snapshot(web: &ICoreWebView2_18, html: Vec<u8>) -> Result<()> {
                     windows_core::w!("OK"),
                     windows_core::w!("Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nX-Frame-Options: DENY"),
                 )?;
+                if question {
+                    response.Headers()?.AppendHeader(
+                        windows_core::w!("Content-Security-Policy"),
+                        windows_core::w!("default-src 'none'; script-src 'unsafe-inline' data: blob:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; frame-src about:; base-uri 'none'; form-action 'none'"),
+                    )?;
+                }
                 args.SetResponse(&response)?;
+            } else if question {
+                let denied = environment.CreateWebResourceResponse(None, 403, windows_core::w!("Forbidden"), PCWSTR::null())?;
+                args.SetResponse(&denied)?;
             }
             Ok(())
         }));
         let url = HSTRING::from(SNAPSHOT);
-        web.AddWebResourceRequestedFilter(&url, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT)?;
+        if question {
+            web.AddWebResourceRequestedFilter(windows_core::w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
+        } else {
+            web.AddWebResourceRequestedFilter(&url, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT)?;
+        }
         web.add_WebResourceRequested(&requested, &mut 0)?;
         web.Navigate(&url)
     }
+}
+
+fn question_navigation(uri: &str, frame: bool) -> bool {
+    if frame { matches!(uri, "about:blank" | "about:srcdoc") } else { uri == SNAPSHOT }
 }
 
 fn allowed(uri: &str) -> bool {
@@ -460,7 +508,7 @@ pub(super) fn command(parent: HWND, action: usize, host: HWND) {
             return None;
         }
         if action == FALLBACK {
-            fallback(&sheet.page);
+            fallback(&sheet.page, &mut app.view);
         }
         app.sheet.take()
     });
@@ -476,6 +524,17 @@ pub(super) fn command(parent: HWND, action: usize, host: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_top_level_question_loads_the_shell() {
+        assert!(question_navigation(SNAPSHOT, false));
+        assert!(!question_navigation(SNAPSHOT, true));
+        assert!(question_navigation("about:srcdoc", true));
+        assert!(!question_navigation("about:srcdoc", false));
+        for frame in [false, true] {
+            assert!(!question_navigation("https://example.com/", frame));
+        }
+    }
 
     #[test]
     fn navigation_does_not_leave_the_web_view() {

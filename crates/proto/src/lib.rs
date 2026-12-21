@@ -24,6 +24,7 @@ pub mod program;
 pub mod relay;
 pub mod remote;
 pub mod shell_integration;
+pub mod web_wait;
 mod wire;
 
 /// The program that puts the text in its input box aside at Ctrl+S and brings it back once
@@ -47,7 +48,7 @@ pub fn web_key(link: &str) -> Option<&str> {
         key
     };
     let (id, kind) = key.split_once('.')?;
-    (id.len() == 24 && id.bytes().all(|c| c.is_ascii_alphanumeric()) && matches!(kind, "html" | "url")).then_some(key)
+    (id.len() == 24 && id.bytes().all(|c| c.is_ascii_alphanumeric()) && matches!(kind, "html" | "url" | "wait")).then_some(key)
 }
 
 /// The row number (from zero) and height of an inline web document.

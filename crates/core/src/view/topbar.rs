@@ -19,6 +19,7 @@ pub(super) enum TopButton {
     Find,
     Remote,
     Slc,
+    Reply,
     More,
     Close,
 }
@@ -26,6 +27,7 @@ pub(super) enum TopButton {
 impl TopButton {
     fn text(self) -> String {
         match self {
+            Self::Reply => return "Reply".into(),
             Self::Slc => return "slc".into(),
             Self::Sidebar => crate::boxes::SIDEBAR,
             Self::Fold => crate::boxes::FOLD,
@@ -47,6 +49,7 @@ impl TopButton {
             Self::Fold => "fold",
             Self::Resize => "resize",
             Self::Remote => "remote",
+            Self::Reply => "reply",
             Self::Slc => "slc",
             Self::Split => "split",
             Self::History => "history",
@@ -58,7 +61,7 @@ impl TopButton {
 
     fn action(self) -> Option<bindings::Action> {
         Some(match self {
-            Self::Slc => return None,
+            Self::Slc | Self::Reply => return None,
             Self::Sidebar => bindings::Action::Sidebar,
             Self::Fold => bindings::Action::FoldPanes,
             Self::Resize => bindings::Action::ResizePanes,
@@ -73,6 +76,11 @@ impl TopButton {
 }
 
 impl View {
+    pub(super) fn response_link(&self) -> Option<&str> {
+        let (id, link) = self.response.as_ref()?;
+        (self.shown_info()?.id == *id).then_some(link)
+    }
+
     /// The topbar: the session's name, folder, the program in front and how it stands, the
     /// other sessions' marks while the list is folded away, and the buttons; buffer pixels.
     pub(super) fn topbar(&self) -> Option<Topbar> {
@@ -182,6 +190,15 @@ impl View {
             left = lead + step * 2.0 + slc_w;
         }
         buttons.extend(right_buttons);
+        let reply_width = 7.0 * cw;
+        if self.response_link().is_some() && left + reply_width <= w - step * right.len() as f32 {
+            let rect = Rect::new(left, 0.0, reply_width, h).inset(ui.px(2.0));
+            buttons.push((
+                TopButton::Reply,
+                Label { lettering: ui.text(13.0, true), text: TopButton::Reply.text(), rect, bg: ui.accent, fg: ui.surface, bold: true, alpha: 1.0 },
+            ));
+            left += reply_width;
+        }
         let room = (w - left - step * right.len() as f32 - cw).max(0.0);
         let info = self.shown_info();
         let pane = self.pane();
@@ -345,6 +362,8 @@ impl View {
                 Some(key) => format!("{name}  {key}"),
                 None => name.to_owned(),
             }
+        } else if which == TopButton::Reply {
+            which.text()
         } else if self.showing_slc() {
             lang::t().slc_back.to_owned()
         } else {

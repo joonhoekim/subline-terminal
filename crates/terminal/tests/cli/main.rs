@@ -42,3 +42,4 @@ mod tmux;
 mod usage;
 #[cfg(unix)]
 mod wait;
+mod web;

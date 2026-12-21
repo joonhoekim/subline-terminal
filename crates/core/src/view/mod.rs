@@ -288,6 +288,7 @@ pub struct View {
     /// The views left, one for each tree, the latest first: their layouts, the panes detached.
     views: Vec<panes::Kept>,
     slc: slc::Slc,
+    response: Option<(proto::SessionId, String)>,
     /// The session whose tree's other sessions the window shows as they come and go.
     following: Option<Following>,
     /// The focused pane's session, and the one that had the focus before it (`last-session`).
@@ -336,6 +337,7 @@ impl View {
             state_file: config::state_path(),
             font_size,
             window_title: String::new(),
+            response: None,
             slc: slc::Slc::new(machine.is_none()),
             machine,
             reaching: None,
@@ -499,6 +501,11 @@ impl View {
         self.reload();
         self.ask_browse();
         self.told_lapsed();
+        let response = self.shown_info().filter(|_| self.machine.is_none()).and_then(|s| proto::web_wait::pending(s.id).map(|link| (s.id, link)));
+        if self.response != response {
+            self.response = response;
+            self.changed();
+        }
         let a = self.arrangement();
         for id in self.panes.tree.panes() {
             let place = self.place_in(&a, id);

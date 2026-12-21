@@ -15,7 +15,7 @@ pub const BAR: u32 = 36;
 pub struct Sheet {
     browser: Browser,
     source: RegistrationToken,
-    fallback: String,
+    fallback: Option<String>,
     pub started: Instant,
     pub expanded: bool,
     pub loading: bool,
@@ -43,13 +43,22 @@ fn inside([x, _, width, _, top, bottom]: [f64; 6], (u, v): (f64, f64)) -> bool {
 }
 
 impl App {
+    fn web_fallback(&mut self, fallback: Option<String>) {
+        if let Some(target) = fallback {
+            open::open(target);
+        } else {
+            self.view.failed("A reply needs a local Chromium or Chrome viewer".into());
+        }
+    }
+
     pub fn preview(&mut self, link: String, page: Page) {
         if self.web.is_some() {
             self.end_web(false);
         }
         let (fallback, title, live) = match &page {
-            Page::Address(url) => (url.clone(), url.as_str(), true),
-            Page::Snapshot(path) => (path.to_string_lossy().into_owned(), "HTML snapshot", false),
+            Page::Address(url) => (Some(url.clone()), url.as_str(), true),
+            Page::Question(_) => (None, "Review response", false),
+            Page::Snapshot(path) => (Some(path.to_string_lossy().into_owned()), "HTML snapshot", false),
         };
         let area = self.view.web_area(&link).filter(|a| a[2] >= 2. * BAR as f64 && a[3] > BAR as f64 && a[5] > a[4]);
         let inline = area.map(|_| link);
@@ -57,7 +66,7 @@ impl App {
         let (updates, received) = channel::sync_channel(1);
         let title = format!("Web · {} · Esc", title.chars().take(512).collect::<String>());
         let Ok(browser) = Browser::start(page, viewport(area), updates) else {
-            return open::open(fallback);
+            return self.web_fallback(fallback);
         };
         let Ok(source) = self.loop_handle.insert_source(received, |event, _, app: &mut App| {
             let Some(web) = &mut app.web else { return };
@@ -78,7 +87,7 @@ impl App {
             }
             app.apply();
         }) else {
-            return open::open(fallback);
+            return self.web_fallback(fallback);
         };
         self.web = Some(Sheet {
             browser,
@@ -131,7 +140,7 @@ impl App {
             if web.loaded {
                 self.view.failed("Web preview closed".into());
             } else {
-                open::open(web.fallback);
+                self.web_fallback(web.fallback);
             }
         }
     }

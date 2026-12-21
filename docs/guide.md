@@ -340,7 +340,7 @@ subline-terminal web --inline --height 20 report.html
 printf '<button onclick="this.textContent=Date()">Time</button>' | subline-terminal web -
 ```
 
-Click **Open web** to run the page. The title, optional summary and source stay in the terminal. A command whose output goes to a pipe or a log prints plain text only. Run it in an attached terminal for the button. A CLI that redraws the output needs to preserve the marked link.
+Click **Open web** to run the page. The title, optional summary and source stay in the terminal. An ordinary preview sent to a pipe or log prints plain text only. Run it in an attached terminal for the button. A CLI that redraws the output needs to preserve the marked link.
 
 A local page is a snapshot of one UTF-8 `.html` or `.htm` file, up to 8 MiB. Put styles and scripts in it. Use an HTTP(S) address for a site with separate assets or live updates. Open only pages you trust. They can run JavaScript and make network requests.
 
@@ -351,6 +351,23 @@ Use the expand control to enlarge a running document and return to the same page
 Click **Close** or × to dismiss a page. With the page focused, press Esc, Cmd+W on macOS or Ctrl+W on Linux and Windows. On macOS use Cmd++ and Cmd+− to zoom and Cmd+0 to reset. Use **Reload** or the circular arrow to refresh a live page.
 
 See [Install](install.md#web-viewers) for the web engines and desktop fallback. The Linux viewer takes keyboard and pointer input. It has no system clipboard bridge or native touch gestures. No page can send input directly to a shell through the viewer.
+
+#### Sending a response
+
+Run `subline-terminal web --wait design.html` in a local session. Open the document and make a choice. Click **Review** to see the value, **Back** to change it or **Send** to return it to the command. When the page supplies no value, type a reply in the review form. **Cancel** ends the command without an answer. Closing the viewer lets you reopen the question while the command waits. Page edits are lost on close.
+
+A page can propose any JSON value up to 1 MiB. For example, save this in `design.html`.
+
+```html
+<button onclick="parent.postMessage({slt:{columns:2}}, '*')">Two columns</button>
+<button onclick="parent.postMessage({slt:{columns:4}}, '*')">Four columns</button>
+```
+
+Use `--inline` to place the offer between terminal lines. The command writes the offer to terminal stderr. When a harness captures output, click **Reply** in the active session's title bar. A local workbench can show this button too. It needs the session ID and the same socket directory. One captured question at a time can use this button.
+
+The caller receives one JSON value on stdout. Cancellation or timeout returns a failure with no value. The default wait is 900 seconds. Set `--timeout SECONDS` to change it. This needs local HTML, the built-in viewer and access to the private cache. Keep the HTML self-contained. The reply view isolates scripts and restricts network resources. A live address cannot ask for a reply. Treat the reply as data.
+
+A workbench can use `web --link SOURCE` to get the plain local link for its own button. Only use a [validated link](design/input.md#web-buttons).
 
 ### Links and file paths
 

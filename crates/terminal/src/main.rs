@@ -132,9 +132,11 @@ The daemon
                                               its sessions over, and its sessions
 
 Settings and shells
-  web [--inline [--height ROWS]] [--title TEXT] [--summary TEXT] SOURCE
+  web --link SOURCE                           print just the local button link for a workbench
+  web [--inline [--height ROWS]] [--title TEXT] [--summary TEXT] [--wait [--timeout SECONDS]] SOURCE
                                               offer a web page here; SOURCE is an HTTP(S) URL,
                                               an HTML file or - for HTML from stdin
+                                              --wait prints confirmed JSON for local HTML
   image FILE                                  draw a PNG here; - reads from stdin
   config schema                               every setting: what it is, its kind, its default
   config get KEY                              a setting's value, its default when not set
@@ -281,14 +283,33 @@ fn main() {
             Some(_) => sessions::list().map(done),
             None => usage(&words),
         },
-        ["web", rest @ ..] => match options(rest, &[Opt::value(&["--title"]), Opt::value(&["--summary"]), Opt::flag(&["--inline"]), Opt::value(&["--height"])])
-        {
-            Some(o) if o.rest.len() == 1 && (o.has("--inline") || !o.has("--height")) => {
+        ["web", "--link", source] => subline_terminal::web::offer(source, None, None, None, subline_terminal::web::Mode::Link).map(done),
+        ["web", rest @ ..] => match options(
+            rest,
+            &[
+                Opt::value(&["--title"]),
+                Opt::value(&["--summary"]),
+                Opt::flag(&["--inline"]),
+                Opt::value(&["--height"]),
+                Opt::flag(&["--wait"]),
+                Opt::value(&["--timeout"]),
+            ],
+        ) {
+            Some(o) if o.rest.len() == 1 && (o.has("--inline") || !o.has("--height")) && (o.has("--wait") || !o.has("--timeout")) => {
                 let height = o.value("--height").unwrap_or("16").parse::<usize>();
-                match height {
-                    Ok(rows @ 4..=80) => {
-                        subline_terminal::web::offer(o.rest[0], o.value("--title"), o.value("--summary"), o.has("--inline").then_some(rows)).map(done)
-                    }
+                match (height, o.value("--timeout").unwrap_or("900").parse::<u64>()) {
+                    (Ok(rows @ 4..=80), Ok(seconds @ 1..)) => subline_terminal::web::offer(
+                        o.rest[0],
+                        o.value("--title"),
+                        o.value("--summary"),
+                        o.has("--inline").then_some(rows),
+                        if o.has("--wait") {
+                            subline_terminal::web::Mode::Wait(std::time::Duration::from_secs(seconds))
+                        } else {
+                            subline_terminal::web::Mode::Preview
+                        },
+                    )
+                    .map(done),
                     _ => usage(&words),
                 }
             }

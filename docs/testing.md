@@ -170,6 +170,8 @@ On macOS, where there is no subline:
 
 Run `printf '<button onclick="this.textContent=Date()">Time</button>' | subline-terminal web --inline -` in the terminal and in an attached SLC session. Open the page, click the button and check that the time survives expanding and restoring the view. Click back into the terminal, print enough lines to clip the top and check that the surrounding output remains readable. Close the page and check that scrolling back does not execute it.
 
+Use the [response example](guide.md#sending-a-response). Verify that changing the selection and returning from review preserves the document. Capture stdout and stderr separately. Click **Reply**, choose four columns and check that stdout contains only the JSON. Repeat with **Cancel** and a short timeout. Neither returns an answer. Check that the button disappears after the command ends.
+
 On Linux, `cargo test -p subline-terminal --bin subline-terminal chromium::tests::browser_click -- --ignored` checks that an installed browser changes pixels in response to a click. It uses a temporary profile and an in-memory page. Use compositor input to test routing through the whole window. The probe sends input straight to the terminal core.
 
 ## probe

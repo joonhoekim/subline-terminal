@@ -75,7 +75,7 @@ objc2-foundation = "0.3.2"
 objc2-metal = "0.3.2"
 objc2-quartz-core = "0.3.2"
 objc2-user-notifications = "0.3.2"
-objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKNavigation", "WKWebsiteDataStore", "WKNavigationDelegate", "WKNavigationAction", "block2"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKNavigation", "WKWebsiteDataStore", "WKNavigationDelegate", "WKNavigationAction", "WKFrameInfo", "WKScriptMessage", "WKScriptMessageHandler", "WKUserContentController", "block2"] }
 
 [dev-dependencies]
 subline-terminal-testkit = { path = "../testkit" }

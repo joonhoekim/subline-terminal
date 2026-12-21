@@ -1,20 +1,53 @@
 //! A single WebKit document, presented as a sheet or clipped to terminal
 //! rows. Enlarging an inline document moves the same live view.
 
-use crate::web::Page;
+use crate::web::{Page, Question};
 use objc2::{
     DefinedClass, MainThreadOnly, define_class, msg_send,
     rc::Retained,
-    runtime::{AnyObject, ProtocolObject},
+    runtime::{AnyObject, NSObject, ProtocolObject},
     sel,
 };
 use objc2_app_kit::{NSBackingStoreType, NSButton, NSEvent, NSEventModifierFlags, NSTextField, NSWindow, NSWindowStyleMask};
 use objc2_app_kit::{NSView, NSVisualEffectMaterial, NSVisualEffectView};
 use objc2_foundation::{NSError, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest};
-use objc2_web_kit::{WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore};
+use objc2_web_kit::{
+    WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKScriptMessage, WKScriptMessageHandler, WKUserContentController,
+    WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
+};
 use std::cell::Cell;
 
+define_class!(
+    // Safety: WebKit calls the handler on the main thread.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "SublineQuestionHandler"]
+    #[ivars = Question]
+    struct QuestionHandler;
+
+    // Safety: NSObject implements the protocol.
+    unsafe impl NSObjectProtocol for QuestionHandler {}
+
+    // Safety: the selector and arguments match WKScriptMessageHandler.
+    unsafe impl WKScriptMessageHandler for QuestionHandler {
+        #[unsafe(method(userContentController:didReceiveScriptMessage:))]
+        fn respond(&self, _: &WKUserContentController, message: &WKScriptMessage) {
+            // Safety: WebKit supplies a live message on the main thread.
+            unsafe {
+                if message.frameInfo().isMainFrame()
+                    && let Some(web) = message.webView()
+                    && let Some(body) = message.body().downcast_ref::<NSString>()
+                    && self.ivars().submit(&body.to_string())
+                {
+                    web.evaluateJavaScript_completionHandler(&NSString::from_str("window.sltComplete(true)"), None);
+                }
+            }
+        }
+    }
+);
+
 struct Controls {
+    question: bool,
     source: Retained<NSTextField>,
     web: Retained<WKWebView>,
     close: Retained<NSButton>,
@@ -43,7 +76,11 @@ define_class!(
             // Safety: the navigation action is valid during this delegate call.
             let url = unsafe { action.request() }.URL();
             let scheme = url.and_then(|u| u.scheme()).map(|s| s.to_string());
-            let allow = matches!(scheme.as_deref(), Some("http" | "https" | "about" | "blob"));
+            let allow = match scheme.as_deref() {
+                Some("about") => true,
+                Some("http" | "https" | "blob") => !self.ivars().question,
+                _ => false,
+            };
             reply.call((if allow { WKNavigationActionPolicy::Allow } else { WKNavigationActionPolicy::Cancel },));
         }
 
@@ -186,10 +223,16 @@ fn document(parent: &NSWindow, page: Page, inline: Option<u64>) -> Result<Retain
     let mtm = parent.mtm();
     let source = NSTextField::labelWithString(&NSString::from_str("HTML snapshot"), mtm);
     source.setSelectable(true);
-    // Safety: a main-thread web view with its own store and no script handlers.
+    let question = matches!(page, Page::Question(_));
+    // Safety: each main-thread view has its own configuration and retains its handler through the controller.
     let web = unsafe {
         let config = WKWebViewConfiguration::new(mtm);
         config.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm));
+        if let Page::Question(q) = &page {
+            let allocated = QuestionHandler::alloc(mtm).set_ivars(q.clone());
+            let handler: Retained<QuestionHandler> = msg_send![super(allocated), init];
+            config.userContentController().addScriptMessageHandler_name(ProtocolObject::from_ref(&*handler), &NSString::from_str("sltRespond"));
+        }
         WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), rect(0., 0., 1., 1.), &config)
     };
     // Safety: each action below accepts the button as sender. The owning
@@ -198,7 +241,7 @@ fn document(parent: &NSWindow, page: Page, inline: Option<u64>) -> Result<Retain
     let close = button("Close", sel!(cancelOperation:));
     let expand = inline.map(|_| button("Expand", sel!(toggleSize:)));
     let reload = matches!(page, Page::Address(_)).then(|| button("Reload", sel!(reload:)));
-    let allocated = Sheet::alloc(mtm).set_ivars(Controls { web, source, close, reload, expand, expanded: Cell::new(false), inline });
+    let allocated = Sheet::alloc(mtm).set_ivars(Controls { question, web, source, close, reload, expand, expanded: Cell::new(false), inline });
     // Safety: NSVisualEffectView's designated initialiser with all ivars set.
     let doc: Retained<Sheet> = unsafe { msg_send![super(allocated),initWithFrame:rect(0.,0.,1.,1.)] };
     doc.setMaterial(NSVisualEffectMaterial::WindowBackground);
@@ -232,6 +275,11 @@ fn document(parent: &NSWindow, page: Page, inline: Option<u64>) -> Result<Retain
             let url = NSURL::URLWithString(&address).ok_or("Invalid web address")?;
             // Safety: a valid HTTP(S) request on the main thread.
             unsafe { c.web.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+        }
+        Page::Question(q) => {
+            c.source.setStringValue(&NSString::from_str("Question"));
+            // Safety: the trusted shell loads in memory without a base URL.
+            unsafe { c.web.loadHTMLString_baseURL(&NSString::from_str(q.html()), None) }.ok_or("WebKit cannot display this question")?;
         }
         Page::Snapshot(path) => {
             let html = std::fs::read_to_string(path).map_err(|e| e.to_string())?;

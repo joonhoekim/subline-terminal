@@ -180,7 +180,7 @@ impl App {
                 Ok(page) => {
                     if !self.sheet.as_ref().is_some_and(|sheet| sheet.modal()) {
                         self.sheet = None;
-                        self.sheet = sheet::show(self.hwnd, page, link, &self.view, self.scale);
+                        self.sheet = sheet::show(self.hwnd, page, link, &mut self.view, self.scale);
                         if self.sheet.as_ref().is_some_and(|sheet| sheet.visible()) {
                             self.view.focus(false);
                         }

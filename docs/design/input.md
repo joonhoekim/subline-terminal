@@ -124,6 +124,9 @@ A press of the pointer and a tap of a finger are taken by the first of the follo
 - Each inline row has its own marked link. Its fragment gives the row number and total height. Relays preserve the validated fragment. The window positions a single live document using the focused pane's grid, including partial rows, scroll offsets and clipping. Losing the rows releases the preview. The daemon never stores executable browser state.
 - Web buttons bypass `open.url` and `open.file`. The [viewer](../install.md#web-viewers) uses a fresh store or profile. Snapshots load from memory without a local directory as their base. On Linux the browser and terminal exchange viewport frames and input over inherited descriptors. JPEG frames have at most 2048 pixels on the longer side. The desktop fallback receives the address or the cached HTML file.
 
+- A waiting command holds a lock on its short-lived link. Cache pressure cannot evict it. A captured request also publishes the key under the session ID while it holds a second lock. The window checks just the local session in focus. A dead process cannot keep a button active.
+- Only a question has a reply channel. The embedded document runs in a sandboxed frame and can propose JSON by message. The surrounding page freezes a copy for review. The viewer gives this page a fresh key on each opening. It accepts the first answer and writes it in the private cache for the command to collect. This uses no listening port. A process with write access to the cache can also provide a reply. It cannot prove a person's identity. No reply becomes terminal input.
+
 ### The program that opens it
 
 - The program that opens a link is set by the command line of `open.url`, the program that opens a file by that of `open.file`. When it is empty, the platform's desktop opens it.

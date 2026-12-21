@@ -170,6 +170,8 @@ subline이 없는 macOS에서는:
 
 터미널과 SLC에서 연결한 세션에서 `printf '<button onclick="this.textContent=Date()">Time</button>' | subline-terminal web --inline -`을 실행한다. 페이지를 열고 버튼을 클릭해 표시한 시각이 확대했다가 돌아와도 그대로인지 확인한다. 터미널을 클릭하고 페이지 위쪽이 가려질 만큼 줄을 출력한다. 주변 출력이 가리지 않는지 확인한다. 페이지를 닫고 다시 스크롤해도 실행되지 않는지 확인한다.
 
+[응답 예제](guide.ko.md#응답-보내기)를 쓴다. 검토 화면에서 돌아와 선택을 바꿔도 문서가 유지되는지 본다. 표준 출력과 표준 오류를 따로 캡처한다. **Reply**를 클릭하고 네 열을 고른 뒤 표준 출력에 JSON만 남는지 본다. **Cancel**과 짧은 시간 제한에서도 확인한다. 둘 다 답을 반환하지 않는다. 명령이 끝나면 버튼이 사라지는지 확인한다.
+
 Linux에서는 `cargo test -p subline-terminal --bin subline-terminal chromium::tests::browser_click -- --ignored`로 설치된 브라우저가 클릭에 따라 픽셀을 바꾸는지 확인한다. 임시 프로필과 메모리의 페이지를 쓴다. 창의 입력 경로 전체를 테스트하려면 컴포지터에서 입력한다. probe는 터미널 코어에 직접 입력한다.
 
 ## probe
