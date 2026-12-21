@@ -29,7 +29,7 @@ use alacritty_terminal::{
 };
 use polling::{Event as PollingEvent, Events, PollMode, Poller};
 
-use crate::{output::Quiet, pictures, pty};
+use crate::{output::Quiet, pictures, pty, screen::Writer};
 
 const READ_BUFFER_SIZE: usize = 0x10_0000;
 /// Told to stop in the middle of an escape or a character, it reads on this long for the rest:
@@ -119,14 +119,14 @@ where
             let mut rest = &buf[..unprocessed];
             while let Some(piece) = state.pictures.next(&mut rest) {
                 match piece {
-                    pictures::Piece::Text(text) => state.parser.advance(&mut **terminal, text),
+                    pictures::Piece::Text(text) => state.parser.advance(&mut Writer(terminal), text),
                     pictures::Piece::Command(body) => {
                         // What a synchronized update holds back comes before the picture.
                         if state.parser.sync_timeout().sync_timeout().is_some() {
-                            state.parser.stop_sync(&mut **terminal);
+                            state.parser.stop_sync(&mut Writer(terminal));
                         }
                         // The parser never saw the command: it is where the command's end leaves it.
-                        state.parser.advance(&mut **terminal, b"\x1b\\");
+                        state.parser.advance(&mut Writer(terminal), b"\x1b\\");
                         (self.graphics)(terminal, &body);
                     }
                 }
@@ -251,7 +251,7 @@ where
                         continue;
                     }
                     let mut terminal = self.terminal.lock();
-                    state.parser.stop_sync(&mut *terminal);
+                    state.parser.stop_sync(&mut Writer(&mut terminal));
                     (self.parsed)(&[], 0);
                     drop(terminal);
                     self.event_proxy.send_event(Event::Wakeup);
@@ -333,7 +333,7 @@ where
             // What a synchronized update holds back is drawn: the terminal is all there is of it now.
             if state.parser.sync_timeout().sync_timeout().is_some() {
                 let mut terminal = self.terminal.lock();
-                state.parser.stop_sync(&mut *terminal);
+                state.parser.stop_sync(&mut Writer(&mut terminal));
                 (self.parsed)(&[], 0);
             }
 

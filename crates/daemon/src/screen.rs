@@ -3,17 +3,96 @@
 
 use alacritty_terminal::{
     Term,
+    event::EventListener,
     grid::Dimensions,
     index::{Column, Line},
     term::{
         TermMode,
         cell::{Cell as TermCell, Flags},
     },
-    vte::ansi::{Color as TermColor, CursorShape as TermShape, NamedColor},
+    vte::ansi::{self, Color as TermColor, CursorShape as TermShape, NamedColor},
 };
 use subline_terminal_proto::{Cell, Color, Cursor, CursorShape, Modes, Screen, flags, kitty};
+use unicode_width::UnicodeWidthChar;
 
 use crate::pictures::Pictures;
+
+/// A write that splits a wide glyph erases the exposed half with the current
+/// background. Alacritty 0.26 drops its width flag but keeps the old colours.
+/// Only the parser knows which spaces were written deliberately.
+pub(crate) struct Writer<'a, T>(pub &'a mut Term<T>);
+
+macro_rules! forward {
+    ($($name:ident($($arg:ident: $ty:ty),*)),* $(,)?) => {
+        $(fn $name(&mut self, $($arg: $ty),*) { self.0.$name($($arg),*) })*
+    };
+}
+
+impl<T: EventListener> ansi::Handler for Writer<'_, T> {
+    fn input(&mut self, c: char) {
+        let grid = self.0.grid();
+        let p = grid.cursor.point;
+        let row = &grid[p.line];
+        let last = grid.last_column();
+        let next = p.column + 1;
+        if p.column < last
+            && !row[p.column].flags.intersects(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER)
+            && (c.is_ascii() || !row[next].flags.contains(Flags::WIDE_CHAR))
+        {
+            return self.0.input(c);
+        }
+        let width = c.width().unwrap_or(0);
+        if width == 0 || self.0.mode().contains(TermMode::INSERT) {
+            return self.0.input(c);
+        }
+
+        let wrap = self.0.mode().contains(TermMode::LINE_WRAP);
+        let pending = grid.cursor.input_needs_wrap && wrap;
+        let overflow = p.column == last && width == 2;
+        if overflow && !wrap {
+            return self.0.input(c);
+        }
+        let left = !pending && p.column.0 > 0 && row[p.column].flags.contains(Flags::WIDE_CHAR_SPACER) && row[p.column - 1].flags.contains(Flags::WIDE_CHAR);
+        let (line, end) = if pending || overflow { (p.line + 1, Column(width)) } else { (p.line, p.column + width) };
+        let right = line <= grid.bottommost_line()
+            && end <= last
+            && grid[line][end - 1].flags.contains(Flags::WIDE_CHAR)
+            && grid[line][end].flags.contains(Flags::WIDE_CHAR_SPACER);
+        let bg = grid.cursor.template.bg;
+        if left {
+            self.0.grid_mut()[p.line][p.column - 1] = TermCell::from(bg);
+        }
+        self.0.input(c);
+        if right && self.0.grid().cursor.point.line == line {
+            let cell = &mut self.0.grid_mut()[line][end];
+            let wrap = cell.flags & Flags::WRAPLINE;
+            *cell = TermCell::from(bg);
+            cell.flags = wrap;
+        }
+    }
+
+    forward! {
+        set_title(t: Option<String>), set_cursor_style(s: Option<ansi::CursorStyle>), set_cursor_shape(s: TermShape),
+        goto(l: i32, c: usize), goto_line(l: i32), goto_col(c: usize), insert_blank(n: usize),
+        move_up(n: usize), move_down(n: usize), identify_terminal(c: Option<char>), device_status(n: usize),
+        move_forward(n: usize), move_backward(n: usize), move_down_and_cr(n: usize), move_up_and_cr(n: usize),
+        put_tab(n: u16), backspace(), carriage_return(), linefeed(), bell(), substitute(), newline(), set_horizontal_tabstop(),
+        scroll_up(n: usize), scroll_down(n: usize), insert_blank_lines(n: usize), delete_lines(n: usize),
+        erase_chars(n: usize), delete_chars(n: usize), move_backward_tabs(n: u16), move_forward_tabs(n: u16),
+        save_cursor_position(), restore_cursor_position(), clear_line(m: ansi::LineClearMode), clear_screen(m: ansi::ClearMode),
+        clear_tabs(m: ansi::TabulationClearMode), set_tabs(n: u16), reset_state(), reverse_index(), terminal_attribute(a: ansi::Attr),
+        set_mode(m: ansi::Mode), unset_mode(m: ansi::Mode), report_mode(m: ansi::Mode),
+        set_private_mode(m: ansi::PrivateMode), unset_private_mode(m: ansi::PrivateMode), report_private_mode(m: ansi::PrivateMode),
+        set_scrolling_region(top: usize, bottom: Option<usize>), set_keypad_application_mode(), unset_keypad_application_mode(),
+        set_active_charset(i: ansi::CharsetIndex), configure_charset(i: ansi::CharsetIndex, s: ansi::StandardCharset),
+        set_color(i: usize, rgb: ansi::Rgb), dynamic_color_sequence(p: String, i: usize, t: &str), reset_color(i: usize),
+        clipboard_store(c: u8, data: &[u8]), clipboard_load(c: u8, t: &str), decaln(), push_title(), pop_title(),
+        text_area_size_pixels(), text_area_size_chars(), set_hyperlink(h: Option<ansi::Hyperlink>),
+        set_mouse_cursor_icon(i: ansi::cursor_icon::CursorIcon), report_keyboard_mode(), push_keyboard_mode(m: ansi::KeyboardModes),
+        pop_keyboard_modes(n: u16), set_keyboard_mode(m: ansi::KeyboardModes, b: ansi::KeyboardModesApplyBehavior),
+        set_modify_other_keys(m: ansi::ModifyOtherKeys), report_modify_other_keys(), set_scp(p: ansi::ScpCharPath, m: ansi::ScpUpdateMode),
+    }
+}
 
 fn color(c: TermColor) -> Color {
     match c {
@@ -275,8 +354,50 @@ mod tests {
 
     fn term(input: &[u8]) -> Term<VoidListener> {
         let mut t = Term::new(Config { scrolling_history: 100, ..Config::default() }, &TermSize::new(10, 4), VoidListener);
-        Processor::<StdSyncHandler>::new().advance(&mut t, input);
+        Processor::<StdSyncHandler>::new().advance(&mut Writer(&mut t), input);
         t
+    }
+
+    #[test]
+    fn replacing_one_half_of_a_wide_character_erases_only_its_other_half() {
+        let t = term("\x1b[48;2;66;66;79m한 글 \x1b[0m\r \x1b[5G!".as_bytes());
+        let s = snapshot(&t, 0, 0, &Pictures::default());
+        assert_eq!(s.cells[1].bg, Color::Background);
+        assert_eq!(s.cells[3].bg, Color::Background);
+        assert_eq!(s.cells[4].c, '!');
+        for i in [2, 5] {
+            assert_eq!(s.cells[i].bg, Color::Rgb(66, 66, 79));
+        }
+    }
+
+    #[test]
+    fn moving_a_wide_character_one_column_clears_both_exposed_ends() {
+        let t = term("\x1b[7;44m한글\x1b[0;42m\x1b[2G가".as_bytes());
+        let s = snapshot(&t, 0, 0, &Pictures::default());
+        assert_eq!(s.cells[1].c, '가');
+        assert_eq!(s.cells[2].flags, flags::WIDE_SPACER);
+        for i in [0, 3] {
+            assert_eq!(s.cells[i].bg, Color::Indexed(2));
+            assert_eq!(s.cells[i].flags, 0);
+        }
+    }
+
+    #[test]
+    fn a_wrapped_write_clears_the_spacer_in_the_next_row() {
+        let t = term("\x1b[2;1H\x1b[44m한 \x1b[0m\x1b[1;10Hxy".as_bytes());
+        let s = snapshot(&t, 0, 0, &Pictures::default());
+        assert_eq!(s.cells[10].c, 'y');
+        assert_eq!(s.cells[11].bg, Color::Background);
+        assert_eq!(s.cells[12].bg, Color::Indexed(4));
+    }
+
+    #[test]
+    fn a_combining_mark_does_not_erase_either_half_of_the_next_glyph() {
+        let t = term("\x1b[44me한\x1b[0m\x1b[2G\u{301}".as_bytes());
+        let s = snapshot(&t, 0, 0, &Pictures::default());
+        assert_eq!(s.cells[0].extra.as_deref(), Some("\u{301}"));
+        assert_eq!(s.cells[1].c, '한');
+        assert_eq!(s.cells[2].bg, Color::Indexed(4));
     }
 
     #[test]

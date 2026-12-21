@@ -648,7 +648,7 @@ pub(crate) fn alt_screen(term: &Term<Proxy>) -> bool {
 
 /// Bytes the terminal takes as if the program wrote them.
 pub(crate) fn feed(term: &mut Term<Proxy>, bytes: &[u8]) {
-    Processor::<StdSyncHandler>::new().advance(term, bytes);
+    Processor::<StdSyncHandler>::new().advance(&mut crate::screen::Writer(term), bytes);
 }
 
 pub(crate) fn window_size(size: Size) -> WindowSize {
