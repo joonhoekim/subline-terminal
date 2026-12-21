@@ -336,6 +336,7 @@ The viewer uses the pixels the program sent. For a PNG at its original resolutio
 ```sh
 subline-terminal web --title "Build report" --summary "Compare the two runs" report.html
 subline-terminal web http://localhost:3000
+subline-terminal web --inline --height 20 report.html
 printf '<button onclick="this.textContent=Date()">Time</button>' | subline-terminal web -
 ```
 
@@ -343,9 +344,13 @@ Click **Open web** to run the page. The title, optional summary and source stay 
 
 A local page is a snapshot of one UTF-8 `.html` or `.htm` file, up to 8 MiB. Put styles and scripts in it. Use an HTTP(S) address for a site with separate assets or live updates. Open only pages you trust. They can run JavaScript and make network requests.
 
-On macOS the page opens over the window. Use Cmd++ and Cmd+− to zoom, Cmd+0 to reset, and **Reload** or Cmd+R for a live page. Copy selected text with Cmd+C. Click **Close** or press Esc or Cmd+W to return. Paste into the session yourself if you want to share a result.
+Use `--inline` to reserve 16 rows between the command and the next output. Set `--height` to a value from 4 to 80 rows. Click **Open inline** to run the page there. Omit `--inline` for **Open web**. Click in the terminal to type there again.
 
-On Linux and Windows the desktop opens the page, usually in your regular browser. Its profile and permissions apply. A [web button](design/input.md#web-buttons) works on the machine that made it while its cache entry lasts. Run the command again to refresh an expired snapshot.
+Use the expand control to enlarge a running document and return to the same page. An inline view can close when its rows leave the screen, another pane takes focus or you open another document. Copy any work you want to keep first. Reopening the [web button](design/input.md#web-buttons) loads a fresh page while the local cache entry lasts.
+
+Click **Close** or × to dismiss a page. With the page focused, press Esc, Cmd+W on macOS or Ctrl+W on Linux and Windows. On macOS use Cmd++ and Cmd+− to zoom and Cmd+0 to reset. Use **Reload** or the circular arrow to refresh a live page.
+
+See [Install](install.md#web-viewers) for the web engines and desktop fallback. The Linux viewer takes keyboard and pointer input. It has no system clipboard bridge or native touch gestures. No page can send input directly to a shell through the viewer.
 
 ### Links and file paths
 

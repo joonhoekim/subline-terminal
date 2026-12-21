@@ -108,7 +108,7 @@ impl Embedded {
             session: None,
             wake: Box::new(wake),
         });
-        let mut window = Window { view, ns, content: content.clone(), renderer, drawn: None, frame_due: false, topbar: false, host };
+        let mut window = Window { view, ns, content: content.clone(), renderer, inline: None, drawn: None, frame_due: false, topbar: false, host };
         window.layer_size();
         APP.with(|cell| {
             let mut slot = cell.borrow_mut();

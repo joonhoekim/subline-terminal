@@ -69,7 +69,7 @@ impl View {
         true
     }
 
-    fn previews(&self) -> Vec<(usize, Rect)> {
+    pub(super) fn previews(&self) -> Vec<(usize, Rect)> {
         let a = &self.attachments;
         if !a.target.as_ref().is_some_and(|(id, name)| self.panes.focus == *id && self.pane().name == *name)
             || self.keys_to() != input::KeysTo::Session

@@ -122,7 +122,7 @@ fn label(text: &str) -> String {
 }
 
 /// A static text preview also works in a log, where there is no button to press.
-pub fn offer(source: &str, title: Option<&str>, summary: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
+pub fn offer(source: &str, title: Option<&str>, summary: Option<&str>, rows: Option<usize>) -> Result<(), Box<dyn std::error::Error>> {
     let path = Path::new(source);
     let live = address(source);
     let (body, name) = if live {
@@ -139,8 +139,8 @@ pub fn offer(source: &str, title: Option<&str>, summary: Option<&str>) -> Result
     };
     let title = label(title.unwrap_or(if live { "Live page" } else { "HTML snapshot" }));
     let mut out = io::stdout().lock();
-    if out.is_terminal() {
-        let link = save(&directory()?, &body, live)?;
+    let link = out.is_terminal().then(|| save(&directory()?, &body, live)).transpose()?;
+    if let (Some(link), None) = (&link, rows) {
         writeln!(out, "\x1b]8;;{link}\x1b\\\x1b[1;30;106m Open web \x1b[0m\x1b]8;;\x1b\\  {title}")?;
     } else {
         writeln!(out, "Web  {title}")?;
@@ -149,12 +149,46 @@ pub fn offer(source: &str, title: Option<&str>, summary: Option<&str>) -> Result
         writeln!(out, "  {}", label(text))?;
     }
     writeln!(out, "  {}", label(name))?;
+    if let (Some(link), Some(height)) = (link, rows) {
+        inline_rows(&mut out, &link, height)?;
+    }
+    Ok(())
+}
+
+/// One marker per independent terminal line survives vertical clipping without
+/// padding the row to a width that would wrap when the pane narrows.
+fn inline_rows(out: &mut impl Write, link: &str, height: usize) -> io::Result<()> {
+    for row in 0..height {
+        let marker = if row == 0 {
+            "\x1b[1;30;106m Open inline "
+        } else if row + 1 == height {
+            "╰ Open inline"
+        } else {
+            "│"
+        };
+        writeln!(out, "\x1b]8;;{link}#{row}/{height}\x1b\\\x1b[36m{marker}\x1b[0m\x1b]8;;\x1b\\")?;
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inline_offers_mark_each_reserved_row_with_the_same_key() {
+        let link = "slt-web:abcdefghijklmnopqrstuvwx.html";
+        let mut out = Vec::new();
+        inline_rows(&mut out, link, 16).unwrap();
+        let output = String::from_utf8(out).unwrap();
+        assert_eq!(output.lines().count(), 16);
+        for (index, line) in output.lines().enumerate() {
+            let url = line.strip_prefix("\x1b]8;;").unwrap().split_once("\x1b\\").unwrap().0;
+            assert_eq!(url, format!("{link}#{index}/16"));
+            assert_eq!(proto::web_key(url), proto::web_key(link));
+            assert!(line.ends_with("\x1b]8;;\x1b\\"));
+        }
+    }
 
     #[test]
     fn cache_keys_resolve_only_to_private_offers() {

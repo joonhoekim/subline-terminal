@@ -460,3 +460,35 @@ fn a_web_offer_opens_only_on_activation_and_takes_its_click_from_the_program() {
     rig.view.shared.open("slt-web:../bad.html");
     assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Web(_) | Effect::Open(_) | Effect::Run { .. })));
 }
+
+#[test]
+fn web_rows_follow_the_visible_screen_and_stop_at_nested_panel_edges() {
+    let mut rig = Rig::with(Start::New(None), alone());
+    let rows = ["header", "  |           #", "  |           #", "  |           #", "  |           #", "footer"];
+    rig.attached(&rows, Modes::default());
+    let base = "slt-web:abcdefghijklmnopqrstuvwx.html";
+    let link = format!("{base}#0/4");
+    let mut page = screen(&rows, Modes::default());
+    for i in 0..4 {
+        page.links.push(format!("{base}#{i}/4"));
+        page.cells[(i + 1) * 20 + 2].link = Some(i as u16);
+    }
+    rig.notice(Notice::Screen(page.clone()));
+    let grid = rig.view.cell_grid();
+    let [x, y, w, h, top, bottom] = rig.view.web_area(&link).unwrap();
+    let (cw, ch) = (f64::from(grid.cell.0 / grid.scale), f64::from(grid.cell.1 / grid.scale));
+    assert_eq!((x, y), (f64::from(grid.origin.0 / grid.scale) + 2. * cw, f64::from(grid.origin.1 / grid.scale) + ch));
+    assert_eq!((w, h, top, bottom), (12. * cw, 4. * ch, y, y + 4. * ch));
+    page.cells.drain(..40);
+    page.rows -= 2;
+    page.cursor.row -= 2;
+    rig.notice(Notice::Screen(page.clone()));
+    let area = rig.view.web_area(&link).unwrap();
+    assert_eq!(area[1], y - 2. * ch);
+    assert_eq!((area[3], area[4], area[5]), (h, top - ch, bottom - 2. * ch));
+    page.cells[22].link = None;
+    rig.notice(Notice::Screen(page));
+    assert!(rig.view.web_area(&link).is_none(), "missing row must not cover unrelated output");
+    rig.notice(Notice::Screen(screen(&rows, Modes::default())));
+    assert!(rig.view.web_area(&link).is_none());
+}

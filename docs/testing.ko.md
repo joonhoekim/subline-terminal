@@ -166,6 +166,12 @@ subline이 없는 macOS에서는:
 - `RIG_SHOTS=폴더`를 주면 probe의 `png`가 그린 그림을 남긴다.
 - 테스트가 띄운 프로세스는 rig의 `XDG_RUNTIME_DIR`로 `ps -E`에서 찾아(`/proc`이 없다) 끝낸다.
 
+## 웹 뷰어
+
+터미널과 SLC에서 연결한 세션에서 `printf '<button onclick="this.textContent=Date()">Time</button>' | subline-terminal web --inline -`을 실행한다. 페이지를 열고 버튼을 클릭해 표시한 시각이 확대했다가 돌아와도 그대로인지 확인한다. 터미널을 클릭하고 페이지 위쪽이 가려질 만큼 줄을 출력한다. 주변 출력이 가리지 않는지 확인한다. 페이지를 닫고 다시 스크롤해도 실행되지 않는지 확인한다.
+
+Linux에서는 `cargo test -p subline-terminal --bin subline-terminal chromium::tests::browser_click -- --ignored`로 설치된 브라우저가 클릭에 따라 픽셀을 바꾸는지 확인한다. 임시 프로필과 메모리의 페이지를 쓴다. 창의 입력 경로 전체를 테스트하려면 컴포지터에서 입력한다. probe는 터미널 코어에 직접 입력한다.
+
 ## probe
 
 `$SUBLINE_TERMINAL_PROBE`에 소켓 경로를 주고 창을 열면 창이 그 소켓에서 듣는다. 연결마다 한 줄로 답하고 닫는다. 연결에 `state` 한 줄을 쓰면 창의 상태를 JSON 한 줄로 바로 답한다. 아무것도 쓰지 않은 연결에는 0.1초를 기다린 뒤 상태를 답한다. 상태에는 pane마다의 세션·사각형·행과 열·스크롤, 포커스, 배치의 트리, 사이드바의 상태가 들어 있다.

@@ -82,7 +82,13 @@ impl Dispatch2<ZwpTextInputV3, App> for TextInputData {
             Event::Done { .. } => {
                 let preedit = app.ime.pending_preedit.take().unwrap_or_default();
                 let commit = app.ime.pending_commit.take();
-                app.view.input_method(preedit, commit);
+                if let Some(web) = app.web.as_ref().filter(|web| web.keys) {
+                    if let Some(text) = commit {
+                        web.commit(text);
+                    }
+                } else {
+                    app.view.input_method(preedit, commit);
+                }
                 app.apply();
             }
             _ => {}

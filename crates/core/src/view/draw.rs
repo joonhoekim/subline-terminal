@@ -534,3 +534,66 @@ impl Pane {
         Dressed { id, screen, lined, boxed, found, selected, live }
     }
 }
+
+impl View {
+    /// Logical x, y, width and height of a live document, then the visible
+    /// top and bottom in window coordinates. Scrolling clips the document,
+    /// keeping its layout stable even when its first row leaves the screen.
+    pub fn web_area(&self, link: &str) -> Option<[f64; 6]> {
+        let (base, fragment) = link.split_once('#')?;
+        let (_, height) = proto::web_row(fragment)?;
+        let pane = self.pane();
+        let screen = pane.screen.as_ref()?;
+        let cols = usize::from(screen.cols);
+        if cols == 0 || !screen.links.iter().any(|url| url.starts_with(base)) {
+            return None;
+        }
+        let a = self.arrangement();
+        let id = self.panes.focus;
+        let Placed { grid, clip, magnify } = self.placed(&a, id, false);
+        let (zoom, dx, dy) = magnify.view;
+        let (cw, ch) = (grid.cell.0 * zoom, grid.cell.1 * zoom);
+        let mut first = None;
+        let mut end = cols;
+        let mut last = 0;
+        for (row, cells) in screen.cells.chunks_exact(cols).enumerate() {
+            let marker = |col: usize| {
+                let url = screen.links.get(cells[col].link? as usize)?;
+                let (key, fragment) = url.split_once('#')?;
+                let (index, rows) = proto::web_row(fragment)?;
+                (key == base && rows == height).then_some(index)
+            };
+            let Some((col, index)) = (0..cols).find_map(|col| marker(col).map(|i| (col, i))) else { continue };
+            let (start, x, offset) = *first.get_or_insert((row, col, index));
+            if x != col || row - start + offset != index || row > last + 1 && row != start {
+                return None;
+            }
+            last = row;
+            // In a nested terminal a neighbouring panel can start mid-row.
+            if let Some(next) = (col + 1..end).find(|&i| marker(i).is_none() && !matches!(cells[i].c, ' ' | '\0')) {
+                end = next;
+            }
+        }
+        let (first, col, offset) = first?;
+        let x = (grid.origin.0 * zoom + dx + cw * col as f32).max(clip.x);
+        let right = (grid.origin.0 * zoom + dx + cw * end as f32).min(clip.right());
+        let y = (grid.origin.1 + grid.shift) * zoom + dy + ch * (first as f32 - screen.above as f32 - offset as f32);
+        let h = ch * height as f32;
+        let top = (y + ch * offset as f32).max(clip.y + self.place_in(&a, id).covered as f32 * grid.cell.1);
+        let bottom = (y + ch * (last - first + offset + 1) as f32).min(clip.bottom());
+        if right <= x || bottom <= top {
+            return None;
+        }
+        let covered = self.page.is_some()
+            || self.viewer.is_some()
+            || self.pointer.menu.is_some()
+            || self.palette.is_some()
+            || self.sidebar.drawer
+            || self.sidebar.browse.is_some()
+            || pane.command_history.is_some()
+            || pane.hints.is_some()
+            || !self.previews().is_empty();
+        let scale = self.shared.scale;
+        Some([x, y, right - x, h, top, if covered { top } else { bottom }].map(|px| f64::from(px) / scale))
+    }
+}

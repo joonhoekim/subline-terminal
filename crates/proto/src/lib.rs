@@ -40,6 +40,32 @@ pub use wire::{
 /// through without copying arbitrary escape sequences from a session.
 pub fn web_key(link: &str) -> Option<&str> {
     let key = link.strip_prefix("slt-web:")?;
+    let key = if let Some((base, fragment)) = key.split_once('#') {
+        web_row(fragment)?;
+        base
+    } else {
+        key
+    };
     let (id, kind) = key.split_once('.')?;
     (id.len() == 24 && id.bytes().all(|c| c.is_ascii_alphanumeric()) && matches!(kind, "html" | "url")).then_some(key)
+}
+
+/// The row number (from zero) and height of an inline web document.
+/// Only decimal digits can pass through a terminal relay.
+pub fn web_row(fragment: &str) -> Option<(usize, usize)> {
+    let (row, height) = fragment.split_once('/')?;
+    let number = |s: &str| if s.len() <= 2 && s.bytes().all(|c| c.is_ascii_digit()) { s.parse::<usize>().ok() } else { None };
+    let (row, height) = (number(row)?, number(height)?);
+    ((4..=80).contains(&height) && row < height).then_some((row, height))
+}
+
+#[test]
+fn a_web_row_is_bounded_and_preserves_its_local_key() {
+    let key = "abcdefghijklmnopqrstuvwx.html";
+    let link = format!("slt-web:{key}");
+    assert_eq!(web_key(&link), Some(key));
+    assert_eq!(web_key(&format!("{link}#79/80")), Some(key));
+    for fragment in ["0/0", "4/4", "1/81", "1/4#", "1/4\x07", "+1/4", "-1/4", "2/1/4", "../4"] {
+        assert!(web_key(&format!("{link}#{fragment}")).is_none());
+    }
 }

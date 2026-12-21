@@ -79,6 +79,7 @@ pub struct Window {
     ns: Retained<NSWindow>,
     content: Retained<TermView>,
     renderer: Renderer,
+    inline: Option<sheet::Inline>,
     /// When it last drew, and whether a frame is due.
     drawn: Option<Instant>,
     frame_due: bool,
@@ -303,7 +304,7 @@ impl App {
                 }
             }
             Effect::Web(link) => {
-                if let Err(error) = crate::web::resolve(&link).and_then(|page| sheet::show(&w.ns, page)) {
+                if let Err(error) = w.web(id, link) {
                     w.view.failed(error);
                 }
             }
@@ -447,7 +448,17 @@ impl App {
         }
         self.windows.insert(
             id,
-            Window { view, ns: ns.clone(), content, renderer, drawn: None, frame_due: false, topbar: false, host: Host::Desktop { _delegate: delegate } },
+            Window {
+                view,
+                ns: ns.clone(),
+                content,
+                renderer,
+                inline: None,
+                drawn: None,
+                frame_due: false,
+                topbar: false,
+                host: Host::Desktop { _delegate: delegate },
+            },
         );
         // What the view asks first: a topbar that is the title bar changes the content's size.
         self.apply(id);
@@ -530,6 +541,7 @@ impl Window {
     }
 
     fn draw(&mut self) {
+        self.sync_web();
         let Some(layer) = self.content.metal_layer() else { return };
         let size = self.view.buffer_size();
         let view = &mut self.view;

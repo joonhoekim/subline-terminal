@@ -166,6 +166,12 @@ On macOS, where there is no subline:
 - `RIG_SHOTS=FOLDER` leaves the pictures the probe's `png` draws.
 - The processes a test started are found by `ps -E` (there is no `/proc`) by the rig's `XDG_RUNTIME_DIR`, and ended.
 
+## Web viewers
+
+Run `printf '<button onclick="this.textContent=Date()">Time</button>' | subline-terminal web --inline -` in the terminal and in an attached SLC session. Open the page, click the button and check that the time survives expanding and restoring the view. Click back into the terminal, print enough lines to clip the top and check that the surrounding output remains readable. Close the page and check that scrolling back does not execute it.
+
+On Linux, `cargo test -p subline-terminal --bin subline-terminal chromium::tests::browser_click -- --ignored` checks that an installed browser changes pixels in response to a click. It uses a temporary profile and an in-memory page. Use compositor input to test routing through the whole window. The probe sends input straight to the terminal core.
+
 ## probe
 
 When a window is opened with a socket path in `$SUBLINE_TERMINAL_PROBE`, the window listens on that socket. It answers each connection with one line and closes it. When the one line `state` is written to a connection, it answers at once with the window's state as one line of JSON. A connection that nothing is written to gets the state after a wait of 0.1 seconds. The state holds each pane's session, rectangle, rows and columns and scroll, the focus, the layout's tree and the sidebar's state.

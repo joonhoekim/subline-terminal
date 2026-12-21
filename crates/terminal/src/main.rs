@@ -132,7 +132,8 @@ The daemon
                                               its sessions over, and its sessions
 
 Settings and shells
-  web [--title TEXT] [--summary TEXT] SOURCE  offer a web page here; SOURCE is an HTTP(S) URL,
+  web [--inline [--height ROWS]] [--title TEXT] [--summary TEXT] SOURCE
+                                              offer a web page here; SOURCE is an HTTP(S) URL,
                                               an HTML file or - for HTML from stdin
   image FILE                                  draw a PNG here; - reads from stdin
   config schema                               every setting: what it is, its kind, its default
@@ -280,8 +281,17 @@ fn main() {
             Some(_) => sessions::list().map(done),
             None => usage(&words),
         },
-        ["web", rest @ ..] => match options(rest, &[Opt::value(&["--title"]), Opt::value(&["--summary"])]) {
-            Some(o) if o.rest.len() == 1 => subline_terminal::web::offer(o.rest[0], o.value("--title"), o.value("--summary")).map(done),
+        ["web", rest @ ..] => match options(rest, &[Opt::value(&["--title"]), Opt::value(&["--summary"]), Opt::flag(&["--inline"]), Opt::value(&["--height"])])
+        {
+            Some(o) if o.rest.len() == 1 && (o.has("--inline") || !o.has("--height")) => {
+                let height = o.value("--height").unwrap_or("16").parse::<usize>();
+                match height {
+                    Ok(rows @ 4..=80) => {
+                        subline_terminal::web::offer(o.rest[0], o.value("--title"), o.value("--summary"), o.has("--inline").then_some(rows)).map(done)
+                    }
+                    _ => usage(&words),
+                }
+            }
             _ => usage(&words),
         },
         ["image", path] if !path.starts_with('-') || *path == "-" => cli::image::run(path).map(done),

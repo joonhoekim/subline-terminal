@@ -1,0 +1,313 @@
+//! Input and lifetime of the browser over the Wayland window.
+
+use serde_json::json;
+use smithay_client_toolkit::reexports::calloop::RegistrationToken;
+use std::time::Instant;
+use subline_terminal::web::Page;
+
+use super::{
+    chromium::{Browser, Update},
+    *,
+};
+
+pub const BAR: u32 = 36;
+
+pub struct Sheet {
+    browser: Browser,
+    source: RegistrationToken,
+    fallback: String,
+    pub started: Instant,
+    pub expanded: bool,
+    pub loading: bool,
+    pub inline: Option<String>,
+    pub area: [f64; 6],
+    pub keys: bool,
+    pub live: bool,
+    pub loaded: bool,
+    pub frame: Option<image::RgbaImage>,
+    buttons: u32,
+}
+
+fn whole((w, h): (u32, u32)) -> [f64; 6] {
+    [0., 0., w as f64, h as f64, 0., h as f64]
+}
+
+fn viewport([_, _, w, h, _, _]: [f64; 6]) -> (u32, u32) {
+    let (w, h) = (w.max(1.), (h - BAR as f64).max(1.));
+    let scale = (2048. / w.max(h)).min(1.);
+    ((w * scale).round().max(1.) as u32, (h * scale).round().max(1.) as u32)
+}
+
+fn inside([x, _, width, _, top, bottom]: [f64; 6], (u, v): (f64, f64)) -> bool {
+    (x..x + width).contains(&u) && (top..bottom).contains(&v)
+}
+
+impl App {
+    pub fn preview(&mut self, link: String, page: Page) {
+        if self.web.is_some() {
+            self.end_web(false);
+        }
+        let (fallback, title, live) = match &page {
+            Page::Address(url) => (url.clone(), url.as_str(), true),
+            Page::Snapshot(path) => (path.to_string_lossy().into_owned(), "HTML snapshot", false),
+        };
+        let area = self.view.web_area(&link).filter(|a| a[2] >= 2. * BAR as f64 && a[3] > BAR as f64 && a[5] > a[4]);
+        let inline = area.map(|_| link);
+        let area = area.unwrap_or_else(|| whole(self.view.logical_size()));
+        let (updates, received) = channel::sync_channel(1);
+        let title = format!("Web · {} · Esc", title.chars().take(512).collect::<String>());
+        let Ok(browser) = Browser::start(page, viewport(area), updates) else {
+            return open::open(fallback);
+        };
+        let Ok(source) = self.loop_handle.insert_source(received, |event, _, app: &mut App| {
+            let Some(web) = &mut app.web else { return };
+            match event {
+                channel::Event::Msg(Update::Address(url)) => app.window.set_title(format!("Web · {url} · Esc")),
+                channel::Event::Msg(Update::Loading(loading)) => {
+                    web.loading = loading;
+                    app.draw();
+                }
+                channel::Event::Msg(Update::Frame(frame)) => {
+                    web.loaded = true;
+                    web.frame = Some(frame);
+                    if !app.frame_pending {
+                        app.draw();
+                    }
+                }
+                channel::Event::Closed => app.end_web(true),
+            }
+            app.apply();
+        }) else {
+            return open::open(fallback);
+        };
+        self.web = Some(Sheet {
+            browser,
+            source,
+            fallback,
+            inline,
+            area,
+            keys: true,
+            expanded: false,
+            loading: live,
+            started: Instant::now(),
+            live,
+            loaded: false,
+            frame: None,
+            buttons: 0,
+        });
+        self.window.set_title(title);
+        self.cursor.shape(view::PointerShape::Usual);
+        self.ime.discard();
+        self.view.focus(false);
+        self.draw();
+    }
+
+    pub fn finish_web(&mut self) {
+        if let Some(web) = self.web.take() {
+            self.loop_handle.remove(web.source);
+            web.browser.finish();
+        }
+    }
+
+    pub fn web_timeout(&mut self) {
+        let Some(web) = &self.web else { return };
+        if !web.loaded && web.started.elapsed() > Duration::from_secs(10) {
+            self.end_web(true);
+        } else if (!web.loaded || web.loading) && !self.frame_pending {
+            self.draw();
+        }
+    }
+
+    pub fn end_web(&mut self, failed: bool) {
+        let Some(web) = self.web.take() else { return };
+        self.loop_handle.remove(web.source);
+        if let Some((gpu, renderer)) = &mut self.gpu {
+            renderer.close_web(&gpu.gl);
+        }
+        self.window.set_title(self.title.clone());
+        self.ime.discard();
+        self.view.focus(self.focused);
+        if failed {
+            if web.loaded {
+                self.view.failed("Web preview closed".into());
+            } else {
+                open::open(web.fallback);
+            }
+        }
+    }
+
+    pub fn web_key(&mut self, event: &KeyEvent, down: bool, repeat: bool) -> bool {
+        if self.web_shortcut == Some(event.keysym) {
+            if !down {
+                self.web_shortcut = None;
+            }
+            return true;
+        }
+        let Some(web) = self.web.as_ref().filter(|web| web.keys) else { return false };
+        if down && !repeat && (event.keysym == Keysym::Escape || self.modifiers.ctrl && matches!(event.keysym, Keysym::w | Keysym::W)) {
+            self.web_shortcut = Some(event.keysym);
+            self.end_web(false);
+        } else if down && self.modifiers.ctrl && matches!(event.keysym, Keysym::r | Keysym::R) {
+            web.reload();
+        } else {
+            let (name, code) = match event.keysym {
+                Keysym::Return | Keysym::KP_Enter => ("Enter", 13),
+                Keysym::BackSpace => ("Backspace", 8),
+                Keysym::Delete => ("Delete", 46),
+                Keysym::Left => ("ArrowLeft", 37),
+                Keysym::Up => ("ArrowUp", 38),
+                Keysym::Right => ("ArrowRight", 39),
+                Keysym::Down => ("ArrowDown", 40),
+                Keysym::Tab | Keysym::ISO_Left_Tab => ("Tab", 9),
+                Keysym::Home => ("Home", 36),
+                Keysym::End => ("End", 35),
+                Keysym::Page_Up => ("PageUp", 33),
+                Keysym::Page_Down => ("PageDown", 34),
+                _ => {
+                    let Some(text) = event.utf8.as_deref() else { return true };
+                    let code = text.chars().next().filter(char::is_ascii).map_or(0, |c| c.to_ascii_uppercase() as u32);
+                    (text, code)
+                }
+            };
+            let text = if down && !self.modifiers.ctrl && !self.modifiers.alt { event.utf8.as_deref().unwrap_or("") } else { "" };
+            web.browser.send(
+                "Input.dispatchKeyEvent",
+                json!({
+                    "type":if down {"keyDown"} else {"keyUp"}, "key":name, "text":text, "autoRepeat":repeat,
+                    "windowsVirtualKeyCode":code,"modifiers":mods(self.modifiers)
+                }),
+            );
+        }
+        true
+    }
+
+    pub fn web_pointer(&mut self, event: &PointerEvent) -> bool {
+        if matches!(event.kind, PointerEventKind::Release { button: BTN_LEFT, .. }) && std::mem::take(&mut self.web_close_press) {
+            return true;
+        }
+        let Some(web) = &mut self.web else { return false };
+        let over = !web.in_place() || web.buttons != 0 || inside(web.area, event.position);
+        if matches!(event.kind, PointerEventKind::Press { .. }) && web.keys != over {
+            web.keys = over;
+            self.ime.discard();
+            self.view.focus(!over && self.focused);
+        }
+        if !over {
+            return false;
+        }
+        let [left, top, width, height, _, _] = web.area;
+        let (x, y) = (event.position.0 - left, event.position.1 - top);
+        if let PointerEventKind::Enter { serial } = event.kind {
+            self.cursor.entered(serial);
+        }
+        if y < BAR as f64 && web.buttons == 0 {
+            if let PointerEventKind::Press { button: BTN_LEFT, serial, .. } = event.kind {
+                if x >= width - BAR as f64 {
+                    self.web_close_press = true;
+                    self.end_web(false);
+                } else if web.inline.is_some() && x >= width - 2. * BAR as f64 {
+                    web.expanded = !web.expanded;
+                    self.draw();
+                } else if x < BAR as f64 && web.live {
+                    web.reload();
+                } else if !web.in_place()
+                    && let Some(seat) = &self.seat
+                {
+                    self.window.move_(seat, serial);
+                }
+            }
+            return true;
+        }
+        let (w, h) = viewport(web.area);
+        let x = x * w as f64 / width.max(1.);
+        let y = (y - BAR as f64) * h as f64 / (height - BAR as f64).max(1.);
+        let (kind, button, dx, dy) = match event.kind {
+            PointerEventKind::Press { button, .. } => ("mousePressed", button, 0., 0.),
+            PointerEventKind::Release { button, .. } => ("mouseReleased", button, 0., 0.),
+            PointerEventKind::Motion { .. } | PointerEventKind::Enter { .. } => ("mouseMoved", 0, 0., 0.),
+            PointerEventKind::Axis { horizontal, vertical, .. } => ("mouseWheel", 0, horizontal.absolute, vertical.absolute),
+            _ => return true,
+        };
+        let (button, mask) = match button {
+            BTN_LEFT => ("left", 1),
+            BTN_RIGHT => ("right", 2),
+            BTN_MIDDLE => ("middle", 4),
+            _ => ("none", 0),
+        };
+        if kind == "mousePressed" {
+            web.buttons |= mask;
+        }
+        if kind == "mouseReleased" {
+            if web.buttons & mask == 0 {
+                return true;
+            }
+            web.buttons &= !mask;
+        }
+        web.browser.send(
+            "Input.dispatchMouseEvent",
+            json!({
+                "type":kind,"x":x,"y":y,"button":button,"buttons":web.buttons,"clickCount":u32::from(mask!=0),
+                "deltaX":dx,"deltaY":dy,"modifiers":mods(self.modifiers)
+            }),
+        );
+        true
+    }
+}
+
+fn mods(m: Modifiers) -> u32 {
+    m.alt as u32 | (m.ctrl as u32) << 1 | (m.logo as u32) << 2 | (m.shift as u32) << 3
+}
+
+impl Sheet {
+    pub fn in_place(&self) -> bool {
+        self.inline.is_some() && !self.expanded
+    }
+
+    pub fn place(&mut self, view: &View) -> bool {
+        let area = if let Some(link) = self.inline.as_deref().filter(|_| !self.expanded) {
+            let Some(area) = view.web_area(link) else { return false };
+            if area[5] <= area[4] || area[3] <= BAR as f64 {
+                return false;
+            }
+            area
+        } else {
+            whole(view.logical_size())
+        };
+        if viewport(area) != viewport(self.area) {
+            self.browser.resize(viewport(area));
+        }
+        self.area = area;
+        true
+    }
+
+    fn reload(&self) {
+        if self.live {
+            self.browser.send("Page.reload", json!({}));
+        }
+    }
+
+    pub fn commit(&self, text: String) {
+        self.browser.send("Input.insertText", json!({"text":text}));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipped_rows_cannot_receive_clicks() {
+        let area = [50., -80., 200., 220., 24., 140.];
+        assert!(inside(area, (50., 24.)));
+        assert!(!inside(area, (70., 23.)));
+        assert!(!inside(area, (70., 140.)));
+        assert!(!inside(area, (250., 30.)));
+    }
+
+    #[test]
+    fn viewport_leaves_room_for_controls_and_limits_the_decoded_frame() {
+        assert_eq!(viewport(whole((1000, 800))), (1000, 764));
+        assert_eq!(viewport(whole((0, 30))), (1, 1));
+        assert_eq!(viewport(whole((3840, 2160))), (2048, 1133));
+    }
+}

@@ -11,6 +11,7 @@ mod clipboard;
 mod ime;
 mod keyboard;
 mod render;
+mod sheet;
 mod touchpad;
 
 use std::{cell::RefCell, collections::HashMap, os::windows::process::CommandExt, sync::mpsc};
@@ -78,6 +79,8 @@ fn cursor(shape: view::PointerShape) -> HCURSOR {
 
 struct App {
     hwnd: HWND,
+    sheet: Option<std::rc::Rc<sheet::Sheet>>,
+    resizing: bool,
     view: View,
     /// The pointer's shape over the client area.
     pointer: view::PointerShape,
@@ -174,8 +177,15 @@ impl App {
                 }
             }
             Effect::Web(link) => match subline_terminal::web::resolve(&link) {
-                Ok(subline_terminal::web::Page::Address(url)) => launch(Opening::Address(url), true),
-                Ok(subline_terminal::web::Page::Snapshot(path)) => launch(Opening::Path(path), true),
+                Ok(page) => {
+                    if !self.sheet.as_ref().is_some_and(|sheet| sheet.modal()) {
+                        self.sheet = None;
+                        self.sheet = sheet::show(self.hwnd, page, link, &self.view, self.scale);
+                        if self.sheet.as_ref().is_some_and(|sheet| sheet.visible()) {
+                            self.view.focus(false);
+                        }
+                    }
+                }
                 Err(error) => self.view.failed(error),
             },
             Effect::Open(target) => open(target),
@@ -257,6 +267,23 @@ impl App {
             self.gestures();
         }
         self.view.animate(std::time::Instant::now());
+        if let Some(sheet) = &self.sheet
+            && !sheet.modal()
+        {
+            let keep = sheet.resize(&self.view, self.scale, self.resizing);
+            if !keep || !sheet.visible() {
+                // Safety: when a focused child leaves the screen its parent takes the keys.
+                unsafe {
+                    if GetForegroundWindow() == self.hwnd && GetFocus() != self.hwnd {
+                        SetFocus(self.hwnd);
+                        self.view.focus(true);
+                    }
+                }
+            }
+            if !keep {
+                self.sheet = None;
+            }
+        }
         let size = self.view.buffer_size();
         let view = &mut self.view;
         if self.renderer.draw(size, |atlas, texture| view.frame(atlas, texture)) {
@@ -287,6 +314,11 @@ impl App {
 
     fn resized(&mut self, client: (u32, u32)) {
         self.client = client;
+        if let Some(sheet) = &self.sheet
+            && sheet.modal()
+        {
+            sheet.resize(&self.view, self.scale, self.resizing);
+        }
         if self.renderer.resize(client) {
             self.redraw();
         }
@@ -628,9 +660,40 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
 /// A message to the window; none for DefWindowProc's.
 fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     match message {
+        sheet::MESSAGE => {
+            sheet::command(hwnd, wparam, lparam as HWND);
+            Some(0)
+        }
+        WM_MOVE => sheet::current().map(|sheet| {
+            sheet.moved();
+            0
+        }),
+        WM_SETFOCUS if sheet::modal() => sheet::current().map(|sheet| {
+            sheet.focus();
+            0
+        }),
+        WM_MOUSEFIRST..=WM_MOUSELAST
+        | WM_CHAR
+        | WM_SYSCHAR
+        | WM_IME_STARTCOMPOSITION
+        | WM_IME_COMPOSITION
+        | WM_IME_ENDCOMPOSITION
+        | WM_POINTERDOWN
+        | WM_POINTERUPDATE
+        | WM_POINTERUP
+        | DM_POINTERHITTEST
+            if sheet::modal() =>
+        {
+            Some(0)
+        }
         WM_DROPFILES => {
             use windows_sys::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
             let drop = wparam as HDROP;
+            if sheet::modal() {
+                // Safety: WM_DROPFILES transfers the handle to the window.
+                unsafe { DragFinish(drop) };
+                return Some(0);
+            }
             let mut point = POINT::default();
             // Safety: WM_DROPFILES supplies the handle. Query its first path into a sized buffer before releasing the handle.
             let path = unsafe {
@@ -665,6 +728,13 @@ fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
             unsafe { ValidateRect(hwnd, std::ptr::null()) };
             with_app(App::draw).map(|()| 0)
         }
+        WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE => with_app(|app| {
+            app.resizing = message == WM_ENTERSIZEMOVE;
+            if !app.resizing && app.sheet.is_some() {
+                app.redraw();
+            }
+        })
+        .map(|()| 0),
         WM_SIZE if wparam as u32 != SIZE_MINIMIZED => {
             let client = ((lparam & 0xffff) as u32, ((lparam >> 16) & 0xffff) as u32);
             with_app(|app| app.resized(client)).map(|()| 0)
@@ -702,6 +772,10 @@ fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
         WM_CHAR | WM_SYSCHAR => with_app(|app| app.typed(wparam as u16, lparam as usize & (1 << 30) != 0)).map(|()| 0),
         WM_DEADCHAR | WM_SYSDEADCHAR => Some(0),
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MBUTTONDOWN | WM_MBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_XBUTTONDOWN | WM_XBUTTONUP => {
+            if matches!(message, WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN) && sheet::current().is_some() {
+                // Safety: a click outside the inline page gives the terminal the keyboard.
+                unsafe { SetFocus(hwnd) };
+            }
             with_app(|app| app.mouse(message, wparam, lparam)).map(|()| 0)
         }
         WM_MOUSELEAVE => with_app(|app| {
@@ -810,7 +884,7 @@ fn create_window() -> Result<(HWND, u32), Box<dyn std::error::Error>> {
             style,
             CLASS,
             w!("subline-terminal"),
-            WS_OVERLAPPEDWINDOW,
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             DEFAULT_SIZE.0 as i32,
@@ -880,6 +954,8 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     let mut app = App {
         pointer: view::PointerShape::Usual,
         hwnd,
+        sheet: None,
+        resizing: false,
         view,
         renderer,
         ime: ime::Ime::default(),
@@ -936,12 +1012,23 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     unsafe {
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-            let keys = matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP) && msg.hwnd == hwnd;
-            if !(keys && key_message(&msg)) {
+            let keys = matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP);
+            if keys
+                && let Some(sheet) = sheet::current()
+                && (msg.hwnd != hwnd || sheet.modal())
+            {
+                if msg.message == WM_KEYDOWN && sheet::dismiss(msg.wParam as u16) {
+                    sheet.close();
+                } else {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            } else if !(keys && msg.hwnd == hwnd && key_message(&msg)) {
                 DispatchMessageW(&msg);
             }
             if !closing && with_app(|app| app.closed).unwrap_or(false) {
                 closing = true;
+                drop(with_app(|app| app.sheet.take()));
                 DestroyWindow(hwnd);
             }
         }

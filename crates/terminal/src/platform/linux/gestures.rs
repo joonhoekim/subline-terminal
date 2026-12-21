@@ -25,6 +25,9 @@ impl Dispatch2<ZwpPointerGesturesV1, App> for GestureData {
 
 impl Dispatch2<ZwpPointerGesturePinchV1, App> for GestureData {
     fn event(&self, app: &mut App, _: &ZwpPointerGesturePinchV1, event: Event, _: &Connection, _: &QueueHandle<App>) {
+        if app.web.is_some() {
+            return;
+        }
         match event {
             Event::Begin { .. } => {
                 app.pinch.scale = Some(1.0);

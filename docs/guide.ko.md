@@ -336,6 +336,7 @@ macOS에서는 Cmd+V, 그 밖에서는 Ctrl+Shift+V로 그림을 붙여넣거나
 ```sh
 subline-terminal web --title "빌드 보고서" --summary "두 실행 결과 비교" report.html
 subline-terminal web http://localhost:3000
+subline-terminal web --inline --height 20 report.html
 printf '<button onclick="this.textContent=Date()">Time</button>' | subline-terminal web -
 ```
 
@@ -343,9 +344,13 @@ printf '<button onclick="this.textContent=Date()">Time</button>' | subline-termi
 
 로컬 페이지는 UTF-8 `.html` 또는 `.htm` 파일 하나의 스냅샷이다. 최대 8 MiB다. 스타일과 스크립트를 파일 안에 넣는다. 다른 파일을 함께 불러오거나 실시간으로 바뀌는 사이트는 HTTP(S) 주소로 연다. 페이지는 JavaScript를 실행하고 네트워크 요청을 보낼 수 있으므로 신뢰하는 페이지만 연다.
 
-macOS에서는 창 위에 페이지가 열린다. Cmd++와 Cmd+−로 확대·축소하고 Cmd+0으로 배율을 되돌린다. **Reload**나 Cmd+R로 라이브 페이지를 새로 고친다. 선택한 글은 Cmd+C로 복사한다. **Close**를 클릭하거나 Esc 또는 Cmd+W를 누르면 돌아온다. 결과를 세션에 전달하려면 직접 붙여 넣는다.
+`--inline`으로 명령과 다음 출력 사이에 16줄을 확보한다. `--height`로 4~80줄을 지정할 수 있다. **Open inline**을 클릭하면 그 자리에 페이지가 열린다. `--inline`을 생략하면 **Open web**으로 창 위에 페이지를 연다. 터미널에 다시 입력하려면 터미널 쪽을 클릭한다.
 
-Linux와 Windows에서는 데스크톱에 지정한 앱이 페이지를 연다. 보통 평소 쓰는 브라우저가 열리며 그 프로필과 권한이 적용된다. [웹 버튼](design/input.ko.md#웹-버튼)은 만든 컴퓨터에 캐시가 남아 있는 동안 동작한다. 스냅샷이 만료되면 명령을 다시 실행한다.
+확대 버튼으로 실행 중인 페이지를 크게 보고 같은 상태로 돌아올 수 있다. 해당 줄이 화면 밖으로 나가거나 다른 pane으로 포커스를 옮기거나 다른 문서를 열면 인라인 보기가 닫힐 수 있다. 남길 내용은 먼저 복사한다. 로컬 캐시가 남아 있는 동안 [웹 버튼](design/input.ko.md#웹-버튼)을 다시 누르면 페이지를 새로 불러온다.
+
+**Close**나 ×를 클릭하면 닫힌다. 페이지에 포커스가 있으면 Esc, macOS에서는 Cmd+W, Linux와 Windows에서는 Ctrl+W로도 닫을 수 있다. macOS에서는 Cmd++와 Cmd+−로 확대·축소하고 Cmd+0으로 배율을 되돌린다. 라이브 페이지를 새로 고치려면 **Reload**나 원형 화살표를 클릭한다.
+
+웹 엔진과 데스크톱에서 여는 경우는 [설치](install.ko.md#웹-뷰어)를 본다. Linux 뷰어는 키보드와 포인터 입력을 받는다. 시스템 클립보드 연동과 네이티브 터치 제스처는 지원하지 않는다. 페이지에서 뷰어를 통해 셸에 직접 입력할 수 없다.
 
 ### 링크와 파일 경로
 

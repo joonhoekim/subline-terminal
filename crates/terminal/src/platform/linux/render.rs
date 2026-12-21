@@ -152,6 +152,7 @@ pub struct Renderer {
     texture: glow::Texture,
     atlas: Atlas,
     pictures: PictureCache<glow::Texture>,
+    web: Option<glow::Texture>,
     max_texture: u32,
 }
 
@@ -191,7 +192,7 @@ impl Renderer {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, p, v as i32);
             }
             let max_texture = gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE).max(64) as u32;
-            Ok(Self { program, buffer, screen, view, texture, atlas: Atlas::default(), pictures: PictureCache::default(), max_texture })
+            Ok(Self { program, buffer, screen, view, texture, atlas: Atlas::default(), pictures: PictureCache::default(), web: None, max_texture })
         }
     }
 
@@ -239,23 +240,9 @@ impl Renderer {
     pub fn draw(&mut self, gl: &glow::Context, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> scene::Frame) {
         let frame = build(&mut self.atlas, &mut GlTexture { gl, texture: self.texture });
         self.keep_pictures(gl, &frame);
-        // Safety: the buffer, program and texture belong to the current context.
+        self.begin(gl, size, (size.0 as u32, size.1 as u32), frame.clear);
+        // Safety: the buffer, program and textures belong to the current context.
         unsafe {
-            gl.viewport(0, 0, size.0, size.1);
-            let [r, g, b, a] = frame.clear;
-            gl.clear_color(r, g, b, a);
-            gl.clear(glow::COLOR_BUFFER_BIT);
-            gl.enable(glow::BLEND);
-            gl.blend_func_separate(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA, glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
-            gl.use_program(Some(self.program));
-            gl.uniform_2_f32(Some(&self.screen), size.0 as f32, size.1 as f32);
-            gl.active_texture(glow::TEXTURE0);
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
-            let stride = (FLOATS * 4) as i32;
-            for (i, (n, offset)) in [(2, 0), (2, 2), (4, 4), (1, 8)].into_iter().enumerate() {
-                gl.enable_vertex_attrib_array(i as u32);
-                gl.vertex_attrib_pointer_f32(i as u32, n, glow::FLOAT, false, stride, offset * 4);
-            }
             for pass in frame.passes() {
                 let texture = match pass.texture {
                     Tex::Atlas => self.texture,
@@ -275,6 +262,126 @@ impl Renderer {
                 gl.bind_texture(glow::TEXTURE_2D, Some(texture));
                 self.pass(gl, pass.vertices, pass.view, pass.smooth);
             }
+            gl.disable(glow::SCISSOR_TEST);
+        }
+    }
+
+    fn begin(&self, gl: &glow::Context, size: (i32, i32), logical: (u32, u32), clear: [f32; 4]) {
+        // Safety: the buffer, program and texture belong to the current context.
+        unsafe {
+            gl.viewport(0, 0, size.0, size.1);
+            let [r, g, b, a] = clear;
+            gl.clear_color(r, g, b, a);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+            gl.enable(glow::BLEND);
+            gl.blend_func_separate(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA, glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+            gl.use_program(Some(self.program));
+            gl.uniform_2_f32(Some(&self.screen), logical.0 as f32, logical.1 as f32);
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
+            let stride = (FLOATS * 4) as i32;
+            for (i, (n, offset)) in [(2, 0), (2, 2), (4, 4), (1, 8)].into_iter().enumerate() {
+                gl.enable_vertex_attrib_array(i as u32);
+                gl.vertex_attrib_pointer_f32(i as u32, n, glow::FLOAT, false, stride, offset * 4);
+            }
+        }
+    }
+
+    pub fn close_web(&mut self, gl: &glow::Context) {
+        if let Some(texture) = self.web.take() {
+            // Safety: no pass uses this texture after the sheet closes.
+            unsafe { gl.delete_texture(texture) };
+        }
+    }
+
+    /// Clip in buffer pixels and draw the document in logical coordinates.
+    pub fn draw_web(&mut self, gl: &glow::Context, size: (i32, i32), logical: (u32, u32), sheet: &mut super::sheet::Sheet) {
+        let [left, y, width, height, top, bottom] = sheet.area.map(|v| v as f32);
+        let sx = size.0 as f32 / logical.0.max(1) as f32;
+        let sy = size.1 as f32 / logical.1.max(1) as f32;
+        // Safety: the scissor applies only to this pass on the current context.
+        unsafe {
+            gl.enable(glow::SCISSOR_TEST);
+            gl.scissor((left * sx).round() as i32, size.1 - (bottom * sy).round() as i32, (width * sx).round() as i32, ((bottom - top) * sy).round() as i32);
+        }
+        self.begin(gl, size, logical, [0.11, 0.13, 0.17, 1.]);
+        let bar = super::sheet::BAR as f32;
+        let mut vertices = Vec::new();
+        let mut vertex = |x: f32, y: f32, u: f32, v: f32, mode: f32| vertices.extend([x, y, u, v, 0.9, 0.94, 1., 1., mode]);
+        let mut line = |(x, y): (f32, f32), (a, b): (f32, f32)| {
+            let length = (a - x).hypot(b - y);
+            let (dx, dy) = ((b - y) / length, (x - a) / length);
+            for (u, v, k) in [(x, y, 1.), (x, y, -1.), (a, b, 1.), (a, b, 1.), (x, y, -1.), (a, b, -1.)] {
+                vertex(u + dx * k, v + dy * k, 0., 0., 0.);
+            }
+        };
+        let c = bar * 0.5;
+        let right = width - c;
+        line((right - 6., c - 6.), (right + 6., c + 6.));
+        line((right - 6., c + 6.), (right + 6., c - 6.));
+        if sheet.inline.is_some() {
+            let (corner, tip) = if sheet.expanded { (2., 8.) } else { (8., 2.) };
+            for (dx, dy) in [(1., 1.), (-1., 1.), (1., -1.), (-1., -1.)] {
+                let (x, y) = (right - bar + dx * corner, c + dy * corner);
+                line((x, y), (right - bar + dx * tip, y));
+                line((x, y), (x, c + dy * tip));
+            }
+        }
+        if sheet.loading || !sheet.loaded {
+            let y = if sheet.loaded { c } else { (height + bar) * 0.5 };
+            let step = (sheet.started.elapsed().as_millis() / 500) % 3;
+            for i in 0..3 {
+                let x = width * 0.5 + (i as f32 - 1.) * 11.;
+                let r = if i == step { 3. } else { 1.5 };
+                for offset in [-1., 0., 1.] {
+                    line((x - r, y + offset), (x + r, y + offset));
+                }
+            }
+        }
+        if sheet.live {
+            let point = |i: i32| {
+                let t = i as f32 * std::f32::consts::PI / 16.;
+                (c + t.cos() * 7., c + t.sin() * 7.)
+            };
+            for i in 0..28 {
+                line(point(i), point(i + 1));
+            }
+            let (x, y) = point(28);
+            line((x, y - 5.), (x, y + 1.));
+            line((x + 1., y), (x - 5., y));
+        }
+        if sheet.loaded {
+            for (u, v) in [(0., 0.), (1., 0.), (0., 1.), (1., 0.), (1., 1.), (0., 1.)] {
+                vertex(width * u, bar + (height - bar) * v, u, v, 2.);
+            }
+        }
+        // Safety: the texture is on the current context and the image supplies all its RGBA pixels.
+        unsafe {
+            if let Some(frame) = sheet.frame.take() {
+                if self.web.is_none() {
+                    self.web = gl.create_texture().ok();
+                }
+                let Some(texture) = self.web else {
+                    gl.disable(glow::SCISSOR_TEST);
+                    return;
+                };
+                gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    glow::RGBA as i32,
+                    frame.width() as i32,
+                    frame.height() as i32,
+                    0,
+                    glow::RGBA,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(frame.as_raw())),
+                );
+            }
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.web.unwrap_or(self.texture)));
+            self.pass(gl, &vertices, (1., left, y), self.web.is_some());
             gl.disable(glow::SCISSOR_TEST);
         }
     }

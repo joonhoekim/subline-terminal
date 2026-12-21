@@ -1,5 +1,5 @@
-//! One document-modal web view. The sheet owns its controls and is the
-//! navigation delegate. AppKit retains it until dismissal.
+//! A single WebKit document, presented as a sheet or clipped to terminal
+//! rows. Enlarging an inline document moves the same live view.
 
 use crate::web::Page;
 use objc2::{
@@ -9,23 +9,30 @@ use objc2::{
     sel,
 };
 use objc2_app_kit::{NSBackingStoreType, NSButton, NSEvent, NSEventModifierFlags, NSTextField, NSWindow, NSWindowStyleMask};
+use objc2_app_kit::{NSView, NSVisualEffectMaterial, NSVisualEffectView};
 use objc2_foundation::{NSError, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest};
 use objc2_web_kit::{WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore};
+use std::cell::Cell;
 
 struct Controls {
     source: Retained<NSTextField>,
     web: Retained<WKWebView>,
+    close: Retained<NSButton>,
+    reload: Option<Retained<NSButton>>,
+    expand: Option<Retained<NSButton>>,
+    expanded: Cell<bool>,
+    inline: Option<u64>,
 }
 
 define_class!(
     // Safety: all sheet methods run on AppKit's main thread.
-    #[unsafe(super(NSWindow))]
+    #[unsafe(super(NSVisualEffectView))]
     #[thread_kind = MainThreadOnly]
     #[name = "SublineWebSheet"]
     #[ivars = Controls]
     struct Sheet;
 
-    // Safety: NSWindow implements the protocol.
+    // Safety: NSVisualEffectView implements the protocol.
     unsafe impl NSObjectProtocol for Sheet {}
 
     // Safety: WebKit supplies the arguments on the main thread. Every
@@ -62,6 +69,11 @@ define_class!(
             self.shortcut(event)
         }
 
+        #[unsafe(method(toggleSize:))]
+        fn toggle_size(&self, _: Option<&AnyObject>) {
+            self.toggle();
+        }
+
         #[unsafe(method(cancelOperation:))]
         fn dismiss(&self, _: Option<&AnyObject>) {
             self.end();
@@ -71,6 +83,10 @@ define_class!(
 
 impl Sheet {
     fn shortcut(&self, event: &NSEvent) -> bool {
+        if event.keyCode() == 53 {
+            self.end();
+            return true;
+        }
         let flags = event.modifierFlags();
         if flags.contains(NSEventModifierFlags::Command)
             && !flags.intersects(NSEventModifierFlags::Control | NSEventModifierFlags::Option)
@@ -101,91 +117,229 @@ impl Sheet {
                 _ => None,
             };
             if let Some(action) = edit
-                && let Some(responder) = self.firstResponder()
+                && let Some(responder) = self.window().and_then(|window| window.firstResponder())
             {
                 // Safety: standard AppKit editing selectors accept a nil sender.
                 unsafe { responder.tryToPerform_with(action, None) };
                 return true;
             }
         }
-        // Safety: forward the original key event to NSWindow.
+        // Safety: forward the original key event to NSVisualEffectView.
         unsafe { msg_send![super(self), performKeyEquivalent: event] }
     }
 
-    fn end(&self) {
-        if let Some(parent) = self.sheetParent() {
-            parent.endSheet(self);
+    fn toggle(&self) {
+        let controls = self.ivars();
+        if let Some(id) = controls.inline {
+            controls.expanded.set(!controls.expanded.get());
+            super::window(id, |w| w.sync_web());
         }
     }
+
+    fn end(&self) {
+        if let Some(id) = self.ivars().inline {
+            // AppKit is still delivering the event to a control we own.
+            super::after(std::time::Duration::ZERO, move |app| {
+                if let Some(w) = app.windows.get_mut(&id) {
+                    w.inline = None;
+                    w.ns.makeFirstResponder(Some(&w.content));
+                }
+            });
+        } else if let Some(window) = self.window()
+            && let Some(parent) = window.sheetParent()
+        {
+            parent.endSheet(&window);
+        }
+    }
+
+    fn arrange(&self, frame: NSRect) {
+        self.setFrame(frame);
+        let c = self.ivars();
+        let width = frame.size.width;
+        let height = (frame.size.height - 38.).max(1.);
+        c.web.setFrame(rect(0., 0., width, height));
+        let mut right = width - 6.;
+        let mut place = |button: &NSButton, w: f64| {
+            right -= w;
+            button.setFrame(rect(right, height + 3., w, 32.));
+        };
+        place(&c.close, 72.);
+        if let Some(expand) = &c.expand {
+            expand.setTitle(&NSString::from_str(if c.expanded.get() { "Inline" } else { "Expand" }));
+            place(expand, 80.);
+        }
+        if let Some(reload) = &c.reload {
+            reload.setHidden(width < 330.);
+            if width >= 330. {
+                place(reload, 76.);
+            }
+        }
+        c.source.setFrame(rect(10., height + 7., (right - 16.).max(0.), 22.));
+    }
+}
+
+fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
+    NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
+}
+
+fn document(parent: &NSWindow, page: Page, inline: Option<u64>) -> Result<Retained<Sheet>, String> {
+    let mtm = parent.mtm();
+    let source = NSTextField::labelWithString(&NSString::from_str("HTML snapshot"), mtm);
+    source.setSelectable(true);
+    // Safety: a main-thread web view with its own store and no script handlers.
+    let web = unsafe {
+        let config = WKWebViewConfiguration::new(mtm);
+        config.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm));
+        WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), rect(0., 0., 1., 1.), &config)
+    };
+    // Safety: each action below accepts the button as sender. The owning
+    // view keeps the targets alive for the lifetime of its controls.
+    let button = |title: &str, action| unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(title), None, Some(action), mtm) };
+    let close = button("Close", sel!(cancelOperation:));
+    let expand = inline.map(|_| button("Expand", sel!(toggleSize:)));
+    let reload = matches!(page, Page::Address(_)).then(|| button("Reload", sel!(reload:)));
+    let allocated = Sheet::alloc(mtm).set_ivars(Controls { web, source, close, reload, expand, expanded: Cell::new(false), inline });
+    // Safety: NSVisualEffectView's designated initialiser with all ivars set.
+    let doc: Retained<Sheet> = unsafe { msg_send![super(allocated),initWithFrame:rect(0.,0.,1.,1.)] };
+    doc.setMaterial(NSVisualEffectMaterial::WindowBackground);
+    let c = doc.ivars();
+    // Safety: the view owns its controls and is the web view's weak delegate.
+    unsafe {
+        c.web.setNavigationDelegate(Some(ProtocolObject::from_ref(&*doc)));
+        c.close.setTarget(Some(&doc));
+        if let Some(b) = &c.expand {
+            b.setTarget(Some(&doc));
+        }
+        if let Some(b) = &c.reload {
+            b.setTarget(Some(&c.web));
+        }
+    }
+    doc.addSubview(&c.source);
+    doc.addSubview(&c.close);
+    doc.addSubview(&c.web);
+    if let Some(b) = &c.expand {
+        doc.addSubview(b);
+    }
+    if let Some(b) = &c.reload {
+        b.setKeyEquivalent(&NSString::from_str("r"));
+        b.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
+        doc.addSubview(b);
+    }
+    match page {
+        Page::Address(text) => {
+            let address = NSString::from_str(&text);
+            c.source.setStringValue(&address);
+            let url = NSURL::URLWithString(&address).ok_or("Invalid web address")?;
+            // Safety: a valid HTTP(S) request on the main thread.
+            unsafe { c.web.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+        }
+        Page::Snapshot(path) => {
+            let html = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+            // Safety: a self-contained document without a file base URL.
+            unsafe { c.web.loadHTMLString_baseURL(&NSString::from_str(&html), None) };
+        }
+    }
+    Ok(doc)
 }
 
 pub(super) fn show(parent: &NSWindow, page: Page) -> Result<(), String> {
     if parent.attachedSheet().is_some() {
         return Ok(());
     }
-    let mtm = parent.mtm();
     let size = parent.frame().size;
-    let width = (size.width - 40.).clamp(300., 1440.);
-    let height = (size.height - 80.).clamp(160., 1024.);
-    let rect = |x, y, w, h| NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
-    let label = NSTextField::labelWithString(&NSString::from_str("HTML snapshot"), mtm);
-    label.setFrame(rect(16., height + 11., width - 128., 22.));
-    label.setSelectable(true);
-    // Safety: the view and configuration are created on the main thread. Its
-    // document has no script message handler.
-    let view = unsafe {
-        let config = WKWebViewConfiguration::new(mtm);
-        config.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm));
-        WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), rect(0., 0., width, height), &config)
+    let frame = rect(0., 0., (size.width - 40.).clamp(300., 1440.), (size.height - 80.).clamp(160., 1024.) + 44.);
+    let doc = document(parent, page, None)?;
+    // Safety: a new sheet retained by AppKit until dismissal.
+    let window = unsafe {
+        let window = NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(parent.mtm()),
+            frame,
+            NSWindowStyleMask::Titled,
+            NSBackingStoreType::Buffered,
+            false,
+        );
+        window.setReleasedWhenClosed(false);
+        window
     };
-    let allocated = Sheet::alloc(mtm).set_ivars(Controls { source: label, web: view.clone() });
-    // Safety: NSWindow's designated initialiser, on a new Sheet with its ivars set.
-    let sheet: Retained<Sheet> = unsafe {
-        msg_send![super(allocated), initWithContentRect: rect(0.,0.,width,height + 44.), styleMask: NSWindowStyleMask::Titled, backing: NSBackingStoreType::Buffered, defer: false]
-    };
-    // Safety: AppKit retains the sheet while presented. The button targets its
-    // owning window and the selector takes the sender.
-    let close = unsafe {
-        sheet.setReleasedWhenClosed(false);
-        NSButton::buttonWithTitle_target_action(&NSString::from_str("Close"), Some(&sheet), Some(sel!(cancelOperation:)), mtm)
-    };
-    close.setFrame(rect(width - 94., height + 6., 82., 32.));
-    close.setKeyEquivalent(&NSString::from_str("\u{1b}"));
-    close.setKeyEquivalentModifierMask(NSEventModifierFlags::empty());
-    // Safety: the weak delegate is the sheet that owns the view.
-    unsafe { view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*sheet))) };
-    let content = sheet.contentView().ok_or("Missing web content view")?;
-    content.addSubview(&sheet.ivars().source);
-    content.addSubview(&close);
-    content.addSubview(&view);
-    match page {
-        Page::Address(text) => {
-            let address = NSString::from_str(&text);
-            let source = &sheet.ivars().source;
-            source.setStringValue(&address);
-            source.setFrame(rect(16., height + 11., width - 204., 22.));
-            // Safety: the target is a sibling web view and accepts reload:.
-            let reload = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str("Reload"), Some(&view), Some(sel!(reload:)), mtm) };
-            reload.setFrame(rect(width - 178., height + 6., 82., 32.));
-            reload.setKeyEquivalent(&NSString::from_str("r"));
-            reload.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
-            content.addSubview(&reload);
-            let url = NSURL::URLWithString(&address).ok_or("Invalid web address")?;
-            // Safety: a valid HTTP(S) request on the main thread.
-            unsafe { view.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+    window.setContentView(Some(&doc));
+    doc.arrange(frame);
+    window.setInitialFirstResponder(Some(&doc.ivars().web));
+    let finish = block2::RcBlock::new(move |_| {
+        // Safety: AppKit completes the sheet on the main thread.
+        unsafe { doc.ivars().web.stopLoading() };
+        doc.ivars().web.removeFromSuperview();
+    });
+    parent.beginSheet_completionHandler(&window, Some(&finish));
+    Ok(())
+}
+
+pub(super) struct Inline {
+    link: String,
+    clip: Retained<NSView>,
+    document: Retained<Sheet>,
+}
+
+impl Drop for Inline {
+    fn drop(&mut self) {
+        // Safety: inline views are owned by the main-thread window.
+        unsafe { self.document.ivars().web.stopLoading() };
+        self.clip.removeFromSuperview();
+    }
+}
+
+impl super::Window {
+    pub(super) fn web(&mut self, id: u64, link: String) -> Result<(), String> {
+        let page = crate::web::resolve(&link)?;
+        if !link.contains('#') || self.view.web_area(&link).is_none_or(|a| a[2] < 175. || a[3] < 65.) {
+            return show(&self.ns, page);
         }
-        Page::Snapshot(path) => {
-            let html = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-            // Safety: a self-contained document without a local file base URL.
-            unsafe { view.loadHTMLString_baseURL(&NSString::from_str(&html), None) };
+        let document = document(&self.ns, page, Some(id))?;
+        let clip = NSView::new(self.ns.mtm());
+        clip.setClipsToBounds(true);
+        clip.addSubview(&document);
+        self.content.addSubview(&clip);
+        self.inline = Some(Inline { link, clip, document });
+        self.sync_web();
+        if let Some(inline) = &self.inline
+            && !inline.clip.isHidden()
+        {
+            self.ns.makeFirstResponder(Some(&inline.document.ivars().web));
+        }
+        Ok(())
+    }
+
+    pub(super) fn sync_web(&mut self) {
+        let Some(inline) = &self.inline else { return };
+        let Some([x, y, width, height, top, bottom]) = self.view.web_area(&inline.link) else {
+            if self.content.inLiveResize() {
+                inline.clip.setHidden(true);
+                return;
+            }
+            self.inline = None;
+            self.ns.makeFirstResponder(Some(&self.content));
+            return;
+        };
+        let hidden = bottom <= top || width < 175.;
+        inline.clip.setHidden(hidden);
+        if hidden {
+            if !self.content.is_responder() {
+                self.ns.makeFirstResponder(Some(&self.content));
+            }
+            return;
+        }
+        let (outer, inner) = if inline.document.ivars().expanded.get() {
+            let b = self.content.bounds().size;
+            let frame = rect(8., 32., (b.width - 16.).max(1.), (b.height - 40.).max(1.));
+            (frame, rect(0., 0., frame.size.width, frame.size.height))
+        } else {
+            // TermView's origin is top left. The clipping view's is bottom left.
+            (rect(x, top, width, bottom - top), rect(0., bottom - y - height, width, height))
+        };
+        if inline.clip.frame() != outer {
+            inline.clip.setFrame(outer);
+        }
+        if inline.document.frame() != inner {
+            inline.document.arrange(inner);
         }
     }
-    sheet.setInitialFirstResponder(Some(&view));
-    let finish = block2::RcBlock::new(move |_| {
-        // Safety: the completion runs on the main thread before releasing this view.
-        unsafe { view.stopLoading() };
-        view.removeFromSuperview();
-    });
-    parent.beginSheet_completionHandler(&sheet, Some(&finish));
-    Ok(())
 }

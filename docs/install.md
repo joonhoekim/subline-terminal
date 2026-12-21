@@ -60,6 +60,12 @@ Every [release](https://github.com/joonhoekim/subline-terminal/releases) has a p
 
 - The graphics driver (Mesa) and what is [good to have](#linux) are as when installing from source.
 
+## Web viewers
+
+[Web pages](guide.md#web-pages) open on demand. macOS uses system WebKit. Windows uses the Microsoft Edge WebView2 Runtime with InPrivate support. On Linux put Chromium or Google Chrome on PATH as `chromium`, `chromium-browser`, `google-chrome` or `google-chrome-stable`.
+
+When the viewer cannot start on Windows or Linux, the desktop opens the address or HTML file with its usual application. That application's profile and permissions apply.
+
 ## The running daemon
 
 `tools/install.sh` and the install scripts in the packages (`install.sh`, `install-app.sh`, `install.ps1`) treat the running daemon in the same way.

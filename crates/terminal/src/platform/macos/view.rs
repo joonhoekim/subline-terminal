@@ -580,7 +580,6 @@ impl TermView {
 
     fn pointer(&self, event: &NSEvent, kind: Pointer) {
         if matches!(kind, Pointer::Press(_))
-            && self.ivars().borrow().host.is_some()
             && !self.is_responder()
             && let Some(window) = self.window()
         {
@@ -617,6 +616,12 @@ impl TermView {
     }
 
     fn key_equivalent(&self, event: &NSEvent) -> bool {
+        if !self.is_responder()
+            && self.window().and_then(|w| w.firstResponder()).and_then(|r| r.downcast::<NSView>().ok()).is_some_and(|r| r.isDescendantOf(self))
+        {
+            // Safety: let the NSView hierarchy handle shortcuts in a web document.
+            return unsafe { msg_send![super(self), performKeyEquivalent: event] };
+        }
         let embedded = self.ivars().borrow().host.is_some();
         if self.window().is_none_or(|w| !w.isKeyWindow()) || (embedded && !self.is_responder()) {
             return false;

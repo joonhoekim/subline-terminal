@@ -52,6 +52,7 @@ use wayland_protocols::wp::{
 
 use render::{Gpu, Renderer};
 
+mod chromium;
 mod clipboard;
 mod cursor;
 mod gestures;
@@ -59,6 +60,7 @@ mod ime;
 mod open;
 mod render;
 mod scale;
+mod sheet;
 
 const APP_ID: &str = "io.github.joonhoekim.SublineTerminal";
 
@@ -76,6 +78,11 @@ struct App {
     /// Drawn at a fractional scale through a viewport, when the compositor offers it.
     fractional: Option<scale::Fractional>,
     frame_pending: bool,
+    web: Option<sheet::Sheet>,
+    web_shortcut: Option<Keysym>,
+    web_close_press: bool,
+    focused: bool,
+    title: String,
     seat: Option<wl_seat::WlSeat>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
@@ -130,18 +137,22 @@ impl App {
     fn effect(&mut self, effect: Effect) {
         match effect {
             Effect::Redraw => {
-                if !self.frame_pending {
+                if !self.frame_pending && self.web.as_ref().is_none_or(sheet::Sheet::in_place) {
                     self.draw();
                 }
             }
-            Effect::Title(title) => self.window.set_title(title),
+            Effect::Title(title) => {
+                self.title = title;
+                if self.web.is_none() {
+                    self.window.set_title(self.title.clone());
+                }
+            }
             Effect::Clipboard(text) => self.set_clipboard(text),
             Effect::Primary(text) => self.set_primary(text),
             Effect::Paste(view::PasteSource::Clipboard) => self.paste_clipboard(),
             Effect::Paste(view::PasteSource::Primary) => self.paste_primary(),
             Effect::Web(link) => match subline_terminal::web::resolve(&link) {
-                Ok(subline_terminal::web::Page::Address(url)) => open::open(url),
-                Ok(subline_terminal::web::Page::Snapshot(path)) => open::open(path.to_string_lossy().into_owned()),
+                Ok(page) => self.preview(link, page),
                 Err(error) => self.view.failed(error),
             },
             Effect::Open(target) => open::open(target),
@@ -202,6 +213,9 @@ impl App {
     }
 
     fn draw(&mut self) {
+        if self.web.as_mut().is_some_and(|web| !web.place(&self.view)) {
+            self.end_web(false);
+        }
         let Some((gpu, renderer)) = &mut self.gpu else {
             return;
         };
@@ -209,7 +223,12 @@ impl App {
         surface.frame(&self.qh, FrameCallbackData(surface.clone()));
         let size = self.view.buffer_size();
         let view = &mut self.view;
-        renderer.draw(&gpu.gl, size, |atlas, texture| view.frame(atlas, texture));
+        if self.web.as_ref().is_none_or(sheet::Sheet::in_place) {
+            renderer.draw(&gpu.gl, size, |atlas, texture| view.frame(atlas, texture));
+        }
+        if let Some(web) = &mut self.web {
+            renderer.draw_web(&gpu.gl, size, view.logical_size(), web);
+        }
         gpu.swap();
         self.frame_pending = true;
     }
@@ -233,7 +252,9 @@ impl CompositorHandler for App {
 
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         self.frame_pending = false;
-        if self.view.animate(std::time::Instant::now()) {
+        if self.web.as_ref().is_none_or(sheet::Sheet::in_place) && self.view.animate(std::time::Instant::now())
+            || self.web.as_ref().is_some_and(|web| web.frame.is_some())
+        {
             self.draw();
         }
         self.apply();
@@ -299,7 +320,9 @@ impl SeatHandler for App {
         self.seat.get_or_insert_with(|| seat.clone());
         if capability == Capability::Keyboard && self.keyboard.is_none() {
             let repeat = Box::new(|app: &mut App, _: &wl_keyboard::WlKeyboard, event: KeyEvent| {
-                app.view.key_repeat(&key(&event), app.modifiers);
+                if !app.web_key(&event, true, true) {
+                    app.view.key_repeat(&key(&event), app.modifiers);
+                }
                 app.apply();
             });
             self.keyboard = self.seats.get_keyboard_with_repeat(qh, &seat, None, self.loop_handle.clone(), repeat).ok();
@@ -349,28 +372,39 @@ impl SeatHandler for App {
 
 impl KeyboardHandler for App {
     fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {
-        self.view.focus(true);
+        self.focused = true;
+        if self.web.as_ref().is_none_or(|web| !web.keys) {
+            self.view.focus(true);
+        }
         self.apply();
     }
 
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {
+        self.focused = false;
+        self.web_shortcut = None;
         self.view.focus(false);
         self.apply();
     }
 
     fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, serial: u32, event: KeyEvent) {
         self.serial = serial;
-        self.view.key(&key(&event), self.modifiers);
+        if !self.web_key(&event, true, false) {
+            self.view.key(&key(&event), self.modifiers);
+        }
         self.apply();
     }
 
     fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
-        self.view.key(&key(&event), self.modifiers);
+        if !self.web_key(&event, true, true) {
+            self.view.key(&key(&event), self.modifiers);
+        }
         self.apply();
     }
 
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
-        self.view.key_release(&key(&event), self.modifiers);
+        if !self.web_key(&event, false, false) {
+            self.view.key_release(&key(&event), self.modifiers);
+        }
         self.apply();
     }
 
@@ -400,6 +434,10 @@ impl PointerHandler for App {
         };
         for event in events {
             self.pointer_at = event.position;
+            if self.web_pointer(event) {
+                self.apply();
+                continue;
+            }
             let kind = match event.kind {
                 PointerEventKind::Press { button: b, serial, .. } => {
                     self.serial = serial;
@@ -466,16 +504,25 @@ impl TouchHandler for App {
         position: (f64, f64),
     ) {
         self.serial = serial;
+        if self.web.is_some() {
+            return;
+        }
         self.view.touch_down(id, position);
         self.apply();
     }
 
     fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, time: u32, id: i32) {
+        if self.web.is_some() {
+            return;
+        }
         self.view.touch_up(id, time);
         self.apply();
     }
 
     fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, time: u32, id: i32, position: (f64, f64)) {
+        if self.web.is_some() {
+            return;
+        }
         self.view.touch_motion(id, time, position);
         self.apply();
     }
@@ -485,6 +532,9 @@ impl TouchHandler for App {
     fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64) {}
 
     fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {
+        if self.web.is_some() {
+            return;
+        }
         self.view.touch_cancel();
         self.apply();
     }
@@ -568,6 +618,11 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         gpu: None,
         fractional,
         frame_pending: false,
+        web: None,
+        web_shortcut: None,
+        web_close_press: false,
+        focused: false,
+        title: "subline-terminal".into(),
         seat: None,
         keyboard: None,
         pointer: None,
@@ -603,6 +658,7 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     probe::serve(move |question| drop(asked.send(question)));
     app.loop_handle
         .insert_source(Timer::from_duration(view::TICK), |_, _, app: &mut App| {
+            app.web_timeout();
             app.view.tick();
             app.apply();
             TimeoutAction::ToDuration(view::TICK)
@@ -619,5 +675,6 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         event_loop.dispatch(Duration::from_millis(100), &mut app)?;
         app.apply();
     }
+    app.finish_web();
     Ok(())
 }

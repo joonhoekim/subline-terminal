@@ -60,6 +60,12 @@ tools/install.sh
 
 - 그래픽 드라이버(Mesa)와 [있으면 좋은 것](#linux)은 소스에서 설치할 때와 같다.
 
+## 웹 뷰어
+
+[웹 페이지](guide.ko.md#웹-페이지)를 열 때 웹 엔진이 실행된다. macOS는 시스템 WebKit, Windows는 InPrivate를 지원하는 Microsoft Edge WebView2 런타임을 쓴다. Linux에서는 Chromium이나 Google Chrome의 실행 파일이 PATH에 `chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable` 중 한 이름으로 있어야 한다.
+
+Windows나 Linux에서 뷰어를 시작할 수 없으면 데스크톱의 기본 앱으로 주소나 HTML 파일을 연다. 해당 앱의 프로필과 권한이 적용된다.
+
 ## 돌고 있는 데몬
 
 `tools/install.sh`와 패키지에 든 설치 스크립트(`install.sh`, `install-app.sh`, `install.ps1`)는 돌고 있는 데몬을 똑같이 다룬다.
