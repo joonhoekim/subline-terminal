@@ -21,6 +21,7 @@ pub mod env;
 pub mod names;
 pub mod paths;
 pub mod program;
+pub mod relay;
 pub mod remote;
 pub mod shell_integration;
 mod wire;

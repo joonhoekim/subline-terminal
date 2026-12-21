@@ -118,3 +118,7 @@ Sixel (DCS q) and iTerm2 inline files (OSC 1337 with `inline=1`) use the same pi
 - While another session is looked at in the [sidebar](sidebar.md), that session's pictures do not show.
 - When the window is narrowed and the lines wrap again, the pieces of a picture scatter.
 - When two windows show the same session, the cell's pixels are those of the window that last used that session ([Sessions and the daemon](sessions.md)).
+
+### Nested sessions
+
+A client that draws an attached session in an SLT window can use the protocol crate's relay. It requests visible images one at a time, then writes their decoded pixels as virtual Kitty placements and draws the corresponding cells with fresh ids. It forwards no escape sequences from the child. An image that leaves the screen before its reply arrives is discarded.

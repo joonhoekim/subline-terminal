@@ -399,3 +399,42 @@ fn sixel_palette_runs_and_overpainting_share_the_sessions_picture_cells() {
     assert_eq!(cells(&t), [(0, 0, FIRST, 0, 0)]);
     assert_eq!(cursor(&t), (0, 1));
 }
+
+#[test]
+fn a_client_relays_the_pixels_once_and_places_them_in_its_own_cells() {
+    let mut relay = proto::relay::Relay::default();
+    let (mut src, mut t) = (pictures(), term(16, 4));
+    let pixels = vec![177; 32 * 32 * 4];
+    run(&mut src, &mut t, "a=T,f=32,s=32,v=32,c=2,r=1,i=7", &pixels);
+    let mut screen = crate::screen::snapshot(&t, 0, 0, &src);
+    let mut bytes = vec![];
+    relay.request(&screen, |_| false);
+    relay.request(&screen, |r| matches!(r, proto::Request::Image { id: 7 }));
+    relay.request(&screen, |_| panic!("only one request in flight"));
+    let mut reply = proto::Notice::Image { id: 7, version: screen.images[0].version, width: 32, height: 32, rgba: pixels.clone() };
+    assert!(relay.receive(&screen, &reply, &mut bytes).unwrap());
+    relay.request(&screen, |_| panic!("already transferred"));
+    let (mut dst, mut host) = (pictures(), term(16, 4));
+    let text = String::from_utf8(bytes).unwrap();
+    for command in text.split_terminator("\x1b\\") {
+        assert_eq!(dst.command(&mut host, command.strip_prefix("\x1b_G").unwrap().as_bytes()), None);
+    }
+    assert!(cells(&host).is_empty());
+    for (_, place) in proto::image::places(&screen) {
+        let (symbol, proto::Color::Rgb(r, g, b)) = relay.cell(place).unwrap() else { panic!() };
+        write(&mut host, &format!("\x1b[38;2;{r};{g};{b}m{symbol}"));
+    }
+    let view = crate::screen::snapshot(&host, 0, 0, &dst);
+    let [pic] = view.images.as_slice() else { panic!() };
+    assert_ne!(pic.id, 7);
+    assert_eq!((pic.cols, pic.rows), (2, 1));
+    assert_eq!(dst.get(pic.id).unwrap().rgba, pixels);
+    assert_eq!(proto::image::places(&view)[1].1.col, 1);
+    screen.images[0].version += 1;
+    relay.request(&screen, |_| true);
+    if let proto::Notice::Image { version, .. } = &mut reply {
+        *version += 1;
+    }
+    screen.images.clear();
+    assert!(!relay.receive(&screen, &reply, Vec::new()).unwrap());
+}
