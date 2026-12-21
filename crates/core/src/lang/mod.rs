@@ -295,6 +295,7 @@ pub struct Words {
     /// On the topbar's remote button while the window connects again.
     pub(crate) remote_again: &'static str,
     pub(crate) slc_show: &'static str,
+    pub(crate) slc_panes: &'static str,
     pub(crate) slc_back: &'static str,
     /// The palette's entry that opens a window on another machine's daemon.
     pub(crate) open_machine: fn(&str) -> String,

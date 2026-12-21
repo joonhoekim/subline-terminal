@@ -340,7 +340,7 @@ impl View {
             embedded: false,
             palette: None,
             page: None,
-            sidebar: Sidebar { list, expanded, slc_expanded: false, in_slc: false, drawer: false, focused: false, browse: None },
+            sidebar: Sidebar { list, expanded, in_slc: false, drawer: false, focused: false, browse: None },
             exe: std::env::current_exe().map(|p| (p.clone(), proto::program::stamp(&p))).unwrap_or_default(),
             exit: false,
             shown: Shown::default(),

@@ -128,7 +128,12 @@ impl View {
     }
 
     pub(super) fn showing_slc(&self) -> bool {
-        self.slc.name().is_some_and(|name| self.shows(name))
+        self.panes.all.len() == 1 && self.slc.name().is_some_and(|name| name == self.pane().name)
+    }
+
+    /// The workbench owns the whole window, including while its attachment is pending.
+    pub(super) fn slc_mode(&self) -> bool {
+        self.slc.opening.is_some() || self.showing_slc()
     }
 
     pub(super) fn toggle_slc(&mut self) {
@@ -154,6 +159,7 @@ impl View {
             }
             if self.panes.all.len() == 1 {
                 self.slc.opening = Some(self.pane().conn.id());
+                self.sync_list();
             }
             return;
         }
@@ -161,6 +167,7 @@ impl View {
         let size = self.grid_of(self.panes.focus);
         let request = self.slc.start(&self.sidebar.list.sessions, self.pane().conn.id(), size);
         self.show_session(request);
+        self.sync_list();
     }
 
     /// The most recent layout still has its original focus even when slc was opened from a split.

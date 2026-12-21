@@ -225,7 +225,7 @@ impl View {
             return self.side_end(self.side_cols());
         }
         let w = (self.shared.config.ui_sidebar_width * self.shared.scale as f32).round();
-        if self.sidebar.expanded && w <= self.side_space() { w } else { 0.0 }
+        if self.sidebar.expanded && !self.sidebar.in_slc && w <= self.side_space() { w } else { 0.0 }
     }
 
     pub(super) fn panel_area(&self) -> Option<Rect> {
@@ -257,7 +257,7 @@ impl View {
             return 0;
         }
         let w = self.shared.config.sidebar_width as usize;
-        if self.sidebar.expanded && w <= self.side_room() { w } else { 0 }
+        if self.sidebar.expanded && !self.sidebar.in_slc && w <= self.side_room() { w } else { 0 }
     }
 
     /// The most cells the sidebar can take and leave the terminal the least it takes: 40 cells

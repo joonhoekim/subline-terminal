@@ -173,6 +173,29 @@ impl View {
     /// in them those that go up, down and back right.
     pub(super) fn takes(&self, action: bindings::Action) -> bool {
         use bindings::Action;
+        if self.slc_mode() {
+            return matches!(
+                action,
+                Action::Copy
+                    | Action::Paste
+                    | Action::SelectAll
+                    | Action::SelectMode
+                    | Action::Hints
+                    | Action::Find
+                    | Action::FontBigger
+                    | Action::FontSmaller
+                    | Action::FontReset
+                    | Action::NewWindow
+                    | Action::CloseWindow
+                    | Action::LineStart
+                    | Action::LineEnd
+                    | Action::WordBack
+                    | Action::WordForward
+                    | Action::DeleteToLineStart
+                    | Action::DeleteToLineEnd
+                    | Action::DeleteWordForward
+            );
+        }
         let in_list = self.list_has_keys();
         let beside = match action {
             Action::FocusLeft => self.docked_width() > 0.0 || in_list,

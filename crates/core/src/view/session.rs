@@ -12,6 +12,7 @@ impl View {
         let pane = self.pane();
         let title = match () {
             _ if self.page.is_some() => lang::t().picker_title.to_owned(),
+            _ if self.showing_slc() => "slc".to_owned(),
             _ if pane.title.is_empty() => pane.name.clone(),
             _ => format!("{} — {}", pane.name, pane.title),
         };

@@ -174,6 +174,9 @@ impl View {
     /// keys when `focus`, and else a pane zoomed shows the others again. Not opened when there
     /// is no room or no connection: why, said on the window's line.
     pub(super) fn open_pane(&mut self, from: PaneId, placement: Placement, shows: Shows, focus: bool) -> Result<PaneId, String> {
+        if self.slc_mode() {
+            return Err(lang::t().slc_panes.to_owned());
+        }
         let id = PaneId(self.panes.next);
         let small = if matches!(shows, Shows::Attach(_)) { lang::t().no_room_kept } else { lang::t().no_room };
         let part = match &shows {

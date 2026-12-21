@@ -223,7 +223,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 | Ctrl+Shift+/ (macOS Cmd+Shift+/도) | 도움말 페이지(`help`): 이 터미널이 무엇인지와 자주 쓰는 키를 지금 걸린 대로 보인다. ↑↓·휠로 스크롤, Esc로 닫는다 |
 
 - 사이드바 맨 위에 [+ 새 세션]과 [찾기], 맨 아래에 [? 도움말]과 [⚙ 설정] 단추가 있다. 접기는 상단바 왼쪽 끝의 단추다. 오른쪽 변을 끌어 너비를 바꾼다.
-- 로컬 데스크톱 창에서 상단바의 원격 단추 옆 [slc]를 누르면 이 창의 slc 세션이 열린다. 다시 누르면 이전 pane 배치로 돌아간다. 양쪽 세션은 계속 실행된다. slc에서는 처음에 사이드바가 접혀 있고, 펼쳤는지는 양쪽에서 따로 기억한다.
+- 로컬 데스크톱 창에서 상단바의 원격 단추 옆 [slc]를 누르면 이 창의 slc 세션이 열린다. 목록과 pane은 slc 안에서 쓴다. 상단바 왼쪽의 [slc]를 누르면 이전 pane 배치와 사이드바로 돌아간다. 양쪽 세션은 계속 실행된다.
 - 창을 열 때 `PATH`에서 `slc`를 찾으면 [slc] 단추가 보인다. 실행 파일을 직접 고르려면 창을 열기 전에 `SLC_BIN`에 절대 경로를 지정한다.
 - 설정의 첫 항목인 디자인 에디션(`ui.edition`)에서 ←, →로 글꼴·색·창 디자인을 함께 바꾼다. Enter로 목록을 보거나 command palette에서 `classic`, `editorial`, `editorial-night`, `workstation`, `workstation-day`, `silence`, `garden`, `instrument`, `gameboy`를 이름으로 고른다. `custom`으로 돌아오면 에디션을 고르기 전의 설정을 쓴다.
 - `gameboy` 에디션은 픽셀 버튼과 녹색 LCD 테마를 함께 쓴다. 모양에서 인터페이스 스타일(`ui.style`)만 `gameboy`로 바꾸면 지금 글꼴과 색을 유지한다. 반대로 색상 테마(`colors.theme`)만 `gameboy`로 고를 수도 있다.

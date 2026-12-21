@@ -191,13 +191,69 @@ fn the_slc_button_fits_a_narrow_local_window_and_needs_a_program() {
 }
 
 #[test]
-fn slc_starts_with_the_session_list_collapsed_and_restores_the_terminal_preference() {
+fn slc_hides_the_session_list_until_returning_to_the_terminal() {
     let mut rig = local();
+    rig.view.set_size((1400, 800));
     rig.view.sidebar.expanded = true;
+    assert!(rig.view.docked_width() > 0.0);
     let name = start(&mut rig);
+    assert_eq!(rig.view.docked_width(), 0.0);
     rig.notice(Notice::Attached { name });
-    assert!(!rig.view.sidebar.expanded);
+    assert_eq!(rig.view.docked_width(), 0.0);
+    rig.view.act(bindings::Action::Sidebar);
+    rig.view.act(bindings::Action::Sessions);
+    assert!(!rig.view.list_has_keys());
+    assert_eq!(rig.view.docked_width(), 0.0);
     click(&mut rig);
     rig.notice(Notice::Attached { name: "s".into() });
-    assert!(rig.view.sidebar.expanded);
+    assert!(rig.view.docked_width() > 0.0);
+}
+
+#[test]
+fn slc_keeps_only_the_return_and_window_buttons_and_has_no_split_menu() {
+    let mut rig = local();
+    let name = start(&mut rig);
+    rig.notice(Notice::Attached { name });
+    assert_eq!(rig.view.window_title, "slc");
+    let bar = rig.view.topbar().unwrap();
+    assert!(bar.buttons.iter().any(|(b, _)| *b == TopButton::Slc));
+    assert!(bar.buttons.iter().all(|(b, _)| matches!(b, TopButton::Slc | TopButton::Close)));
+    assert!(bar.words.iter().all(|l| l.text.is_empty()));
+    rig.view.show_menu((100.0, 150.0), None);
+    let menu = rig.view.pointer.menu.as_ref().unwrap();
+    assert!(menu.items.iter().all(|(i, _)| matches!(i, context_menu::Item::Paste | context_menu::Item::NewWindow)));
+}
+
+#[test]
+fn slc_receives_the_split_key_and_keeps_its_session() {
+    use bindings::Action;
+    let mut rig = local();
+    let name = start(&mut rig);
+    rig.notice(Notice::Attached { name: name.clone() });
+    rig.notice(Notice::Screen(screen(&["workspace"], Modes::default())));
+    rig.drain();
+    for action in [Action::NewSession, Action::LastSession, Action::NextSession, Action::GoTo(1), Action::Palette, Action::SplitDown, Action::EndSession] {
+        rig.view.act(action);
+    }
+    assert!(rig.view.palette.is_none());
+    assert!(rig.requests().is_empty());
+    assert!(rig.view.takes(Action::Paste));
+    assert!(rig.view.takes(Action::CloseWindow));
+    rig.hold(ctrl_shift());
+    rig.key(&key('D'));
+    let sent = rig.requests();
+    assert!(sent.iter().any(|r| matches!(r, Request::Input(_))));
+    assert!(!sent.contains(&Request::Cwd));
+    assert_eq!(rig.view.pane().name, name);
+}
+
+#[test]
+fn slc_refuses_a_request_to_add_a_terminal_pane_beside_it() {
+    let mut rig = local();
+    let name = start(&mut rig);
+    rig.notice(Notice::Attached { name });
+    rig.drain();
+    rig.notice(Notice::ShowBeside { name: "b".into(), focus: true, ticket: Ticket(8), place: None });
+    assert!(matches!(rig.requests().last(), Some(Request::Shown { ticket: Ticket(8), result: Err(_) })));
+    assert_eq!(rig.view.panes.all.len(), 1);
 }

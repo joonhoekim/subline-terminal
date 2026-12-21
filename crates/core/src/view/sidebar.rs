@@ -16,8 +16,7 @@ pub(super) struct Sidebar {
     pub(super) list: picker::Picker,
     /// The list beside the session; false, the session maximized. Each window's own.
     pub(super) expanded: bool,
-    /// Each window remembers separate sidebar preferences for slc and regular terminals.
-    pub(super) slc_expanded: bool,
+    /// While the workbench is shown, the list stays hidden regardless of the terminal preference.
     pub(super) in_slc: bool,
     /// The list over the session for now (collapsed or narrow), until the keys go back.
     pub(super) drawer: bool,

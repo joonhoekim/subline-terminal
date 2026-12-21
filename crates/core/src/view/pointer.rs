@@ -185,13 +185,10 @@ impl View {
         if pane.selection.zip(pane.screen.as_ref()).is_some_and(|(sel, s)| !sel.text(s).is_empty()) {
             items.push(context_menu::Item::Copy);
         }
-        items.extend([
-            context_menu::Item::Paste,
-            context_menu::Item::NewWindow,
-            context_menu::Item::Split,
-            context_menu::Item::SplitRight,
-            context_menu::Item::SplitDown,
-        ]);
+        items.extend([context_menu::Item::Paste, context_menu::Item::NewWindow]);
+        if !self.slc_mode() {
+            items.extend([context_menu::Item::Split, context_menu::Item::SplitRight, context_menu::Item::SplitDown]);
+        }
         if self.panes.all.len() > 1 {
             items.extend(self.panes.tree.master().map(|_| context_menu::Item::Promote));
             if !self.narrow() {
