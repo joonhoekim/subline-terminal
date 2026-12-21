@@ -338,6 +338,15 @@ impl Drop for Inline {
 impl super::Window {
     pub(super) fn web(&mut self, id: u64, link: String) -> Result<(), String> {
         let page = crate::web::resolve(&link)?;
+        if let Page::Question(question) = &page
+            && let Some(inline) = &self.inline
+            && question.anchored_at(&inline.link)
+        {
+            inline.document.ivars().expanded.set(true);
+            self.ns.makeFirstResponder(Some(&inline.document.ivars().web));
+            self.sync_web();
+            return Ok(());
+        }
         if !link.contains('#') || self.view.web_area(&link).is_none_or(|a| a[2] < 175. || a[3] < 65.) {
             return show(&self.ns, page);
         }
@@ -367,7 +376,7 @@ impl super::Window {
             self.ns.makeFirstResponder(Some(&self.content));
             return;
         };
-        let hidden = bottom <= top || width < 175.;
+        let hidden = !inline.document.ivars().expanded.get() && (bottom <= top || width < 175.);
         inline.clip.setHidden(hidden);
         if hidden {
             if !self.content.is_responder() {

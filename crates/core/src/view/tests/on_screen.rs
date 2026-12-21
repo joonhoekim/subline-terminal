@@ -492,3 +492,20 @@ fn web_rows_follow_the_visible_screen_and_stop_at_nested_panel_edges() {
     rig.notice(Notice::Screen(screen(&rows, Modes::default())));
     assert!(rig.view.web_area(&link).is_none());
 }
+
+#[test]
+fn the_terminal_menu_reaches_captured_questions_without_a_title_bar() {
+    let mut rig = Rig::with(Start::New(None), alone());
+    rig.attached(&["waiting"], Modes::default());
+    rig.window(Notice::Sessions(vec![info("s")]));
+    let link = "slt-web:abcdefghijklmnopqrstuvwx.wait";
+    rig.view.response = Some((SessionId(0), link.to_owned()));
+    rig.view.show_menu((100., 150.), None);
+    let item = rig.view.pointer.menu.as_ref().unwrap().items[0].0.clone();
+    assert_eq!(item, context_menu::Item::Reply(link.to_owned()));
+    rig.view.menu_do(Some(item.clone()));
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Web(url) if url == link)));
+    rig.view.response = None;
+    rig.view.menu_do(Some(item));
+    assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Web(_))));
+}

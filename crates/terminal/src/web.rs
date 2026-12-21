@@ -70,7 +70,19 @@ fn request(dir: &Path, title: &str, body: &str) -> io::Result<(tempfile::NamedTe
 fn prune(dir: &Path, size: u64) -> io::Result<()> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(dir)?.flatten() {
-        if proto::web_key(&format!("slt-web:{}", entry.file_name().to_string_lossy())).is_some()
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        // An interrupt or a race with expiry can leave an answer without
+        // its reader. Never turn these private files into clickable links.
+        if let Some(id) = name.strip_suffix(".answer") {
+            let request = format!("{id}.wait");
+            if proto::web_key(&format!("slt-web:{request}")) == Some(request.as_str())
+                && !waiting(&dir.join(request))
+                && entry.file_type().is_ok_and(|kind| kind.is_file())
+            {
+                let _ = fs::remove_file(entry.path());
+            }
+        } else if proto::web_key(&format!("slt-web:{name}")).is_some()
             && let Ok(meta) = entry.path().symlink_metadata()
             && meta.is_file()
         {
@@ -266,6 +278,24 @@ mod tests {
         let (owner, _) = file.keep().unwrap();
         drop(owner);
         assert!(read(dir, &link).is_none());
+    }
+
+    #[test]
+    fn pruning_recovers_only_abandoned_answers() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let (file, link) = request(dir, "title", "body").unwrap();
+        let answer = file.path().with_extension("answer");
+        let unrelated = dir.join("unrelated.answer");
+        fs::write(&answer, "null").unwrap();
+        fs::write(&unrelated, "").unwrap();
+        assert!(read(dir, &link.replace(".wait", ".answer")).is_none());
+        prune(dir, 0).unwrap();
+        assert!(answer.exists());
+        drop(file);
+        prune(dir, 0).unwrap();
+        assert!(!answer.exists());
+        assert!(unrelated.exists());
     }
 
     #[test]

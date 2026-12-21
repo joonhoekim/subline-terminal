@@ -29,6 +29,12 @@ impl Question {
         Ok(Self { document, token, request })
     }
 
+    /// The title bar has the same request key as the row links, without
+    /// their layout fragment. Reuse that document to preserve edits.
+    pub fn anchored_at(&self, link: &str) -> bool {
+        subline_terminal_proto::web_key(link).is_some_and(|key| self.request.file_name().is_some_and(|name| name == key))
+    }
+
     pub fn html(&self) -> &str {
         &self.document
     }
@@ -101,6 +107,8 @@ mod tests {
         let a = Question::open(path.clone()).unwrap();
         let b = Question::open(path.clone()).unwrap();
         assert_ne!(a.token, b.token);
+        assert!(a.anchored_at(&format!("slt-web:{}#1/10", path.file_name().unwrap().to_string_lossy())));
+        assert!(!a.anchored_at("slt-web:abcdefghijklmnopqrstuvwx.wait#1/10"));
         let cancel = json!({"key":a.token,"action":"cancel"}).to_string();
         assert!(!b.submit(&cancel));
         assert!(!a.submit("bad data"));

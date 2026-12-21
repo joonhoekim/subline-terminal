@@ -363,7 +363,7 @@ A page can propose any JSON value up to 1 MiB. For example, save this in `design
 <button onclick="parent.postMessage({slt:{columns:4}}, '*')">Four columns</button>
 ```
 
-Use `--inline` to place the offer between terminal lines. The command writes the offer to terminal stderr. When a harness captures output, click **Reply** in the active session's title bar. A local workbench can show this button too. It needs the session ID and the same socket directory. One captured question at a time can use this button.
+Use `--inline` to place the offer between terminal lines. The command writes the offer to terminal stderr. When a harness captures output, click **Reply** in the active session's title bar. If the bar is hidden or narrow, right-click the terminal and choose **Reply**. Selecting **Reply** while the same question is open inline expands it with your edits intact. A local workbench can show this button too. It needs the session ID and the same socket directory. One captured question at a time can use this button.
 
 The caller receives one JSON value on stdout. Cancellation or timeout returns a failure with no value. The default wait is 900 seconds. Set `--timeout SECONDS` to change it. This needs local HTML, the built-in viewer and access to the private cache. Keep the HTML self-contained. The reply view isolates scripts and restricts network resources. A live address cannot ask for a reply. Treat the reply as data.
 

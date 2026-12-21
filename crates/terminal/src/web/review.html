@@ -13,6 +13,7 @@ strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-widt
 span{color:#b6c6db;font-size:13px}
 button,textarea{font:inherit;color:inherit;border-radius:8px;border:1px solid #495566;background:#202b3d;padding:8px 13px}
 button{cursor:pointer;font-weight:600}
+#review,#back{width:6em}
 button:hover{filter:brightness(1.2)}
 button.primary{background:#92e7ce;color:#052c25;border-color:transparent}
 button:disabled{filter:grayscale(1);opacity:.55;cursor:default}
@@ -33,9 +34,10 @@ pre{background:#0b1019;padding:12px;line-height:1.45}
 <strong></strong>
 <span role="status"></span>
 <button id="cancel">Cancel</button>
+<button class="primary" id="send" hidden>Send</button>
+<!-- A second click in the same position can only go back. -->
 <button id="back" hidden>Back</button>
 <button class="primary" id="review">Review</button>
-<button class="primary" id="send" hidden>Send</button>
 </footer>
 <script>
 'use strict';
@@ -71,7 +73,10 @@ function setReview(on) {
     frozen = latest;
     preview.hidden = frozen === undefined;
     text.hidden = !preview.hidden;
-    preview.textContent = preview.hidden ? '' : JSON.stringify(JSON.parse(frozen), null, 2)
+    // Bound indentation even for compact arrays inside very deep objects.
+    const raw = frozen ?? '';
+    const shown = raw && raw.length <= 16384 ? JSON.stringify(JSON.parse(raw), null, 2) : raw;
+    preview.textContent = (shown.length <= 65536 ? shown : raw)
       .replace(/[\u202a-\u202e\u2066-\u2069]/g, c => '\\u' + c.charCodeAt(0).toString(16));
     if (preview.hidden) text.focus();
     else back.focus();
@@ -88,23 +93,27 @@ function finish(action) {
   for (const b of document.querySelectorAll('button')) b.disabled = true;
   const message = '{"key":"@@KEY@@","action":"' + action + '","value":' + body + '}';
   let completed = false;
-  window.sltComplete = ok => {
+  const complete = window.sltComplete = ok => {
     if (completed) return;
     completed = true;
-    statusLine.textContent = ok ? (action === 'cancel' ? 'Cancelled' : 'Response sent') : 'Request closed or unavailable';
+    if (!ok) {
+      statusLine.textContent = 'Delivery unconfirmed. Check the command before retrying.';
+      busy = false;
+      for (const b of document.querySelectorAll('button')) b.disabled = false;
+      return;
+    }
+    statusLine.textContent = action === 'cancel' ? 'Cancelled' : 'Response sent';
+    page.remove();
+    panel.hidden = false;
+    panel.replaceChildren();
+    for (const b of document.querySelectorAll('button')) b.hidden = true;
   };
   try {
     if (window.webkit?.messageHandlers?.sltRespond) window.webkit.messageHandlers.sltRespond.postMessage(message);
-    else if (window.chrome?.webview) {
-      window.chrome.webview.addEventListener('message', e => window.sltComplete(e.data === 'ok'), {once:true});
-      window.chrome.webview.postMessage(message);
-    } else window.sltRespond(message);
-    setTimeout(() => window.sltComplete(false), 4000);
-  } catch { window.sltComplete(false); }
-  page.remove();
-  panel.hidden = false;
-  panel.replaceChildren();
-  for (const b of document.querySelectorAll('button')) b.hidden = true;
+    else if (window.chrome?.webview) window.chrome.webview.postMessage(message);
+    else window.sltRespond(message);
+    setTimeout(() => complete(false), 4000);
+  } catch { complete(false); }
 }
 cancel.onclick = e => { if (e.isTrusted) finish('cancel'); };
 send.onclick = e => { if (e.isTrusted && e.detail < 2) finish('submit'); };

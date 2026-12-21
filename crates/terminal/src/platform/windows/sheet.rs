@@ -312,6 +312,16 @@ impl Sheet {
         self.anchor.is_none() || self.expanded.get()
     }
 
+    pub(super) fn resume_question(&self, page: &Page, view: &View, scale: f64) -> bool {
+        if let Page::Question(question) = page
+            && self.anchor.as_deref().is_some_and(|link| question.anchored_at(link))
+        {
+            self.toggle(view, scale);
+            return true;
+        }
+        false
+    }
+
     /// Both sizes share the same child window, controller and page state.
     fn toggle(&self, view: &View, scale: f64) {
         let Some(anchor) = &self.anchor else { return };

@@ -52,6 +52,17 @@ impl App {
     }
 
     pub fn preview(&mut self, link: String, page: Page) {
+        if let Page::Question(question) = &page
+            && let Some(web) = &mut self.web
+            && web.inline.as_deref().is_some_and(|link| question.anchored_at(link))
+        {
+            web.expanded = true;
+            web.keys = true;
+            self.ime.discard();
+            self.view.focus(false);
+            self.draw();
+            return;
+        }
         if self.web.is_some() {
             self.end_web(false);
         }

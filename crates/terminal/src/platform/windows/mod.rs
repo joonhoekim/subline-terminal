@@ -179,6 +179,10 @@ impl App {
             Effect::Web(link) => match subline_terminal::web::resolve(&link) {
                 Ok(page) => {
                     if !self.sheet.as_ref().is_some_and(|sheet| sheet.modal()) {
+                        if self.sheet.as_ref().is_some_and(|sheet| sheet.resume_question(&page, &self.view, self.scale)) {
+                            self.view.focus(false);
+                            return;
+                        }
                         self.sheet = None;
                         self.sheet = sheet::show(self.hwnd, page, link, &mut self.view, self.scale);
                         if self.sheet.as_ref().is_some_and(|sheet| sheet.visible()) {

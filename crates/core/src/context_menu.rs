@@ -7,6 +7,7 @@ use unicode_width::UnicodeWidthStr;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Item {
     OpenLink(crate::links::Link),
+    Reply(String),
     Copy,
     Paste,
     NewWindow,
@@ -42,6 +43,7 @@ impl Item {
     pub(crate) fn words(&self) -> &'static str {
         match self {
             Item::OpenLink(_) => crate::lang::t().open_link,
+            Item::Reply(_) => "Reply",
             Item::Copy => crate::lang::t().copy,
             Item::Paste => crate::lang::t().paste,
             Item::NewWindow => crate::lang::t().new_window,

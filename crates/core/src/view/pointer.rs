@@ -181,6 +181,9 @@ impl View {
     /// the panes' (the master, closing) when there are more than one.
     pub(super) fn show_menu(&mut self, at: (f64, f64), link: Option<links::Link>) {
         let mut items: Vec<context_menu::Item> = link.map(context_menu::Item::OpenLink).into_iter().collect();
+        if let Some(link) = self.response_link() {
+            items.push(context_menu::Item::Reply(link.to_owned()));
+        }
         let pane = self.pane();
         if pane.selection.zip(pane.screen.as_ref()).is_some_and(|(sel, s)| !sel.text(s).is_empty()) {
             items.push(context_menu::Item::Copy);
@@ -255,6 +258,11 @@ impl View {
         self.pointer.menu = None;
         match item {
             Some(context_menu::Item::OpenLink(link)) => self.open_link(&link),
+            Some(context_menu::Item::Reply(link)) => {
+                if self.response_link() == Some(&link) {
+                    self.shared.open(&link);
+                }
+            }
             Some(context_menu::Item::Copy) => {
                 let (pane, shared) = self.parts();
                 pane.copy_selection(shared);
