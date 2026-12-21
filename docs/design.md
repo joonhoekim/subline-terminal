@@ -95,7 +95,6 @@ What is not there for each topic is in that topic's document.
 - [Shell integration](design/shell-integration.md): prompt marks, a command's result, the built-in prompt, telling when a command ends, remote shells
 - [Session status](design/status.md): told status and guessed status, OSC 7501, `status`, `peers`, `wait` and `say`, the Claude Code hook
 - [What an agent is given](design/agents.md): the skill that teaches an agent the commands, how it is installed, what is for one agent alone
-- [Working with Orca](design/orca.md): the roles of Orca and subline-terminal, sessions an Orca agent starts, seeing Orca, the harness and orchestration, proposals and open questions
 - [Sessions on another machine](design/remote.md): what works now, the way `remote` attaches to another machine's daemon through ssh (the relay and `proxy`), what a client in remote mode does not do
 
 **Platforms**

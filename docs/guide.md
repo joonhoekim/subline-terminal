@@ -645,18 +645,6 @@ tools/autonomy.py diff            # the latest run's reviewed changes
 - A patch needs clean whitespace and formatting, a passing core unit suite and a review in another Freehand conversation. A worker gets at most one more turn for repairs. Review is not proof of completion.
 - The folder printed at the start holds the report, check logs and, if there are changes for review, `review.patch`. The runner does not apply the patch to your checkout. Inspect it before applying it. `report` and `diff` need no model calls.
 
-### With Orca
-
-An agent of [Orca](https://github.com/stablyai/orca) runs outside the sessions, and starts sessions with the commands that work outside a session (`run -d`, `new -d`, `wait`, `capture`, `exec`, `kill`, `peers`). The sessions are in the sidebar, and stay when the agent ends or Orca is closed ([Working with Orca](design/orca.md)).
-
-- The sessions the user is to see are gathered in one window for each workspace: a window on the workspace's first session, the rest beside it as panes with `run --beside --of WS`, and those not to see under it with `run -d --parent WS` ([Opening a window](design/orca.md#opening-a-window)).
-- A session an Orca agent starts is not given that agent's Orca identity variables and tokens. An `orca` command and a Claude Code in the session do not pass for that agent.
-- `examples/orca/` in the repository has two scripts ([`examples/orca/README.md`](../examples/orca/README.md)): a loop that shows Orca's agents as one session in the sidebar, and an archive script that ends a worktree's sessions when Orca removes its workspace.
-
-```sh
-subline-terminal run -d --name orca -- examples/orca/summary.sh
-```
-
 ### Attaching inside another terminal (VS Code and others)
 
 `attach --here NAME` opens no window, and has the terminal the command was typed in draw the session. The daemon sends the session once as it is now (the scrollback, the screen, the cursor, the modes, the title), and after that passes the program's output on as it is. Drawing, the scrollback and selection are the outer terminal's. Closing the outer terminal only detaches, and the session lives. There is no key of its own for detaching. When the session ends, the command ends too, with its exit code.

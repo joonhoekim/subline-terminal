@@ -141,7 +141,6 @@ This document collects what is not decided yet. Until it is decided, the "Now" w
 
 - **Now**: [`examples/orca/archive.sh`](../examples/orca/README.md) ends every session of the worktree Orca removes. The sessions an agent left to the user (a shell handed over, a dev server in use) are ended too.
 - **Known**: a mark that tells the sessions to keep is needed. A naming rule (a suffix and the like), or keeping the sessions a window shows (`state` is `attached`), are candidates. A shell or a dev server is mostly of no use once its folder is gone.
-- **Documents**: [Working with Orca](design/orca.md#cleaning-up)
 
 ## Drawing
 

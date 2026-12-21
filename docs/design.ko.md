@@ -95,7 +95,6 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다: 세션이 
 - [셸 연동](design/shell-integration.ko.md): 프롬프트 표시, 명령의 결과, 내장 프롬프트, 끝난 명령 알림, 원격 셸
 - [세션의 상태](design/status.ko.md): 알린 상태와 짐작한 상태, OSC 7501, `status`·`peers`·`wait`·`say`, Claude Code hook
 - [에이전트에게 제공하는 것](design/agents.ko.md): 에이전트에게 명령을 가르치는 skill, 설치하는 방법, 한 에이전트만을 위한 것
-- [Orca와 함께 쓰기](design/orca.ko.md): Orca와의 역할 분담, Orca 에이전트가 띄우는 세션, Orca를 보는 방법, 하네스와 오케스트레이션, 제안과 열린 질문
 - [다른 기계의 세션](design/remote.ko.md): 지금 되는 것, `remote`가 ssh로 다른 기계의 데몬에 붙는 길(중계와 `proxy`), 원격 모드의 클라이언트가 하지 않는 것
 
 **플랫폼**

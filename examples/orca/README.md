@@ -1,6 +1,6 @@
 # Scripts for Orca
 
-Two scripts for using subline-terminal beside [Orca](https://github.com/stablyai/orca), the app that keeps a workspace for each git worktree and supervises agents in it. They use the `subline-terminal` and `orca` commands alone, and change nothing in either program. Why they are there is in [Working with Orca](../../docs/design/orca.md).
+Two scripts for using subline-terminal beside [Orca](https://github.com/stablyai/orca), the app that keeps a workspace for each git worktree and supervises agents in it. They use the `subline-terminal` and `orca` commands alone, and change nothing in either program.
 
 | File | What it is |
 | --- | --- |

@@ -645,18 +645,6 @@ tools/autonomy.py diff            # 최근 실행에서 검토를 통과한 변�
 - 공백과 포맷 검사, core 단위 테스트, 별도 Freehand 대화의 리뷰를 통과해야 패치에 포함한다. 수정은 같은 작업자에게 한 번 더 맡길 수 있다. 리뷰 통과가 목표 달성을 보장하지는 않는다.
 - 시작할 때 출력한 폴더에 보고서와 검사 로그가 있다. 검토할 변경이 있으면 `review.patch`도 있다. 실행 도구가 작업 트리에 패치를 적용하지는 않는다. 적용하기 전에 직접 확인한다. `report`와 `diff`는 모델을 호출하지 않는다.
 
-### Orca와 함께
-
-[Orca](https://github.com/stablyai/orca)의 에이전트는 세션 밖에서 돌고, 세션 밖에서 되는 명령(`run -d`, `new -d`, `wait`, `capture`, `exec`, `kill`, `peers`)으로 세션을 띄운다. 세션은 사이드바에 보이고, 에이전트가 끝나거나 Orca를 꺼도 남는다([Orca와 함께 쓰기](design/orca.ko.md)).
-
-- 사용자가 볼 세션은 워크스페이스마다 창 하나에 모은다: 워크스페이스의 첫 세션에 창을 하나 띄우고, 나머지는 `run --beside --of WS`로 그 옆 pane에, 보지 않아도 되는 것은 `run -d --parent WS`로 그 아래에 둔다([창 띄우기](design/orca.ko.md#창-띄우기)).
-- Orca 에이전트가 띄운 세션은 그 에이전트의 Orca 식별 변수와 토큰을 받지 않는다. 세션의 `orca` 명령과 Claude Code가 그 에이전트인 척하지 않는다.
-- 레포의 `examples/orca/`에 스크립트 둘이 있다([`examples/orca/README.md`](../examples/orca/README.md)): Orca의 에이전트를 사이드바의 세션 하나로 보이는 루프, Orca가 워크스페이스를 지울 때 그 worktree의 세션을 끝내는 archive script.
-
-```sh
-subline-terminal run -d --name orca -- examples/orca/summary.sh
-```
-
 ### 다른 터미널 안에서 붙기 (VS Code 등)
 
 `attach --here NAME`은 창을 열지 않고, 명령을 친 터미널이 세션을 그리게 한다. 데몬이 세션을 지금 모습 그대로(스크롤백, 화면, 커서, 모드, 제목) 한 번 보내고, 그 뒤로는 프로그램의 출력을 그대로 흘린다. 그리기·스크롤백·선택은 바깥 터미널의 것이다. 바깥 터미널을 닫으면 떨어질 뿐 세션은 산다. 떨어지는 키는 따로 없다. 세션이 끝나면 명령도 그 종료 코드로 끝난다.
