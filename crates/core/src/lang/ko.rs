@@ -204,6 +204,7 @@ pub(crate) static KO: Words = Words {
     close_remote: "원격 연결 닫기",
     remote_hint: "user@host · ssh://user@host:포트 · ~/.ssh/config의 Host",
     remote_again: "다시 연결하는 중",
+    picture_fit: "맞춤",
     slc_show: "이 창에서 slc 보기",
     slc_panes: "pane을 열려면 터미널로 돌아간다",
     slc_back: "터미널로 돌아가기",

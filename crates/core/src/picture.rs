@@ -11,6 +11,7 @@ pub(crate) use subline_terminal_surface::picture::{Place, is_picture, places};
 const SPARE: usize = 32 << 20;
 
 /// A picture as the daemon sent it: RGBA, row by row.
+#[derive(Clone)]
 pub(crate) struct Picture {
     pub(crate) version: u32,
     pub(crate) width: u32,

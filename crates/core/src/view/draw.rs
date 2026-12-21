@@ -245,7 +245,8 @@ impl View {
     pub fn frame(&mut self, atlas: &mut scene::Atlas, texture: &mut dyn scene::Texture) -> scene::Frame {
         self.bars_linger();
         let a = self.arrangement();
-        let (labels, chrome) = (self.labels(&a), self.chrome(&a));
+        let (mut labels, chrome) = (self.labels(&a), self.chrome(&a));
+        self.viewer_labels(&mut labels);
         let over = self.over();
         let typing = self.typing_at(&a);
         self.report_ime_cursor(&a, &over, &typing);
@@ -299,7 +300,11 @@ impl View {
         });
         let content = scene::Content { size: self.buffer_size(), panes, chrome: &chrome, labels: &labels, side, panel: over.panel.as_ref() };
         let mut frame = scene::build(atlas, texture, &mut self.shared.fonts, &self.shared.palette, &content);
-        self.draw_attachments(&mut frame);
+        if self.viewer.is_some() {
+            self.draw_viewer(&mut frame);
+        } else {
+            self.draw_attachments(&mut frame);
+        }
         self.frames += 1;
         self.shared.dirty = false;
         frame

@@ -38,7 +38,8 @@ use self::{
 const LONGEST: usize = 90 << 20;
 /// A picture of more pixels is refused; one of more than `KEPT` is kept smaller.
 const MOST: usize = 16 << 20;
-const KEPT: usize = 4 << 20;
+/// Leave room for the notice fields in a 64 MiB protocol frame.
+const KEPT: usize = ((64 << 20) - 64) / 4;
 /// The pixels a session keeps, in bytes.
 const CAP: usize = 64 << 20;
 

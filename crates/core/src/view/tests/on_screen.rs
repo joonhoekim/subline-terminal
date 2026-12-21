@@ -338,7 +338,10 @@ fn a_pasted_picture_previews_locally_and_only_its_path_is_typed() {
     rig.pointer(small, Pointer::Press(Some(mouse::Button::Left)));
     let large = preview(&mut rig);
     assert_ne!(small, large);
-    rig.pointer(large, Pointer::Press(Some(mouse::Button::Right)));
+    press_key(&mut rig, Keysym::Escape);
+    assert!(rig.view.viewer.is_none());
+    assert_eq!(rig.view.attachments.images.len(), 1);
+    rig.pointer(small, Pointer::Press(Some(mouse::Button::Right)));
     assert!(rig.view.attachments.images.is_empty());
     assert!(rig.inputs().is_empty());
     for _ in 0..5 {
@@ -349,5 +352,87 @@ fn a_pasted_picture_previews_locally_and_only_its_path_is_typed() {
     assert!(!rig.view.paste_picture("/tmp/x\ny", (1, 1), vec![0; 4], None));
     rig.view.machine = Some("remote".into());
     assert!(!rig.view.paste_picture("/tmp/local.png", (1, 1), vec![0; 4], None));
+    assert!(rig.inputs().is_empty());
+}
+
+#[test]
+fn an_output_picture_opens_above_a_mouse_program_and_keeps_its_pixels() {
+    let mut rig = Rig::new(Start::New(None));
+    let modes = Modes { mouse: true, sgr_mouse: true, ..Modes::default() };
+    rig.attached(&["$ "], modes);
+    let mut s = pictured(1);
+    s.modes = modes;
+    rig.notice(Notice::Screen(s));
+    rig.notice(image(1));
+    rig.drain();
+    let grid = rig.view.cell_grid();
+    let at = (((grid.origin.0 + grid.cell.0 * 2.5) / 2.) as f64, ((grid.origin.1 + grid.cell.1 * 1.5) / 2.) as f64);
+    rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+    rig.pointer(at, Pointer::Release(Some(mouse::Button::Left)));
+    assert!(rig.view.viewer.is_some());
+    rig.notice(Notice::Screen(pictured(2)));
+    rig.notice(image(2));
+    let mut atlas = scene::Atlas::default();
+    let mut drawn = |rig: &mut Rig| {
+        let frame = rig.view.frame(&mut atlas, &mut Nowhere);
+        let pic = &frame.panes.last().unwrap().pictures[0];
+        assert_eq!(pic.rgba[0], 1);
+        let pass = frame.passes().last().unwrap();
+        assert_eq!(pass.texture, scene::Tex::Picture((u32::MAX - 1, 0)));
+        pic.vertices[scene::FLOATS] - pic.vertices[0]
+    };
+    let fit = drawn(&mut rig);
+    press_key(&mut rig, Keysym::_1);
+    assert_eq!(drawn(&mut rig), 8., "1:1 counts buffer pixels, even at scale 2");
+    rig.pointer(at, Pointer::Axis { horizontal: 0., vertical: 0., discrete: -1 });
+    assert!(drawn(&mut rig) > 8.);
+    rig.view.magnify_begin(at);
+    rig.view.magnify(1.);
+    rig.view.magnify_end();
+    assert!(drawn(&mut rig) > 16.);
+    press_key(&mut rig, Keysym::_0);
+    assert_eq!(drawn(&mut rig), fit);
+    rig.key(&key('z'));
+    rig.view.input_method(String::new(), Some("test".into()));
+    rig.view.paste("text".into());
+    press_key(&mut rig, Keysym::Escape);
+    assert!(rig.view.viewer.is_none());
+    assert!(rig.inputs().is_empty());
+    rig.key(&key('z'));
+    assert_eq!(rig.inputs(), [b"z".to_vec()]);
+}
+
+#[test]
+fn large_local_pictures_pan_inside_the_dialog_and_close_on_the_backdrop() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    assert!(rig.view.paste_picture("/tmp/screen.png", (3200, 1800), vec![222; 3200 * 1800 * 4], None));
+    rig.drain();
+    let mut atlas = scene::Atlas::default();
+    let frame = rig.view.frame(&mut atlas, &mut Nowhere);
+    let thumb = &frame.panes.last().unwrap().pictures[0];
+    rig.pointer(((thumb.vertices[0] + 4.) as f64 / 2., (thumb.vertices[1] + 4.) as f64 / 2.), Pointer::Press(Some(mouse::Button::Left)));
+    let (w, h) = rig.view.buffer_size();
+    let margin = (w.min(h) as f32 * 0.045).min(64.).round() as f64 / 2.;
+    let actual = (w as f64 / 2. - margin - 175., margin + 22.);
+    rig.pointer(actual, Pointer::Press(Some(mouse::Button::Left)));
+    let crop = |rig: &mut Rig, atlas: &mut scene::Atlas| {
+        let frame = rig.view.frame(atlas, &mut Nowhere);
+        let pic = &frame.panes.last().unwrap().pictures[0];
+        assert_eq!((pic.width, pic.height), (3200, 1800));
+        assert!(pic.vertices[1] > actual.1 as f32 * 2.);
+        assert!(pic.vertices[2] > 0.);
+        (pic.vertices[0], pic.vertices[2])
+    };
+    let (left, u) = crop(&mut rig, &mut atlas);
+    let centre = (w as f64 / 4., h as f64 / 4.);
+    rig.pointer(centre, Pointer::Press(Some(mouse::Button::Left)));
+    rig.pointer((centre.0 + 30., centre.1), Pointer::Motion);
+    rig.pointer(centre, Pointer::Release(Some(mouse::Button::Left)));
+    let (new_left, new_u) = crop(&mut rig, &mut atlas);
+    assert_eq!(new_left, left);
+    assert!(((u - new_u) * 3200. - 60.).abs() < 0.01);
+    rig.pointer((1., 1.), Pointer::Press(Some(mouse::Button::Left)));
+    assert!(rig.view.viewer.is_none());
     assert!(rig.inputs().is_empty());
 }

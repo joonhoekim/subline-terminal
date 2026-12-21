@@ -204,6 +204,7 @@ pub(crate) static JA: Words = Words {
     close_remote: "リモート接続を閉じる",
     remote_hint: "user@host · ssh://user@host:ポート · ~/.ssh/config の Host",
     remote_again: "再接続中",
+    picture_fit: "全体",
     slc_show: "このウィンドウで slc を表示",
     slc_panes: "ペインを開くにはターミナルに戻る",
     slc_back: "ターミナルに戻る",

@@ -154,3 +154,27 @@ impl Frame {
         });
     }
 }
+
+impl Frame {
+    /// The viewer sits above the window labels. Clip the quad and its matching
+    /// texture coordinates so a pan never paints over the toolbar.
+    pub(crate) fn viewer(&mut self, pic: &crate::picture::Picture, image: Rect, body: Rect, size: (i32, i32)) {
+        let (x, y) = (body.x.max(image.x), body.y.max(image.y));
+        let (r, b) = (body.right().min(image.right()), body.bottom().min(image.bottom()));
+        if x >= r || y >= b {
+            return;
+        }
+        let uv = [(x - image.x) / image.w, (y - image.y) / image.h, (r - image.x) / image.w, (b - image.y) / image.h];
+        let mut pixels = vec![];
+        builder::quad(&mut pixels, (x, y, r - x, b - y), uv, [1.; 4], 2.);
+        self.panes.push(PaneFrame {
+            id: u32::MAX - 1,
+            under: self.labels.len(),
+            vertices: std::mem::take(&mut self.labels),
+            view: (1., 0., 0.),
+            smooth: false,
+            clip: (0, 0, size.0, size.1),
+            pictures: vec![Drawn { id: 0, version: pic.version, width: pic.width, height: pic.height, rgba: pic.rgba.clone(), vertices: pixels }],
+        });
+    }
+}

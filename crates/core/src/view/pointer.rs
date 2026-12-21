@@ -447,6 +447,9 @@ impl View {
     pub fn pointer(&mut self, position: (f64, f64), kind: Pointer, modifiers: Modifiers) {
         self.modifiers = modifiers;
         self.pointer.at = position;
+        if self.viewer.is_some() {
+            return self.viewer_pointer(position, kind);
+        }
         self.follow_pointer(position, kind);
         if matches!(kind, Pointer::Axis { .. }) && self.pointer.menu.take().is_some() {
             self.changed();

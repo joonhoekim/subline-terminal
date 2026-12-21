@@ -84,8 +84,6 @@ impl Source {
         let Some((image, file)) = self.load() else {
             return false;
         };
-        let preview = if image.width().max(image.height()) > 1024 { image.thumbnail(1024, 1024).into_rgba8() } else { image.to_rgba8() };
-        let size = preview.dimensions();
         let mut temporary = None;
         let path = match file {
             Some(path) => path,
@@ -100,7 +98,8 @@ impl Source {
             }
         };
         let Some(path) = path.to_str() else { return false };
-        if !view.paste_picture(path, size, preview.into_raw(), at) {
+        let pixels = image.into_rgba8();
+        if !view.paste_picture(path, pixels.dimensions(), pixels.into_raw(), at) {
             return false;
         }
         if let Some(temp) = temporary {

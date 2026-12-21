@@ -207,6 +207,7 @@ pub(crate) static EN: Words = Words {
     close_remote: "Close remote connection",
     remote_hint: "user@host · ssh://user@host:port · a Host of ~/.ssh/config",
     remote_again: "connecting again",
+    picture_fit: "Fit",
     slc_show: "Show slc in this window",
     slc_panes: "Return to the terminal to open a pane",
     slc_back: "Back to the terminal",

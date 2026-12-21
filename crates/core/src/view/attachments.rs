@@ -9,7 +9,6 @@ use std::sync::Arc;
 pub(super) struct Recent {
     target: Option<(PaneId, String)>,
     pub(super) images: Vec<Picture>,
-    enlarged: Option<usize>,
 }
 
 fn quoted(path: &str) -> String {
@@ -24,13 +23,13 @@ impl View {
     /// the terminal under the pointer. A remote program cannot read local files.
     pub fn paste_picture(&mut self, path: &str, size: (u32, u32), rgba: Vec<u8>, drop_at: Option<(f64, f64)>) -> bool {
         let (width, height) = size;
-        if self.machine.is_some()
+        if self.viewer.is_some()
+            || self.machine.is_some()
             || path.is_empty()
             || path.chars().any(char::is_control)
             || width == 0
             || height == 0
-            || width > 2048
-            || height > 2048
+            || u64::from(width) * u64::from(height) > 16 << 20
             || rgba.len() != width as usize * height as usize * 4
         {
             return false;
@@ -52,8 +51,19 @@ impl View {
         static VERSION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
         let version = VERSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.attachments.images.insert(0, Picture { version, width, height, rgba: Arc::new(rgba) });
-        self.attachments.images.truncate(4);
-        self.attachments.enlarged = None;
+        // Bound the original pixels retained for inspection, newest first.
+        let mut bytes = 0;
+        let count = self
+            .attachments
+            .images
+            .iter()
+            .take(4)
+            .take_while(|p| {
+                bytes += p.rgba.len();
+                bytes <= 64 << 20
+            })
+            .count();
+        self.attachments.images.truncate(count);
         self.paste_now(self.panes.focus, quoted(path));
         self.changed();
         true
@@ -76,19 +86,15 @@ impl View {
         let mut right = space.right();
         let mut boxes = vec![];
         for (i, image) in a.images.iter().enumerate() {
-            if a.enlarged.is_some_and(|index| index != i) {
-                continue;
-            }
-            let large = a.enlarged.is_some();
-            let max_w = if large { space.w } else { (space.w / 4. - margin).min(margin * 12.) };
-            let max_h = if large { space.h } else { (space.h * 0.2).min(margin * 9.) };
+            let max_w = (space.w / 4. - margin).min(margin * 12.);
+            let max_h = (space.h * 0.2).min(margin * 9.);
             let (w, h) = (image.width as f32, image.height as f32);
             let scale = (max_w / w).min(max_h / h);
             if scale <= 0. {
                 continue;
             }
             let (w, h) = ((w * scale).max(1.), (h * scale).max(1.));
-            let r = if large { Rect::new(space.x + (space.w - w) / 2., space.y + (space.h - h) / 2., w, h) } else { Rect::new(right - w, space.y, w, h) };
+            let r = Rect::new(right - w, space.y, w, h);
             boxes.push((i, r));
             right -= w + margin;
         }
@@ -105,9 +111,8 @@ impl View {
         let Some((i, _)) = self.previews().into_iter().find(|(_, rect)| self.inside(at, *rect)) else { return false };
         if b == mouse::Button::Right {
             self.attachments.images.remove(i);
-            self.attachments.enlarged = None;
-        } else {
-            self.attachments.enlarged = self.attachments.enlarged.is_none().then_some(i);
+        } else if b == mouse::Button::Left {
+            self.open_picture(self.attachments.images[i].clone());
         }
         self.changed();
         true

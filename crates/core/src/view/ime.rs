@@ -14,6 +14,10 @@ impl View {
     /// The input method's text: being composed, and what it committed. While the keys size the
     /// panes or select, text is no key of theirs: it ends them and is dropped.
     pub fn input_method(&mut self, preedit: String, commit: Option<String>) {
+        if self.viewer.is_some() {
+            self.shared.out.push(Effect::DiscardComposing);
+            return;
+        }
         if matches!(self.keys_to(), KeysTo::Resize | KeysTo::Select) && (!preedit.is_empty() || commit.is_some()) {
             self.ime.preedit.clear();
             self.shared.out.push(Effect::DiscardComposing);

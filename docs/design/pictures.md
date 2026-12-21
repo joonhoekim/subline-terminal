@@ -58,7 +58,7 @@ Sixel (DCS q) and iTerm2 inline files (OSC 1337 with `inline=1`) use the same pi
 
 - One picture is taken up to 16 × 2²⁰ (about 16 million) pixels. Past that it is refused with `EFBIG`.
 - The data of one picture is read up to 90 MB (the base64 gathered from the chunks, the file, what zlib unpacks to). Past that it is `EFBIG`. When one graphics command is over 90 MB, that command is dropped and not answered.
-- A picture of more than 4 × 2²⁰ (about 4 million) pixels is kept shrunk by a whole-number factor.
+- Keep the decoded pixels for the viewer. A picture whose RGBA bytes would leave less than 64 bytes for the notice in a 64 MiB frame is reduced by a whole-number factor. A texture wider or taller than the device supports is reduced for drawing.
 - Each session keeps up to 64 MB.
   - Past a quarter of it, the pictures that no cell points at are dropped, the oldest first. While a full-screen program is up, the pictures of the screen under it are not dropped.
   - Past 64 MB, pictures that show are dropped too, the oldest first.

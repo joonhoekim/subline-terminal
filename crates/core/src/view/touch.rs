@@ -113,6 +113,13 @@ impl View {
 
     /// A finger down at a surface point.
     pub fn touch_down(&mut self, id: i32, position: (f64, f64)) {
+        if let Some(v) = &mut self.viewer {
+            if v.finger.is_none() {
+                v.finger = Some(id);
+                self.viewer_pointer(position, Pointer::Press(Some(mouse::Button::Left)));
+            }
+            return;
+        }
         let on_side = self.side_point(position).is_some() || self.touch.finger.as_ref().is_some_and(|f| self.side_point(f.start).is_some());
         if let Some(f) = &self.touch.finger {
             if self.touch.pinch.is_none() && self.page.is_none() && !on_side && f.channel.is_none() && self.meter_at(position).is_none() {
@@ -194,6 +201,13 @@ impl View {
 
     /// A finger up, at `time` (milliseconds, the input's own clock).
     pub fn touch_up(&mut self, id: i32, time: u32) {
+        if let Some(v) = &mut self.viewer {
+            if v.finger == Some(id) {
+                v.finger = None;
+                self.viewer_pointer((0., 0.), Pointer::Release(None));
+            }
+            return;
+        }
         self.set_hover(self.pointer.hover, None);
         if let Some(pinch) = self.touch.pinch.take_if(|p| p.ids.contains(&id)) {
             return self.magnify_settled(pinch.pane);
@@ -253,6 +267,12 @@ impl View {
 
     /// A finger moved to a surface point, at `time` (milliseconds).
     pub fn touch_motion(&mut self, id: i32, time: u32, position: (f64, f64)) {
+        if let Some(v) = &self.viewer {
+            if v.finger == Some(id) {
+                self.viewer_pointer(position, Pointer::Motion);
+            }
+            return;
+        }
         if let Some(p) = &mut self.touch.pinch {
             if let Some(i) = p.ids.iter().position(|&f| f == id) {
                 p.at[i] = position;
@@ -386,6 +406,11 @@ impl View {
     /// The touches taken by the compositor: what a finger held is let go, a pane dragged put
     /// back.
     pub fn touch_cancel(&mut self) {
+        if let Some(v) = &mut self.viewer {
+            v.finger = None;
+            v.pinch = None;
+            self.viewer_pointer((0., 0.), Pointer::Release(None));
+        }
         if self.touch.finger.take().is_some() {
             match self.pointer.grab {
                 Some(Grab::Border { .. }) => self.border_done(),
@@ -406,6 +431,9 @@ impl View {
     /// sessions or a page they turn them. While two fingers magnify they move nothing, now and
     /// until they begin again: a gesture does one thing.
     pub fn pan_begin(&mut self, at: (f64, f64)) {
+        if self.viewer.is_some() {
+            return;
+        }
         if self.page.is_none() && self.side_point(at).is_none() && self.meter_at(at).is_some() {
             return;
         }
@@ -417,6 +445,9 @@ impl View {
     /// The fingers went `by` logical pixels, right and down, at `time` (milliseconds): the page
     /// goes with them.
     pub fn pan_by(&mut self, by: (f64, f64), time: u32) {
+        if self.viewer.is_some() {
+            return self.viewer_pan(((by.0 * self.shared.scale) as f32, (by.1 * self.shared.scale) as f32));
+        }
         let Some(from) = self.touch.finger.as_ref().filter(|f| f.id == DRAG).map(|f| f.last) else { return };
         if by == (0.0, 0.0) {
             return;
@@ -438,6 +469,10 @@ impl View {
     /// A trackpad's pinch began around a surface point: as two fingers would, either side of it,
     /// on the pane under it.
     pub fn magnify_begin(&mut self, at: (f64, f64)) {
+        if let Some(v) = &mut self.viewer {
+            v.pinch = Some(at);
+            return;
+        }
         if self.page.is_some() || self.side_point(at).is_some() || self.meter_at(at).is_some() {
             return;
         }
@@ -468,6 +503,9 @@ impl View {
 
     /// The pinch went on: `by` more of the size (0.1 is a tenth bigger), about where it began.
     pub fn magnify(&mut self, by: f64) {
+        if let Some(v) = &self.viewer {
+            return self.viewer_zoom((1. + by) as f32, v.pinch);
+        }
         let Some(p) = &mut self.touch.pinch else { return };
         let half = ((p.at[1].0 - p.at[0].0) * (1.0 + by)).max(1.0) / 2.0;
         p.at = [(p.middle.0 - half, p.middle.1), (p.middle.0 + half, p.middle.1)];
@@ -475,6 +513,10 @@ impl View {
     }
 
     pub fn magnify_end(&mut self) {
+        if let Some(v) = &mut self.viewer {
+            v.pinch = None;
+            return;
+        }
         if let Some(pinch) = self.touch.pinch.take() {
             self.magnify_settled(pinch.pane);
         }
@@ -483,6 +525,9 @@ impl View {
     /// A trackpad's double tap with two fingers: the magnified view under the pointer back to its
     /// size.
     pub fn smart_magnify(&mut self) {
+        if self.viewer.is_some() {
+            return self.viewer_key(Keysym::_0);
+        }
         let id = self.pane_under(self.pointer.at).unwrap_or(self.panes.focus);
         if self.panes.all[&id].magnified != 1.0 {
             self.unmagnify(id);

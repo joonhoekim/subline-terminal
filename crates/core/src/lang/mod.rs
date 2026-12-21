@@ -294,6 +294,7 @@ pub struct Words {
     pub(crate) remote_hint: &'static str,
     /// On the topbar's remote button while the window connects again.
     pub(crate) remote_again: &'static str,
+    pub(crate) picture_fit: &'static str,
     pub(crate) slc_show: &'static str,
     pub(crate) slc_panes: &'static str,
     pub(crate) slc_back: &'static str,

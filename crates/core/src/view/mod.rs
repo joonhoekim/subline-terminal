@@ -55,6 +55,7 @@ mod scrolling;
 mod select;
 mod session;
 mod sidebar;
+mod viewer;
 use sidebar::SidePoint;
 mod instruments;
 mod slc;
@@ -269,6 +270,8 @@ pub struct View {
     /// The pane the paste asked for goes to once the text comes, and where it comes from.
     paste_to: Option<(PaneId, PasteSource)>,
     attachments: attachments::Recent,
+    viewer: Option<viewer::Viewer>,
+    viewer_escape: bool,
     /// The folder new sessions start in, when not the program's.
     cwd: Option<std::path::PathBuf>,
     /// The environment new sessions start with, when not the program's.
@@ -350,6 +353,8 @@ impl View {
             holds: 0,
             paste_to: None,
             attachments: Default::default(),
+            viewer: None,
+            viewer_escape: false,
             cwd: None,
             env: None,
             flows: Flows::default(),

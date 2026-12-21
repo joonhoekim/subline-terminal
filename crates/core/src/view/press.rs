@@ -129,6 +129,8 @@ impl View {
                 self.page_tap(position);
                 self.pointer.grab = bar.map(Grab::ColorBar);
             }
+            PressTo::Program
+                if left && !self.modifiers.shift && !self.modifiers.ctrl && !self.modifiers.alt && !self.modifiers.logo && self.open_picture_at(position) => {}
             PressTo::Program => self.program_press(b, position),
             PressTo::Palette | PressTo::History | PressTo::Badge(_) | PressTo::Page | PressTo::Nothing => {}
         }
@@ -197,7 +199,13 @@ impl View {
     /// A finger lifted where it went down, without moving or holding: what it went down on takes
     /// the tap. Two taps soon after each other on a magnified pane put it back to its size.
     pub(super) fn finger_tap(&mut self, at: (f64, f64), on: PaneId) {
+        if self.attachment_press(mouse::Button::Left, at) {
+            return;
+        }
         let to = self.press_to(at, By::Finger, true);
+        if to == PressTo::Program && self.open_picture_at(at) {
+            return;
+        }
         if matches!(to, PressTo::OtherPane(_) | PressTo::Program) && self.channel_at(at).is_none() {
             let now = std::time::Instant::now();
             let magnified = self.panes.all[&on].magnified != 1.0;

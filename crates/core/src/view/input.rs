@@ -40,6 +40,12 @@ impl View {
     /// (the kitty protocol), unless a page or sizing the panes has the keys, or it ended that.
     pub fn key_release(&mut self, event: &Key, modifiers: Modifiers) {
         self.modifiers = modifiers;
+        if event.keysym == Keysym::Escape && std::mem::take(&mut self.viewer_escape) {
+            return;
+        }
+        if self.viewer.is_some() {
+            return;
+        }
         if self.resize.ended_by.take_if(|k| *k == event.keysym).is_some() {
             return;
         }
@@ -87,6 +93,9 @@ impl View {
 
     fn key_kind(&mut self, event: &Key, kind: keys::Kind) {
         use bindings::Action;
+        if self.viewer.is_some() {
+            return self.viewer_key(event.keysym);
+        }
         if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter | Keysym::Escape) && !self.attachments.images.is_empty() {
             self.attachments = Default::default();
             self.changed();
@@ -256,6 +265,14 @@ impl View {
     /// What the terminal does asked for without its key, from a menu.
     pub fn act(&mut self, action: bindings::Action) {
         use bindings::Action;
+        if self.viewer.is_some() {
+            return match action {
+                Action::FontBigger => self.viewer_key(Keysym::plus),
+                Action::FontSmaller => self.viewer_key(Keysym::minus),
+                Action::FontReset => self.viewer_key(Keysym::_0),
+                _ => (),
+            };
+        }
         if self.page.is_some() && matches!(action, Action::OpenConfig | Action::Help) {
             self.turn_page(action);
         } else {
@@ -284,6 +301,9 @@ impl View {
     /// A key held down, repeating: the terminal's own keys and the overlays' repeat as pressed,
     /// and only the program hears it as a repeat.
     pub fn key_repeat(&mut self, event: &Key, modifiers: Modifiers) {
+        if self.viewer_escape && event.keysym == Keysym::Escape {
+            return;
+        }
         self.modifiers = modifiers;
         let kind = if self.action(event.keysym).is_some() { keys::Kind::Press } else { keys::Kind::Repeat };
         self.key_kind(event, kind);
@@ -386,6 +406,10 @@ impl View {
     /// settings say (`paste.confirm`); a middle click's does not. It goes to the pane it was
     /// asked for in.
     pub fn paste(&mut self, text: String) {
+        if self.viewer.is_some() {
+            self.paste_to = None;
+            return;
+        }
         let (id, from) = self.paste_to.take().unwrap_or((self.panes.focus, PasteSource::Clipboard));
         let text = keys::pasted(&text);
         let to_session = self.pastes_to_session(id);
