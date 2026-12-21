@@ -338,15 +338,18 @@ impl View {
         pane.selected(shared);
     }
 
-    /// Tells the program in pane `id` of the mouse when it asked and Shift is not held; false
-    /// otherwise.
+    /// Shift reserves text selection except on the tab strip of a workbench.
     pub(super) fn report(&mut self, id: PaneId, button: mouse::Button, event: mouse::Event, at: (f64, f64)) -> bool {
         let screen = self.panes.all.get(&id).and_then(|p| p.screen.as_ref());
-        let Some(modes) = screen.map(|s| s.modes).filter(|m| self.page.is_none() && mouse::reports(m, self.modifiers.shift)) else {
+        let Some(modes) = screen.map(|s| s.modes).filter(|m| self.page.is_none() && m.mouse) else {
             return false;
         };
         let Some(cell) = self.mouse_at(id, at) else { return false };
-        let m = mouse::Mods { shift: false, alt: self.modifiers.alt, ctrl: self.modifiers.ctrl };
+        let shift = self.modifiers.shift;
+        if shift && (button != mouse::Button::Left || modes.sgr_pixels || cell.1 != 0 || !self.slc_pane(id)) {
+            return false;
+        }
+        let m = mouse::Mods { shift, alt: self.modifiers.alt, ctrl: self.modifiers.ctrl };
         match mouse::encode(button, event, cell, m, &modes) {
             Some(bytes) => {
                 if let Some(pane) = self.panes.all.get_mut(&id) {

@@ -309,6 +309,8 @@ Scrolling is by the pixel and has inertia. A pinch with two fingers zooms the vi
 
 Selection: dragging with the mouse selects by characters, pressing twice by words, pressing three times by rows. A finger drags after a long press. The selected text becomes the primary selection, and a middle click pastes it. Ctrl+Insert and Shift+Insert are copy and paste too, and Ctrl+Shift+A selects the whole screen. The right button (with a finger, letting go after a long press) puts up a menu there with [Open link] (over a link), [Copy] (when something is selected), [Paste], [New window], [New pane], [Split right] and [Split down]. With two or more panes it also has [To master] (in auto and master stack), [Pane alone] (or [Every pane]) and [Close pane]. It closes on a press elsewhere, a key or a turn of the wheel.
 
+Shift+left click on the first row of slc goes to the workbench so it can select a range of tabs. On the other rows Shift still selects terminal text.
+
 Scrolling: Shift+PageUp and PageDown go one screen, Shift+Home and End to the top and the bottom (in a full-screen program they go to the program). When output comes while the screen is scrolled up, "New output ↓" is shown at the bottom right. While scrolling, a scrollbar shows at the right edge (with ticks at the prompts and the matches) and can be dragged.
 
 Find looks row by row through the whole scrollback and screen. When the words to find are all lower case, case is ignored. It is not a regular expression. Copying the last command's output copies it whole even when the output is longer than the screen.

@@ -291,3 +291,21 @@ fn slc_refuses_a_request_to_add_a_terminal_pane_beside_it() {
     assert!(matches!(rig.requests().last(), Some(Request::Shown { ticket: Ticket(8), result: Err(_) })));
     assert_eq!(rig.view.panes.all.len(), 1);
 }
+
+#[test]
+fn shift_click_reaches_only_the_workbench_tab_row() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["tabs", "body"], Modes { mouse: true, sgr_mouse: true, ..Modes::default() });
+    let id = rig.view.panes.focus;
+    rig.view.modifiers = Modifiers { shift: true, ..Modifiers::default() };
+    let top = (100.0, 5.0);
+    assert!(!rig.view.report(id, mouse::Button::Left, mouse::Event::Press, top));
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { program: Some("subline-code".into()), ..info("s") }]));
+    assert!(!rig.view.report(id, mouse::Button::Left, mouse::Event::Press, (100.0, 28.0)));
+    assert!(!rig.view.report(id, mouse::Button::Right, mouse::Event::Press, top));
+    assert!(rig.view.report(id, mouse::Button::Left, mouse::Event::Press, top));
+    assert!(rig.view.report(id, mouse::Button::Left, mouse::Event::Release, top));
+    let inputs = rig.inputs();
+    assert_eq!(inputs.len(), 2);
+    assert!(inputs.iter().all(|bytes| bytes.starts_with(b"\x1b[<4;")));
+}

@@ -131,6 +131,12 @@ impl View {
         self.panes.all.len() == 1 && self.slc.name().is_some_and(|name| name == self.pane().name)
     }
 
+    /// A workbench opened with the button or run as a program in a shell.
+    pub(super) fn slc_pane(&self, id: PaneId) -> bool {
+        let program = self.info_of(id).and_then(|s| s.program.as_deref());
+        self.showing_slc() || matches!(program.and_then(|p| p.rsplit(['/', '\\']).next()), Some("slc" | "subline-code" | "slc.exe" | "subline-code.exe"))
+    }
+
     /// The workbench owns the whole window, including while its attachment is pending.
     pub(super) fn slc_mode(&self) -> bool {
         self.slc.opening.is_some() || self.showing_slc()
