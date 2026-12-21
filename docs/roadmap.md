@@ -8,6 +8,8 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 
 | What | Now |
 | --- | --- |
+| Serialise daemon startup across clients | When two clients start a daemon at once, both can find the socket unused before one removes the other's newly bound socket. Protect the check, removal and bind together in the daemon. A lock in one client cannot cover other clients such as slc. |
+| Attach a byte stream by session ID | Loom selects a session by ID, but `AttachBytes` takes a name. If the name is reassigned between listing and attaching, checking the ID after attachment prevents input reaching the wrong session but comes too late to prevent a resize. Check the ID in the daemon before transferring ownership. |
 | The pointer shape a program sets (OSC 22) | The window changes only to the shape the core tells (`Effect::Pointer`). A shape sent by a program is not taken ([What programs expect and ask](design/programs.md)) |
 | `attach --here` on Windows | It ends with "not here on Windows yet" ([passthrough attach](design/attach-here.md)) |
 | Tests of what the Windows setup does with the running daemon | `tools/windows-setup-test.ps1` checks only the update over a daemon of the same build. It does not check a daemon that cannot hand its sessions over, nor a daemon that could not be replaced by the new one ([Windows](design/windows.md#distribution)) |
@@ -19,6 +21,8 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 | Measuring the delay from a key to the screen | There is no tool that measures it. `tools/bench.sh` measures only the throughput of large output ([Testing](testing.md#throughput)) |
 
 ## Visual design experiments
+
+In a full-screen program such as slc, the last row can be a coloured status bar. The window padding and the pixels left below the last whole row form a strip under it. Try extending the bar's background to the window edge without changing the text grid or the pointer targets.
 
 The aim is a terminal that stays comfortable over long sessions and is a pleasure to open every day. Keep the current window as a reference. Vary not only colour but also type, spacing and how the window shows the status of sessions and panes.
 
@@ -38,6 +42,8 @@ Change drawing and layout as each design needs. Choose the next experiment from 
 ## Ideas
 
 They are not decided, and are not implemented before they are.
+
+An optional workspace window could reuse the terminal's themes, input and panes. Each worktree would keep its own tabs for terminal layouts, files and diffs. A session tree can span worktrees, so switching worktrees would restore the selected tab and focus independently of the session hierarchy. The ordinary terminal window would keep its sidebar and have no tabs.
 
 Showing a session as busy as soon as another agent has answered its permission request. It stays `waiting` until that tool ends, as [the Claude Code hook](design/status.md#claude-code-hook) tells busy only after it.
 

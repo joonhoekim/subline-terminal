@@ -67,6 +67,10 @@ A brief has:
 
 ## Give a short-lived member a visible assignment
 
+For a one-shot edit, check the write permissions the member reports at startup. If it needs interactive approval to write, use an interactive session or ask it to return a patch for you to review and apply.
+
+Some launchers filter the environment of the commands they run. If a member's shell lacks `SUBLINE_TERMINAL_ID`, `subline-terminal self` can fail while the session is still running. Set the assignment in the wrapper before starting the member. From the lead, use the name printed by `run` to wait for `ended` with a timeout, then check the member's report.
+
 A one-shot command may never report what it is doing. When it has no status hook, set a short public assignment **inside** its session. For example, on Unix, from the lead's session:
 
 ```sh
