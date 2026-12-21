@@ -159,7 +159,7 @@ What is done to the chosen command (the names in `[keys]`, the default keys):
 
 ## The settings and help pages
 
-- The settings and help are pages that cover the whole window. The tabs are [Sessions]·[Settings]·[Help], and [Sessions] closes the page and gives the sidebar the keys.
+- The settings and help are pages that cover the whole window. The tabs are [Sessions]·[Settings]·[Help]. Choosing [Sessions] or pressing the `settings-sessions` shortcut closes the page and focuses the sidebar. In slc, focus returns to the workbench because it manages its own session list.
 - When there is room beside the settings and their description, the current session list appears on the right as a read-only preview. This shows the style even when the sidebar is hidden. The preview takes no space from the PTY.
 - The settings page is opened with `open-config` (Ctrl+Shift+,, on macOS also Cmd+,), the command palette and [⚙ Settings] at the very bottom of the sidebar.
 - Help is opened with `help` (Ctrl+Shift+/, on macOS also Cmd+Shift+/), the command palette and the sidebar's [? Help].

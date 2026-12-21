@@ -225,6 +225,40 @@ fn slc_keeps_only_the_return_and_window_buttons_and_has_no_split_menu() {
 }
 
 #[test]
+fn the_terminal_settings_and_help_keys_open_pages_over_slc() {
+    let mut rig = local();
+    let name = start(&mut rig);
+    rig.notice(Notice::Attached { name: name.clone() });
+    rig.notice(Notice::Screen(screen(&["workspace"], Modes::default())));
+    rig.drain();
+    for (sym, tab) in [(Keysym::less, picker::Tab::Settings), (Keysym::question, picker::Tab::Help)] {
+        assert!(rig.view.takes_key(sym, &ctrl_shift()));
+        rig.hold(ctrl_shift());
+        press_key(&mut rig, sym);
+        assert_eq!(rig.view.page.as_ref().map(|p| p.tab), Some(tab));
+        rig.hold(Modifiers::default());
+        press_key(&mut rig, Keysym::Escape);
+        assert!(rig.view.page.is_none());
+        assert_eq!(rig.view.pane().name, name);
+    }
+    assert!(!rig.requests().iter().any(|r| matches!(r, Request::Input(_))));
+}
+
+#[test]
+fn leaving_settings_for_sessions_returns_to_slc_without_opening_the_sidebar() {
+    let mut rig = local();
+    let name = start(&mut rig);
+    rig.notice(Notice::Attached { name });
+    rig.view.act(bindings::Action::OpenConfig);
+    assert!(rig.view.page.is_some());
+    rig.hold(Modifiers { ctrl: true, ..Modifiers::default() });
+    press_key(&mut rig, Keysym::Tab);
+    assert!(rig.view.page.is_none());
+    assert!(!rig.view.list_has_keys());
+    assert!(rig.view.showing_slc());
+}
+
+#[test]
 fn slc_receives_the_split_key_and_keeps_its_session() {
     use bindings::Action;
     let mut rig = local();

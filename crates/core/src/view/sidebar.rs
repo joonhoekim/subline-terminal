@@ -374,13 +374,12 @@ impl View {
         self.changed();
     }
 
-    /// The settings' page left for the sessions' (its tab, ^Tab): the list beside the session
-    /// has the keys.
+    /// The sessions tab returns to the workbench in slc mode and focuses the list elsewhere.
     pub(super) fn page_left(&mut self) {
         if self.page.as_ref().is_some_and(|p| p.tab == picker::Tab::Sessions) {
             self.page = None;
             self.set_title();
-            self.side_focus();
+            self.perform(bindings::Action::Sessions);
         }
     }
 

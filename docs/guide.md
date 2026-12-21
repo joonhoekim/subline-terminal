@@ -224,6 +224,7 @@ On macOS and Linux, when Claude Code is started in a session with `subline-termi
 
 - At the top of the sidebar are the buttons [+ New session] and [Find], at the bottom [? Help] and [⚙ Settings]. Collapsing is the button at the left end of the topbar. Drag the right edge to resize it.
 - In a local desktop window, click [slc] beside the remote button on the topbar to open that window’s slc session. Use the list and panes inside slc. Click [slc] at the left of the topbar to return to the previous panes and sidebar. Both views keep running.
+- The terminal’s settings and help shortcuts also work in slc. From either page, press Esc or select the Sessions tab to return to slc.
 - The [slc] button appears when the window finds `slc` on `PATH`. To choose the executable, set `SLC_BIN` to its absolute path before opening the window.
 - Settings opens on Design edition (`ui.edition`). Use ← and → to switch fonts, colours and window design together. Press Enter to see the list, or choose `classic`, `editorial`, `editorial-night`, `workstation`, `workstation-day`, `silence`, `garden`, `instrument` or `gameboy` by name in the command palette. Choose `custom` to return to your own settings.
 - The `gameboy` edition pairs pixel buttons with a green LCD theme. In Appearance, set only the interface style (`ui.style`) to `gameboy` to keep your fonts and colours. Or choose `gameboy` as the colour theme (`colors.theme`) alone.

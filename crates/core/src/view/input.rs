@@ -168,9 +168,8 @@ impl View {
         self.page.as_ref().is_some_and(picker::Picker::recording) || self.shared.config.keys.action(sym, m).is_some_and(|a| self.takes(a))
     }
 
-    /// Whether the terminal does `action` here: the keys between panes only in a split window,
-    /// and while the sessions are shown beside the panes, the one that goes left to them, and
-    /// in them those that go up, down and back right.
+    /// Whether the terminal handles this action. The workbench manages its own sessions and
+    /// panes. Elsewhere a single pane needs direction keys only for the session list.
     pub(super) fn takes(&self, action: bindings::Action) -> bool {
         use bindings::Action;
         if self.slc_mode() {
@@ -187,6 +186,8 @@ impl View {
                     | Action::FontReset
                     | Action::NewWindow
                     | Action::CloseWindow
+                    | Action::OpenConfig
+                    | Action::Help
                     | Action::LineStart
                     | Action::LineEnd
                     | Action::WordBack
