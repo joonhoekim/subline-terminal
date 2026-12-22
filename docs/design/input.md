@@ -107,7 +107,7 @@ A press of the pointer and a tap of a finger are taken by the first of the follo
 - Control characters other than newline and tab (ESC included) are always taken out. This is because an ESC ends bracketed paste early or becomes a key that was not in the text.
 - A newline is sent as CR.
 - Characters that show nothing are taken out (`paste.strip_hidden`): spaces without a width, characters that turn the writing direction, tag characters. This is so that a command copied from a web page does not run as something other than what it looks like. The window's line says how many were taken out, and the question about several lines says it when that is up. A ZWJ that joins emoji, and a ZWJ or ZWNJ between letters of a script that uses joiners (Arabic, Indic), are part of the text and stay.
-- The `send` command and a middle click do not ask. A middle click only takes the control characters out. The text of the `send` command does not pass through a window and goes as it is. The text of `send --enter` goes as a paste when the program has turned bracketed paste on: the control characters are taken out, a newline becomes CR, and it is put inside the brackets ([Starting a worker and waiting for it](beside.md#starting-a-worker-and-waiting-for-it)).
+- The `send` command and a middle click do not ask. A middle click takes out the control characters and those that show nothing. The text of the `send` command does not pass through a window and goes as it is. The text of `send --enter` goes as a paste when the program has turned bracketed paste on: the control characters are taken out, a newline becomes CR, and it is put inside the brackets ([Starting a worker and waiting for it](beside.md#starting-a-worker-and-waiting-for-it)).
 
 ## Links
 

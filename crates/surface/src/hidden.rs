@@ -24,9 +24,9 @@ pub fn stripped(text: &str) -> (String, usize) {
             '\u{200c}' => before.is_some_and(needs_joiners) && chars.get(i + 1).copied().is_some_and(needs_joiners),
             '\u{200b}' => before.is_some_and(breaks_unspaced) && chars.get(i + 1).copied().is_some_and(breaks_unspaced),
             '\u{200e}' | '\u{200f}' | '\u{61c}' | '\u{34f}' => right_to_left,
-            // Mongolian's own selectors, and what fills an old Hangul syllable's empty place.
+            // Mongolian's own selectors.
             '\u{180b}'..='\u{180f}' => before.is_some_and(|b| matches!(b, '\u{1820}'..='\u{18aa}')),
-            '\u{115f}' | '\u{1160}' => chars.get(i + 1).is_some_and(|a| matches!(a, '\u{1160}'..='\u{11ff}')),
+            LEAD_FILLER | VOWEL_FILLER => fills(&chars, i),
             '\u{fe00}'..='\u{fe0f}' => before.is_some_and(|b| varies(b, chars.get(i + 1).copied())),
             '\u{e0100}'..='\u{e01ef}' => before.is_some_and(is_ideograph),
             _ => !is_hidden(c),
@@ -38,6 +38,24 @@ pub fn stripped(text: &str) -> (String, usize) {
         }
     }
     (kept, dropped)
+}
+
+/// What stands for the lead or the vowel a Hangul syllable written in jamo has not.
+const LEAD_FILLER: char = '\u{115f}';
+const VOWEL_FILLER: char = '\u{1160}';
+
+/// Whether the filler at `at` is part of a syllable that shows: one of the two with a letter
+/// beside it, or both before a final.
+fn fills(chars: &[char], at: usize) -> bool {
+    let lead = |c: char| matches!(c, '\u{1100}'..='\u{115e}' | '\u{a960}'..='\u{a97c}');
+    let vowel = |c: char| matches!(c, '\u{1161}'..='\u{11a7}' | '\u{d7b0}'..='\u{d7c6}');
+    let tail = |c: char| matches!(c, '\u{11a8}'..='\u{11ff}' | '\u{d7cb}'..='\u{d7fb}');
+    let is = |i: usize, kind: &dyn Fn(char) -> bool| chars.get(i).copied().is_some_and(kind);
+    let before = at.checked_sub(1).map(|i| chars[i]);
+    match chars[at] {
+        LEAD_FILLER => is(at + 1, &vowel) || (is(at + 1, &|c| c == VOWEL_FILLER) && is(at + 2, &tail)),
+        _ => before.is_some_and(lead) || (before == Some(LEAD_FILLER) && is(at + 1, &tail)),
+    }
 }
 
 const BLACK_FLAG: char = '\u{1f3f4}';
@@ -121,6 +139,7 @@ mod tests {
             ("a\u{fe01}\u{e0101}b", "ab", 2),
             ("p\u{200d}q\u{200c}r", "pqr", 2),
             ("left\u{200f}right", "leftright", 1),
+            ("ls\u{1160}\u{1160}\u{115f}\u{1160} x", "ls x", 4),
         ] {
             assert_eq!(stripped(text), (kept.to_owned(), dropped), "{}", text.escape_unicode());
         }
@@ -152,6 +171,9 @@ mod tests {
             "葛\u{e0100}",
             "ᠠ\u{180b}",
             "\u{115f}\u{1161}\u{11ab}",
+            "\u{1100}\u{1160} \u{1100}\u{1160}\u{11ab} \u{115f}\u{1160}\u{11ab}",
+            "\u{a960}\u{1160} \u{115f}\u{d7b0}\u{d7cb}",
+            "\u{1112}\u{1161}\u{11ab}",
             "한국어 日本語 e\u{301}",
         ] {
             same(text);
