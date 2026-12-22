@@ -17,7 +17,7 @@ use std::{
 
 use super::{
     PROGRAM,
-    again::{read_apart, read_so_far},
+    again::{last_line, read_apart, read_so_far},
     dir, quiet_ssh,
 };
 
@@ -189,7 +189,7 @@ fn why(said: &str, host: &str) -> String {
     if said.lines().any(|l| l.starts_with("usage: ")) {
         return format!("the {PROGRAM} of {host} is too old to take files");
     }
-    said.lines().rev().map(str::trim).find(|l| !l.is_empty()).map_or_else(|| format!("{host} took no file"), str::to_owned)
+    last_line(said).unwrap_or_else(|| format!("{host} took no file"))
 }
 
 enum Sent {

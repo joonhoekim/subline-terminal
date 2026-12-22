@@ -98,7 +98,13 @@ fn check(dir: &Path, host: &str, quiet: bool, within: Duration) -> Result<Option
     let mut command = if quiet { quiet_ssh(dir, host) } else { ssh(dir, host) };
     command.arg(format!("{PROGRAM} proxy --check"));
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let Some((status, out, err)) = run(&mut command, within).map_err(|e| Refusal::Failed(format!("ssh: {e}")))? else {
+    // A group of its own, ended whole: ssh killed alone leaves its ProxyCommand running. One that
+    // may ask the user stays in the group that may read from the terminal.
+    #[cfg(unix)]
+    if quiet {
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    }
+    let Some((status, out, err)) = run(&mut command, within, quiet).map_err(|e| Refusal::Failed(format!("ssh: {e}")))? else {
         return Err(Refusal::Unreached(format!("{host} did not answer in {} seconds", within.as_secs())));
     };
     match status.code() {
@@ -109,16 +115,23 @@ fn check(dir: &Path, host: &str, quiet: bool, within: Duration) -> Result<Option
     }
 }
 
+/// The last line of what ssh or the other machine said, as it can be shown: no control
+/// characters, which would reach a terminal the window was started in, and not without end.
+pub(super) fn last_line(said: &str) -> Option<String> {
+    let last = said.lines().rev().map(str::trim).find(|l| !l.is_empty())?;
+    Some(last.chars().filter(|c| !c.is_control()).take(300).collect())
+}
+
 /// What ssh said as it gave up: whether the user has to do something about it.
 fn refused(host: &str, said: &str) -> Refusal {
-    let last = said.lines().rev().map(str::trim).find(|l| !l.is_empty()).map_or_else(|| format!("ssh could not reach {host}"), str::to_owned);
+    let last = last_line(said).unwrap_or_else(|| format!("ssh could not reach {host}"));
     let asks = ["Permission denied", "Host key verification failed", "Too many authentication failures", "No more authentication methods"];
     if said.lines().any(|l| asks.iter().any(|a| l.contains(a))) { Refusal::Asks(last) } else { Refusal::Unreached(last) }
 }
 
 /// `command` run to its end, what it wrote and what it said; none when it took longer than
-/// `within`, and it is ended.
-fn run(command: &mut Command, within: Duration) -> io::Result<Option<(ExitStatus, String, String)>> {
+/// `within`, and it is ended, with its process group when it leads one (`grouped`).
+fn run(command: &mut Command, within: Duration, grouped: bool) -> io::Result<Option<(ExitStatus, String, String)>> {
     let mut child = command.spawn()?;
     let (out, err) = (read_apart(child.stdout.take()), read_apart(child.stderr.take()));
     let until = Instant::now() + within;
@@ -126,6 +139,13 @@ fn run(command: &mut Command, within: Duration) -> io::Result<Option<(ExitStatus
         match child.try_wait()? {
             Some(status) => break status,
             None if Instant::now() >= until => {
+                #[cfg(unix)]
+                if grouped {
+                    // Safety: the group is the child's, which has not been waited for yet.
+                    unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+                }
+                #[cfg(not(unix))]
+                let _ = grouped;
                 let _ = child.kill();
                 let _ = child.wait();
                 return Ok(None);
@@ -272,8 +292,29 @@ mod tests {
             command.args(["-c", line]).stdout(Stdio::piped()).stderr(Stdio::piped());
             command
         };
-        assert!(run(&mut sh("exec sleep 30"), Duration::from_millis(50)).unwrap().is_none());
-        let (status, out, err) = run(&mut sh("echo up 5; echo no >&2; exit 3"), Duration::from_secs(10)).unwrap().unwrap();
+        assert!(run(&mut sh("exec sleep 30"), Duration::from_millis(50), false).unwrap().is_none());
+        let (status, out, err) = run(&mut sh("echo up 5; echo no >&2; exit 3"), Duration::from_secs(10), false).unwrap().unwrap();
         assert_eq!((status.code(), out.as_str(), err.as_str()), (Some(3), "up 5\n", "no\n"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_takes_too_long_leaves_none_of_its_own_behind() {
+        let base = subline_terminal_testkit::Scratch::new("again-group");
+        let file = base.join("pid");
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 60 & echo $! > \"$0\"; wait"]).arg(&file);
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        assert!(run(&mut command, Duration::from_secs(3), true).unwrap().is_none());
+        let pid: libc::pid_t = std::fs::read_to_string(&file).unwrap().trim().parse().unwrap();
+        // Safety: signal 0 sends nothing.
+        subline_terminal_testkit::wait("its child to end", || (unsafe { libc::kill(pid, 0) } != 0).then_some(()));
+    }
+
+    #[test]
+    fn what_is_shown_of_what_ssh_said_is_short_and_controls_no_terminal() {
+        assert_eq!(last_line("a\n\x1b]0;b\x07c\r\n").as_deref(), Some("]0;bc"));
+        assert_eq!(last_line(&"x".repeat(100_000)).unwrap().len(), 300);
+        assert_eq!(last_line("\n \n"), None);
     }
 }
