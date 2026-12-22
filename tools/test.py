@@ -23,9 +23,10 @@ ROOT = Path(__file__).resolve().parent.parent
 LEVELS = ["quick", "sessions", "window"]
 
 QUICK = {p: f"(package({p}) & (kind(lib) | kind(bin)))" for p in
-         ["subline-terminal", "subline-terminal-core", "subline-terminald", "subline-terminal-proto", "subline-terminal-testkit", "subline-terminal-surface"]}
+         ["subline-terminal", "subline-terminal-core", "subline-terminald", "subline-terminal-proto", "subline-terminal-testkit", "subline-terminal-surface", "subline-terminal-gateway"]}
 DAEMON, CORE, TERMINAL = QUICK["subline-terminald"], QUICK["subline-terminal-core"], QUICK["subline-terminal"]
 SESSIONS, CLI, WINDOW = "binary(sessions)", "binary(cli)", "binary(window)"
+SERVE = "binary(serve)"
 ALL = ["all()"]
 
 # The first pattern that matches a file says which tests it can break. The terminal's tests run
@@ -38,10 +39,11 @@ RULES = [
     (r"crates/daemon/src/(?:.*/)?tests(?:\.rs|/)", [DAEMON]),
     (r"crates/surface/", [QUICK["subline-terminal-surface"], CORE, TERMINAL, CLI, WINDOW]),
     (r"crates/core/", [CORE, TERMINAL, CLI, WINDOW]),
-    (r"crates/daemon/", [DAEMON, SESSIONS, CLI, WINDOW]),
+    (r"crates/gateway/", [QUICK["subline-terminal-gateway"], SERVE]),
+    (r"crates/daemon/", [DAEMON, SESSIONS, CLI, WINDOW, SERVE]),
     (r"(?:crates/terminal/examples/design-lab/|tools/design-lab\.)", ["binary(design-lab)"] if sys.platform == "darwin" else []),
     (r"crates/terminal/examples/work-map/", ["binary(work-map)"]),
-    (r"crates/terminal/src/cli/", [TERMINAL, CLI]),
+    (r"crates/terminal/src/cli/", [TERMINAL, CLI, SERVE]),
     (r"crates/terminal/src/platform/linux/", [TERMINAL, WINDOW]),
     (r"crates/terminal/src/platform/macos/", [TERMINAL] + ([WINDOW] if sys.platform == "darwin" else [])),
     (r"crates/terminal/src/platform/windows/", [TERMINAL]),

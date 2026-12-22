@@ -24,6 +24,7 @@
 | `crates/surface` | — (패키지 `subline-terminal-surface`) | 창과 렌더러에 독립적인 화면 조작. 키와 붙여넣기(`keys.rs`), 마우스 보고와 휠(`mouse.rs`), 선택과 복사(`selection.rs`), 스크롤 물리와 기록 위치, 세로 스크롤바 계산(`scroll.rs`), 그림 셀 좌표(`picture.rs`), 결합 글자와 조판(`glyphs.rs`, `font.rs`), 팔레트(`palette.rs`), 셀 도형과 장식(`boxes.rs`, `decoration.rs`) |
 | `crates/core` | — (패키지 `subline-terminal-core`) | 창에 의존하지 않는 core. 창 시스템과 OS의 크레이트를 쓰지 않는 라이브러리다. 아래 표 |
 | `crates/terminal` | `subline-terminal`, Windows의 `subline-terminalw` | 바이너리. `main.rs`는 명령 줄을 읽어 넘기기만 한다. 창을 열지 않는 명령은 `cli/`, 플랫폼마다의 창은 `platform/`. 아래 표 |
+| `crates/gateway` | `subline-terminal-gateway` | 휴대폰 브라우저의 페이지(`serve`, [설계](docs/design/web.ko.md)). `subline-terminal`의 명령을 불러 세션에 닿고, 데몬의 프로토콜은 쓰지 않는다. 서버(`server.rs`), 요청의 검사(`access.rs`), 기기와 링크(`store.rs`), 명령 실행(`terminal.rs`), 페이지(`page/`) |
 | `crates/testkit` | — | 테스트가 함께 쓰는 것: 상태가 될 때까지 기다리기, 임시 폴더, 새 버전 설치, 테스트마다의 데몬과 그 클라이언트(`daemon::{Daemon, Client}`), 다른 프로토콜의 데몬인 척하는 stub 데몬(`stub_daemon`, example `stub-daemon`) |
 
 `crates/daemon`:

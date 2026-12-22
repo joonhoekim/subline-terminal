@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Makes subline-terminal to carry to other Linux machines of this machine's architecture
-# (x86_64, aarch64): target/subline-terminal-linux-ARCH-VERSION.tar.gz with the two programs,
+# (x86_64, aarch64): target/subline-terminal-linux-ARCH-VERSION.tar.gz with the three programs,
 # install.sh (tools/linux-install.sh) with the install-daemon.sh and install-names.sh it
 # sources, the desktop entry and the icon, 읽어보기.txt, LICENSE.txt and
 # THIRD-PARTY-NOTICES.txt (tools/notices.sh, which needs cargo-about).
@@ -31,14 +31,14 @@ target=$arch-unknown-linux-gnu
 # The distribution's libraries need symbols of this machine's glibc, which the glibc built for
 # may lack: where the programs run, the libraries are that distribution's.
 RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--allow-shlib-undefined" \
-    cargo zigbuild --release --manifest-path "$root/Cargo.toml" --target "$target.$glibc" -p subline-terminal -p subline-terminald
+    cargo zigbuild --release --manifest-path "$root/Cargo.toml" --target "$target.$glibc" -p subline-terminal -p subline-terminald -p subline-terminal-gateway
 built=${CARGO_TARGET_DIR:-$root/target}/$target/release
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
 name="subline-terminal-linux-$arch-$version"
 work=$(mktemp -d)
 mkdir "$work/$name"
 "$root/tools/notices.sh" "$work/$name/THIRD-PARTY-NOTICES.txt" "$target"
-install -m755 "$built/subline-terminal" "$built/subline-terminald" "$work/$name/"
+install -m755 "$built/subline-terminal" "$built/subline-terminald" "$built/subline-terminal-gateway" "$work/$name/"
 install -m755 "$root/tools/linux-install.sh" "$work/$name/install.sh"
 install -m644 "$root/tools/install-daemon.sh" "$root/tools/install-names.sh" "$work/$name/"
 install -m644 "$root/tools/io.github.joonhoekim.SublineTerminal.desktop" "$root/tools/io.github.joonhoekim.SublineTerminal.svg" "$work/$name/"
@@ -50,8 +50,8 @@ subline-terminal $version, Linux($arch), glibc $glibc 이상(Ubuntu 22.04, Debia
 
     bash install.sh
 
-subline-terminal과 subline-terminald가 ~/.local/bin에 들어가고(그 폴더가 PATH에 있어야
-한다), 데스크톱 항목과 아이콘이 ~/.local/share에 들어간다. 짧은 이름 slt도 함께 링크된다
+subline-terminal, subline-terminald, subline-terminal-gateway가 ~/.local/bin에
+들어가고(그 폴더가 PATH에 있어야 한다), 데스크톱 항목과 아이콘이 ~/.local/share에 들어간다. 짧은 이름 slt도 함께 링크된다
 (--short slt,st로 이름을 정하고, --no-short로 뺀다). 이미 설치되어 있으면 새 버전으로
 바뀌고, 돌고 있는 세션과 창은 이어진다.
 

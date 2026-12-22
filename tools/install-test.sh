@@ -12,7 +12,7 @@
 # stub daemon the tests share (crates/testkit).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-cargo build --manifest-path "$root/Cargo.toml" -p subline-terminal -p subline-terminald
+cargo build --manifest-path "$root/Cargo.toml" -p subline-terminal -p subline-terminald -p subline-terminal-gateway
 cargo build --manifest-path "$root/Cargo.toml" -p subline-terminal-testkit --example stub-daemon
 built=$root/target/debug
 
@@ -100,7 +100,7 @@ install --short slt,st0
 check "a name given is the command" "$("$PREFIX/bin/st0" --version)" "$("$client" --version)"
 rm "$PREFIX/bin/slt" "$PREFIX/bin/st0"
 install --no-short
-check "--no-short installs none" "$(ls "$PREFIX/bin" | tr '\n' ' ')" "subline-terminal subline-terminald "
+check "--no-short installs none" "$(LC_ALL=C ls "$PREFIX/bin" | tr '\n' ' ')" "subline-terminal subline-terminal-gateway subline-terminald "
 printf '#!/bin/sh\necho another\n' > "$PREFIX/bin/slt"
 chmod +x "$PREFIX/bin/slt"
 install

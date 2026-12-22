@@ -14,13 +14,13 @@ for target in "${targets[@]}"; do
         echo "first: rustup target add $target" >&2
         exit 1
     fi
-    cargo build --release --manifest-path "$root/Cargo.toml" --target "$target" -p subline-terminal -p subline-terminald
+    cargo build --release --manifest-path "$root/Cargo.toml" --target "$target" -p subline-terminal -p subline-terminald -p subline-terminal-gateway
 done
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
 name="subline-terminal-macos-$version"
 work=$(mktemp -d)
 mkdir "$work/bin" "$work/$name"
-for program in subline-terminal subline-terminald; do
+for program in subline-terminal subline-terminald subline-terminal-gateway; do
     builds=()
     for target in "${targets[@]}"; do builds+=("$root/target/$target/release/$program"); done
     lipo -create -output "$work/bin/$program" "${builds[@]}"

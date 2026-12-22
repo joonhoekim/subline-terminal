@@ -29,7 +29,11 @@ mod msg;
 #[cfg(unix)]
 mod remote;
 #[cfg(unix)]
+mod screen_json;
+#[cfg(unix)]
 mod send;
+#[cfg(unix)]
+mod serve;
 mod sessions;
 mod skill;
 #[cfg(unix)]

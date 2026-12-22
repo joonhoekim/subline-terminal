@@ -28,7 +28,7 @@ rustPlatform.buildRustPackage {
 
   cargoLock.lockFile = ../Cargo.lock;
 
-  cargoBuildFlags = [ "-p" "subline-terminal" "-p" "subline-terminald" ];
+  cargoBuildFlags = [ "-p" "subline-terminal" "-p" "subline-terminald" "-p" "subline-terminal-gateway" ];
   # The daemon's tests start shells and the window's need subline and fonts: cargo test in the
   # repository runs them.
   doCheck = false;

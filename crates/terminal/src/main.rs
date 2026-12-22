@@ -60,13 +60,19 @@ Sessions
                                               prints their names
   rename NAME NEW                             names a session NEW; a name taken is refused
   names [COUNT]                               COUNT names that no session has, 1 when not given
-  send NAME (TEXT | --file PATH) [--enter [--now]] [--mark] [--wait [500ms]] [--timeout 1m]
+  send NAME (TEXT | --file PATH) [--enter [--now | --no-wait]] [--mark] [--wait [500ms]]
+      [--timeout 1m]
                                               types TEXT, or the file's text (- for stdin), into a
                                               session; --enter types Enter after it and tells on
                                               stderr what it found, --mark prints the time for
                                               wait --since, --now does not heed what the user is
-                                              typing
+                                              typing, --no-wait ends with 3 at once when that is
+                                              in the way
+  send NAME --key KEY                         a key: enter, esc, tab, shift-tab, up, down, left,
+                                              right or ctrl-c
   capture NAME [-n LINES] [--rows]            a session's text by lines, or by the screen's rows
+  capture NAME --json [-n ROWS] [--watch]     its last rows with their colors as JSON; --watch
+                                              prints them again whenever they change
   history NAME                                the commands typed in a session
   exec NAME -- COMMAND...                     runs a line in a session and ends as it did
   wait NAME... [--all] [--for STATE,...] [--next | --since MARK] [--timeout 20m] [--exit-code]
@@ -134,6 +140,21 @@ Another machine
   proxy                                       the other machine's end of a connection: joins
                                               standard input and output to the daemon
 
+A phone's browser
+  serve [--input] [--listen ADDRESS[:PORT]] [--origin URL]...
+                                              a page with the sessions, on 127.0.0.1:7780 until it
+                                              is stopped; prints a link and its QR code that let one
+                                              device in. Devices read; --input lets them type too.
+                                              To reach it from a phone, carry the port over ssh
+                                              (ssh -L 7780:127.0.0.1:7780 HOST), or have a private
+                                              network serve it with TLS (a VPN's own HTTPS proxy)
+                                              and name that address with --origin https://NAME.
+                                              --listen on a private network's address goes without
+                                              TLS: only where the network itself encrypts
+  serve pair [--read-only]                    another link, for one more device
+  serve devices                               the devices let in
+  serve revoke (NUMBER | --all)               a device no longer let in, at once
+
 The daemon
   daemon restart                              the daemon running becomes the one installed, its
                                               sessions kept (a hot restart)
@@ -153,6 +174,7 @@ Settings and shells
   config schema                               every setting: what it is, its kind, its default
   config get KEY                              a setting's value, its default when not set
   config check [FILE]                         the warnings of a settings file
+  config colors                               the colors in light and in dark mode, as JSON
   prompt [--status N] [--duration MS]         the built-in prompt, for a shell's PS1
   prompt --demo [NAME...]                     the prompt themes, drawn
   shell-integration bash|powershell|ssh       the script a shell takes the integration from
@@ -329,6 +351,7 @@ fn main() {
         },
         ["image", path] if !path.starts_with('-') || *path == "-" => cli::image::run(path).map(done),
         ["msg", rest @ ..] => cli::msg::run(rest).map(done),
+        ["serve", rest @ ..] => cli::serve::run(rest),
         ["self"] => list::own().map(done),
         ["status", words @ ..] => status::status(words).map(done),
         ["say", words @ ..] => status::say(words).map(done),
@@ -373,6 +396,7 @@ fn main() {
             Ok(count) if count > 0 => cli::names::print_names(count).map(done),
             _ => usage(&words),
         },
+        ["send", name, "--key", key] => sessions::send_key(name, key).map(done),
         ["send", name, rest @ ..] => sessions::send(name, rest),
         ["capture", name, options @ ..] => sessions::capture(name, options).map(done),
         ["history", name] => sessions::history(name).map(done),
@@ -423,6 +447,10 @@ fn main() {
         ["skill", "install", dir] => cli::skill::install(std::path::Path::new(dir)).map(done),
         ["config", "schema"] => {
             print!("{}", config::schema());
+            Ok(0)
+        }
+        ["config", "colors"] => {
+            cli::config::colors();
             Ok(0)
         }
         ["config", "get", key] => cli::config::get(key).map(done),
@@ -619,7 +647,7 @@ mod tests {
         let new = command_usage("new").unwrap();
         assert_eq!(new.lines().count(), 2, "{new}");
         let send = command_usage("send").unwrap();
-        assert!(send.lines().count() == 6 && send.contains("types TEXT, or the file's text"), "the lines it goes on in: {send}");
+        assert!(send.lines().count() == 10 && send.contains("types TEXT, or the file's text"), "the lines it goes on in: {send}");
         assert!(command_usage("daemon").unwrap().lines().count() >= 6);
         assert!(command_usage("help").is_some() && command_usage("--version").is_some());
         assert_eq!(command_usage("nothing"), None);
