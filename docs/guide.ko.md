@@ -303,6 +303,8 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 
 끝난 명령 알림: 셸의 명령이 `notify.command_after`초(기본 30, 0이면 끔)보다 오래 걸려 끝나면, 창에 포커스가 없거나 그 세션이 포커스된 pane의 것이 아닐 때 알림을 띄운다(세션 이름, 명령, 종료 코드, 걸린 시간). 셸 연동이 있는 세션에서만 된다.
 
+bracketed paste를 켠 셸이나 대화 프로그램의 입력란에서 Shift+Enter를 누르면 줄바꿈 하나를 붙여넣는다. Enter는 그대로 입력을 전송한다. slc 안에서도 같다. 대체 화면에서는 터미널이 대화 프로그램으로 인식할 때만 붙여넣는다. kitty 키보드 프로토콜을 쓰는 프로그램은 Shift+Enter를 직접 처리한다. bracketed paste가 꺼져 있으면 Shift+Enter도 Enter처럼 동작할 수 있다. 이 단축키를 끄려면 `input.shift_enter_newline = false`로 설정한다.
+
 붙여넣기: 여러 행의 글을 bracketed paste를 켜지 않은 프로그램에 붙이면(행마다 실행될 수 있다) 문맥 줄에 몇 행인지와 첫 행을 보이고 묻는다. Enter는 붙이고 다른 키는 그만둔다. `paste.confirm`으로 바꾼다: `unbracketed`(기본), `multiline`(늘 묻는다), `never`. 탭과 줄바꿈 말고의 제어 문자는 붙이지 않는다. 가운데 클릭은 묻지 않는다.
 
 스크롤은 픽셀 단위이고 관성이 있다. 두 손가락으로 핀치하면 글자 크기가 아니라 보기만 확대한다(핀치 확대. 열 × 행은 그대로).

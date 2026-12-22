@@ -303,6 +303,8 @@ Selecting with the keyboard (Ctrl+Shift+Space): a selection cursor appears on th
 
 Telling when a command ends: when a command of the shell ends after taking longer than `notify.command_after` seconds (default 30, 0 turns it off), a notification is shown when the window has no focus or that session is not the focused pane's (the session's name, the command, the exit code, the time taken). It works only in sessions with the shell integration.
 
+At a shell or chat prompt that accepts bracketed paste, Shift+Enter pastes a single newline. Enter still submits the text. This also works in slc. On the alternate screen, only recognised chat programs get the paste. Programs that use the kitty keyboard protocol handle Shift+Enter themselves. Where bracketed paste is off, Shift+Enter can still act like Enter. Set `input.shift_enter_newline = false` to turn off the shortcut.
+
 Paste: when text of several rows is pasted into a program that has not turned bracketed paste on (each row may be run), the context line shows how many rows there are and the first row, and asks. Enter pastes and any other key stops it. `paste.confirm` changes it: `unbracketed` (default), `multiline` (always asks), `never`. Control characters other than tab and newline are not pasted. A middle click does not ask.
 
 Scrolling is by the pixel and has inertia. A pinch with two fingers zooms the view only, not the text size (pinch zoom. The columns × rows stay).

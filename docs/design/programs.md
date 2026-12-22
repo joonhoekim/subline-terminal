@@ -33,6 +33,7 @@ The daemon only recognises it and leaves the stream as it is. This is because an
 
 - The kitty keyboard protocol: when the program turns it on, the window writes keys according to flags 1 (disambiguate), 2 (event types) and 8 (all keys as escapes).
 - Flags 4 (the keys of another layout) and 16 (the text to send along) are not sent.
+- With `input.shift_enter_newline` on (the default), Shift+Enter sends one bracketed CR when the program accepts bracketed paste and has not requested the kitty keyboard protocol. On the alternate screen the window checks the foreground program and does this only for recognised chat programs, preserving editors' shortcuts. The window sends slc the distinct key (`CSI 13;2u`) so that slc can apply the same rule to the focused session.
 
 ## Colours
 

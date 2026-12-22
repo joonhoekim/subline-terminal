@@ -3,6 +3,49 @@
 use super::*;
 
 #[test]
+fn shift_enter_pastes_a_newline_only_at_a_prompt_that_accepts_it() {
+    let mut rig = Rig::new(Start::New(None));
+    let enter = Key { keysym: Keysym::Return, utf8: Some("\r".into()) };
+    let prompt = Modes { bracketed_paste: true, ..Modes::default() };
+    rig.attached(&["$ "], prompt);
+    rig.key(&enter);
+    rig.hold(Modifiers { shift: true, ..Modifiers::default() });
+    rig.key(&enter);
+    rig.key_release(&enter);
+    rig.key(&Key { keysym: Keysym::KP_Enter, ..enter.clone() });
+    assert_eq!(rig.inputs(), [b"\r".to_vec(), keys::bracketed("\r"), keys::bracketed("\r")]);
+
+    for modes in [Modes::default(), Modes { alt_screen: true, ..prompt }] {
+        rig.notice(Notice::Screen(screen(&["$ "], modes)));
+        rig.key(&enter);
+        assert_eq!(rig.inputs(), [b"\r".to_vec()]);
+    }
+    rig.notice(Notice::Screen(screen(&["$ "], Modes { kitty: proto::kitty::DISAMBIGUATE, ..prompt })));
+    rig.key(&enter);
+    assert_eq!(rig.inputs(), [b"\x1b[13;2u".to_vec()]);
+    rig.notice(Notice::Screen(screen(&["$ "], prompt)));
+    rig.view.shared.config.shift_enter_newline = false;
+    rig.key(&enter);
+    assert_eq!(rig.inputs(), [b"\r".to_vec()]);
+}
+
+#[test]
+fn shift_enter_follows_the_foreground_program_on_the_alternate_screen() {
+    let mut rig = Rig::new(Start::New(None));
+    let modes = Modes { bracketed_paste: true, alt_screen: true, ..Modes::default() };
+    rig.attached(&["draft"], modes);
+    rig.hold(Modifiers { shift: true, ..Modifiers::default() });
+    let editor = ("vim", b"\r".to_vec());
+    let chat = (proto::PARKS_DRAFTS, keys::bracketed("\r"));
+    let workbench = ("slc", b"\x1b[13;2u".to_vec());
+    for (program, expected) in [editor.clone(), chat, workbench, editor] {
+        rig.window(Notice::Sessions(vec![proto::SessionInfo { program: Some(program.into()), ..info("s") }]));
+        rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+        assert_eq!(rig.inputs(), [expected], "{program}");
+    }
+}
+
+#[test]
 fn a_typed_key_goes_to_the_session_and_the_input_method_commits_too() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());

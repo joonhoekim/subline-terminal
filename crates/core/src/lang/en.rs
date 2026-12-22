@@ -248,6 +248,7 @@ pub(crate) static EN: Words = Words {
         "sessions.sidebar" => "Sidebar",
         "hints.style" => "Hint style",
         "hints.color" => "Hint color",
+        "input.shift_enter_newline" => "Newline with Shift+Enter",
         "paste.confirm" => "Ask before pasting",
         "notify.command_after" => "Tell when a command ends",
         "shell_integration.ssh" => "Shell integration over ssh",

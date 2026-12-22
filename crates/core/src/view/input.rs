@@ -291,6 +291,17 @@ impl View {
 
     pub(super) fn key_as(&mut self, event: &Key, kind: keys::Kind) {
         let modes = self.pane().screen.as_ref().map(|s| s.modes).unwrap_or_default();
+        // Keep kitty's full event encoding here. In slc the inner program decides.
+        if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter)
+            && matches!(self.modifiers, Modifiers { shift: true, alt: false, ctrl: false, logo: false, .. })
+            && kind != keys::Kind::Release
+            && modes.kitty == 0
+            && self.shared.config.shift_enter_newline
+            && let Some(text) = self.shift_enter(&modes)
+        {
+            self.typed(text.as_bytes().to_vec());
+            return;
+        }
         let Some(bytes) = keys::encode_event(event.keysym, event.utf8.as_deref(), &self.modifiers, &modes, kind) else {
             return;
         };
@@ -299,6 +310,14 @@ impl View {
         } else {
             self.typed(bytes);
         }
+    }
+
+    fn shift_enter(&self, modes: &proto::Modes) -> Option<&'static str> {
+        if self.slc_pane(self.panes.focus) {
+            return Some(proto::SHIFT_ENTER);
+        }
+        let program = self.shown_info().and_then(|info| info.program.as_deref());
+        proto::shift_enter(modes, program)
     }
 
     /// A key held down, repeating: the terminal's own keys and the overlays' repeat as pressed,

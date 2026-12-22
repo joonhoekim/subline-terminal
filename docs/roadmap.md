@@ -8,6 +8,7 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 
 | What | Now |
 | --- | --- |
+| Shift+Enter through remote shells and multiplexers | The foreground program name helps distinguish chat prompts from editors on the alternate screen. Check which keyboard modes survive ssh and tmux, especially when the local session only sees the wrapper. Verify that a line break stays in the draft and that Enter still submits. |
 | Serialise daemon startup across clients | When two clients start a daemon at once, both can find the socket unused before one removes the other's newly bound socket. Protect the check, removal and bind together in the daemon. A lock in one client cannot cover other clients such as slc. |
 | Attach a byte stream by session ID | Loom selects a session by ID, but `AttachBytes` takes a name. If the name is reassigned between listing and attaching, checking the ID after attachment prevents input reaching the wrong session but comes too late to prevent a resize. Check the ID in the daemon before transferring ownership. |
 | The pointer shape a program sets (OSC 22) | The window changes only to the shape the core tells (`Effect::Pointer`). A shape sent by a program is not taken ([What programs expect and ask](design/programs.md)) |

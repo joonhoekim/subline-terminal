@@ -406,6 +406,12 @@ pub(crate) const KNOBS: &[Knob] = &[
         "The color of hints' labels and boxes: one of the color theme's named colors, so it follows the theme",
     ),
     knob(
+        "input.shift_enter_newline",
+        field!(Bool: shift_enter_newline),
+        "",
+        "Shift+Enter pastes a newline at prompts that accept bracketed paste, including recognised chat programs on the alternate screen. Programs using the kitty keyboard protocol keep their own keys.",
+    ),
+    knob(
         "paste.confirm",
         field!(Choice PasteConfirm: paste_confirm),
         "",
@@ -568,6 +574,7 @@ pub struct Config {
     pub(crate) appearance: Appearance,
     pub(crate) language: lang::Choice,
     pub(crate) start: StartOn,
+    pub(crate) shift_enter_newline: bool,
     pub(crate) paste_confirm: PasteConfirm,
     pub(crate) hint_style: hints::Style,
     pub(crate) hint_color: hints::Tint,
@@ -642,6 +649,7 @@ impl Default for Config {
             appearance: Appearance::Unknown,
             language: lang::Choice::Auto,
             start: StartOn::Recent,
+            shift_enter_newline: true,
             paste_confirm: PasteConfirm::Unbracketed,
             hint_style: hints::Style::Box,
             hint_color: hints::Tint::Yellow,

@@ -245,6 +245,7 @@ pub(crate) static JA: Words = Words {
         "sessions.sidebar" => "サイドバー",
         "hints.style" => "ヒントの形",
         "hints.color" => "ヒントの色",
+        "input.shift_enter_newline" => "Shift+Enter で改行",
         "paste.confirm" => "貼り付け前に確認",
         "notify.command_after" => "コマンド終了の通知",
         "shell_integration.ssh" => "ssh にシェル統合",

@@ -34,6 +34,18 @@ fn flood(rig: &Rig, win: &Win) {
 }
 
 #[test]
+fn shift_enter_at_the_shell_prompt_does_not_run_the_line() {
+    let Some((rig, win)) = shell("newline") else { return };
+    rig.type_text("echo first");
+    rig.chord(&[key::SHIFT, key::ENTER]);
+    rig.type_text("echo second");
+    let draft = win.until("the second command in the draft", |s| Win::lines(s).iter().any(|l| l.contains("echo second")));
+    assert!(!Win::has_line(&draft, "first"));
+    rig.type_text("\n");
+    win.until("both commands ran on Enter", |s| Win::has_line(s, "first") && Win::has_line(s, "second"));
+}
+
+#[test]
 fn kitty_keys_when_the_program_asks_shift_enter_apart_from_enter() {
     let Some((rig, win)) = shell("kitty") else { return };
     rig.type_text("printf '\\e[>1uready\\n'; timeout 5 cat -v; printf '\\e[<u'\n");

@@ -293,6 +293,22 @@ fn slc_refuses_a_request_to_add_a_terminal_pane_beside_it() {
 }
 
 #[test]
+fn shift_enter_reaches_the_workbench_as_a_key_for_the_inner_program() {
+    let mut rig = local();
+    let name = start(&mut rig);
+    rig.notice(Notice::Attached { name });
+    rig.notice(Notice::Screen(screen(&["workspace"], Modes { alt_screen: true, bracketed_paste: true, ..Modes::default() })));
+    rig.drain();
+    rig.hold(Modifiers { shift: true, ..Modifiers::default() });
+    let enter = Key { keysym: Keysym::Return, utf8: Some("\r".into()) };
+    rig.key(&enter);
+    assert_eq!(rig.inputs(), [b"\x1b[13;2u".to_vec()]);
+    rig.view.shared.config.shift_enter_newline = false;
+    rig.key(&enter);
+    assert_eq!(rig.inputs(), [b"\r".to_vec()]);
+}
+
+#[test]
 fn the_wrap_key_reaches_the_workbench_without_changing_the_terminal() {
     let mut rig = local();
     let name = start(&mut rig);

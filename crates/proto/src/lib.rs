@@ -37,6 +37,22 @@ pub use wire::{
     Status, Stream, TAIL_LINES, Target, Teller, Telling, Ticket, Told, VERSION, compat, flags, image, kitty, layout, read, write,
 };
 
+/// Shift+Enter as a distinct key, including through a workbench.
+pub const SHIFT_ENTER: &str = "\x1b[13;2u";
+
+/// Send the key itself to a program that distinguishes it. At a prompt that accepts
+/// bracketed paste, paste one newline. On the alternate screen restrict this to
+/// recognised chat programs so editors keep their usual key handling.
+pub fn shift_enter(modes: &Modes, program: Option<&str>) -> Option<&'static str> {
+    if modes.kitty != 0 {
+        Some(SHIFT_ENTER)
+    } else if modes.bracketed_paste && (!modes.alt_screen || program.is_some_and(activity::agent)) {
+        Some("\x1b[200~\r\x1b[201~")
+    } else {
+        None
+    }
+}
+
 /// The local cache key in an OSC 8 web button. A relay can pass just these links
 /// through without copying arbitrary escape sequences from a session.
 pub fn web_key(link: &str) -> Option<&str> {

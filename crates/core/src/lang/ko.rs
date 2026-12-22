@@ -245,6 +245,7 @@ pub(crate) static KO: Words = Words {
         "sessions.sidebar" => "사이드바",
         "hints.style" => "힌트 모양",
         "hints.color" => "힌트 색",
+        "input.shift_enter_newline" => "Shift+Enter로 줄바꿈",
         "paste.confirm" => "붙여넣기 전에 묻기",
         "notify.command_after" => "명령이 끝나면 알리기",
         "shell_integration.ssh" => "ssh에 셸 연동",
