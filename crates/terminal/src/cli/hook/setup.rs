@@ -493,7 +493,7 @@ mod tests {
         assert_eq!(strays(Agent::Claude, &settings), Vec::<PathBuf>::new());
         assert_eq!(with_hook(&set).value(), settings, "a path that works stays");
         says("subline-terminal 0.0.1 (protocol 1, subline-terminald build 1)");
-        assert_eq!(strays(Agent::Claude, &settings), [program.clone()]);
+        assert_eq!(strays(Agent::Claude, &settings), std::slice::from_ref(&program));
         assert_eq!(with_hook(&set).value(), hooks(Agent::Claude));
     }
 
