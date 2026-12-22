@@ -31,7 +31,7 @@
 
 | 맡는 일 | 자리 |
 | --- | --- |
-| 세션(프로그램이 바뀌어도 그대로인 것)과 그 프로그램(PTY의 프로세스, 출력을 읽어 넣는 터미널, 입력하고 보내지 않은 글), 셸 띄우기, 사용자가 돌아왔을 때 새 출력이 시작하는 자리, 메모리가 모자라 끝난 것 알아보기, 스레드가 함께 쓰는 것의 잠금 | `session.rs`, `program.rs`, `draft.rs`, `shell.rs`, `returning.rs`, `memory.rs`, `ids.rs`, `sync.rs` |
+| 세션(프로그램이 바뀌어도 그대로인 것)과 그 프로그램(PTY의 프로세스, 출력을 읽어 넣는 터미널, 입력하고 보내지 않은 글, hook으로 알린 에이전트의 프로세스들), 셸 띄우기, 사용자가 돌아왔을 때 새 출력이 시작하는 자리, 메모리가 모자라 끝난 것 알아보기, 스레드가 함께 쓰는 것의 잠금 | `session.rs`, `program.rs`, `draft.rs`, `agent.rs`, `shell.rs`, `returning.rs`, `memory.rs`, `ids.rs`, `sync.rs` |
 | PTY, PTY를 읽어 `alacritty_terminal::Term`에 넣는 루프 | `pty.rs`, Windows는 `pty_windows.rs`, `event_loop.rs` |
 | 해석기가 버리는 것을 출력에서 알아보기(알림, 상태, 프롬프트), 질의의 답, 그림 | `output.rs`, `scan.rs`, `answers.rs`, `pictures/` |
 | 화면 자르기, 줄을 글로 읽기(프롬프트, 명령 이력, 마지막 줄들), 히스토리에서 찾기, 바이트로 붙은 클라이언트 | `screen.rs`, `text.rs`, `find.rs`, `tap.rs` |
