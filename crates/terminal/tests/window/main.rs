@@ -21,3 +21,4 @@ mod selection;
 mod session;
 mod settings;
 mod sidebar;
+mod web;

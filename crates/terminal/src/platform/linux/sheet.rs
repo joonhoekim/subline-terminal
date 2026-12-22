@@ -4,9 +4,11 @@ use serde_json::json;
 use smithay_client_toolkit::reexports::calloop::RegistrationToken;
 use std::time::Instant;
 use subline_terminal::web::Page;
+use subline_terminal_core::lang;
 
 use super::{
     chromium::{Browser, Update},
+    picking::Picking,
     *,
 };
 
@@ -14,7 +16,10 @@ pub const BAR: u32 = 36;
 pub const GRIP: f64 = 12.;
 
 pub struct Sheet {
-    browser: Browser,
+    pub browser: Browser,
+    pub picking: Picking,
+    /// Something shown changed while a frame was on its way.
+    pub stale: bool,
     source: RegistrationToken,
     fallback: Option<String>,
     pub started: Instant,
@@ -26,7 +31,7 @@ pub struct Sheet {
     pub live: bool,
     pub loaded: bool,
     pub frame: Option<image::RgbaImage>,
-    buttons: u32,
+    pub buttons: u32,
     pub folded: bool,
     drag: Option<(f64, f64, f64)>,
     pub drawn: (f64, f64),
@@ -85,6 +90,7 @@ impl App {
         let inline = area.map(|_| link);
         let area = area.unwrap_or_else(|| whole(self.view.logical_size()));
         let (updates, received) = channel::sync_channel(1);
+        let origin = (!matches!(&page, Page::Question(_))).then(|| self.view.page_origin());
         let title = format!("Web · {} · Esc", title.chars().take(512).collect::<String>());
         let size = viewport_with_grip(area, is_resizable(inline.as_deref()));
         let Ok(browser) = Browser::start(page, size, updates) else {
@@ -107,7 +113,9 @@ impl App {
                     if !web.folded && !app.frame_pending {
                         app.draw();
                     }
+                    app.aim_again();
                 }
+                channel::Event::Msg(Update::Found(found)) => app.found(found),
                 channel::Event::Closed => app.end_web(true),
             }
             app.apply();
@@ -120,6 +128,8 @@ impl App {
         self.view.set_inline_web(inline.as_deref());
         self.web = Some(Sheet {
             browser,
+            picking: Picking::new(origin),
+            stale: false,
             source,
             fallback,
             inline,
@@ -168,6 +178,7 @@ impl App {
     }
 
     fn minimise_web(&mut self) {
+        self.drop_pick();
         let Some(web) = &mut self.web else {
             return;
         };
@@ -200,7 +211,10 @@ impl App {
     }
 
     pub fn web_timeout(&mut self) {
-        let Some(web) = &self.web else { return };
+        let Some(web) = &mut self.web else { return };
+        if web.picking.quieted() {
+            return self.draw_web_soon();
+        }
         if !web.loaded && web.started.elapsed() > Duration::from_secs(10) {
             self.end_web(true);
         } else if (!web.loaded || web.loading) && !self.frame_pending {
@@ -209,6 +223,7 @@ impl App {
     }
 
     pub fn end_web(&mut self, failed: bool) {
+        self.drop_pick();
         let Some(web) = self.web.take() else { return };
         self.view.set_inline_web(None);
         self.cursor.shape(view::PointerShape::Usual);
@@ -236,7 +251,21 @@ impl App {
             return true;
         }
         let Some(web) = self.web.as_ref().filter(|web| web.keys) else { return false };
-        if down && !repeat && (event.keysym == Keysym::Escape || self.modifiers.ctrl && matches!(event.keysym, Keysym::w | Keysym::W)) {
+        if down
+            && !repeat
+            && self.modifiers.ctrl
+            && self.modifiers.shift
+            && matches!(event.keysym, Keysym::c | Keysym::C)
+            && web.picking.offered()
+            && !web.picking.reviewing()
+        {
+            self.web_shortcut = Some(event.keysym);
+            self.toggle_pick();
+        } else if web.picking.on() {
+            if down && self.pick_key(event, repeat) {
+                self.web_shortcut = Some(event.keysym);
+            }
+        } else if down && !repeat && (event.keysym == Keysym::Escape || self.modifiers.ctrl && matches!(event.keysym, Keysym::w | Keysym::W)) {
             self.web_shortcut = Some(event.keysym);
             self.minimise_web();
         } else if down && self.modifiers.ctrl && matches!(event.keysym, Keysym::r | Keysym::R) {
@@ -297,9 +326,10 @@ impl App {
             self.ime.discard();
             self.view.focus(!over && self.focused);
         }
-        if !over {
+        if !over || matches!(event.kind, PointerEventKind::Leave { .. }) {
             self.cursor.shape(view::PointerShape::Usual);
-            return false;
+            self.pick_pointer(None, &event.kind);
+            return over;
         }
         let [left, top, width, height, _, _] = web.area;
         let (x, y) = (event.position.0 - left, event.position.1 - top);
@@ -307,7 +337,7 @@ impl App {
             self.cursor.entered(serial);
         }
         let grip = web.grip();
-        let top_grip = y < BAR as f64 && x >= BAR as f64 && x < width - 2. * BAR as f64;
+        let top_grip = y < BAR as f64 && x >= BAR as f64 && x < width - f64::from((2 + u32::from(web.picking.offered())) * BAR) && !web.picking.speaks();
         if grip > 0. && web.buttons == 0 && (top_grip || y >= height - grip) {
             if matches!(event.kind, PointerEventKind::Axis { .. }) {
                 return false;
@@ -320,16 +350,28 @@ impl App {
         }
         self.cursor.shape(view::PointerShape::Usual);
         if y < BAR as f64 && web.buttons == 0 {
+            let picking = web.picking.on();
             if let PointerEventKind::Press { button: BTN_LEFT, serial, .. } = event.kind {
-                if x >= width - BAR as f64 {
+                let slot = ((width - x) / BAR as f64) as u32;
+                self.serial = serial;
+                if picking {
+                    self.web_close_press = true;
+                    let reviewing = web.picking.reviewing();
+                    let paste = self.view.page_button_width(lang::t().pick_paste);
+                    if reviewing && slot > 0 && x >= width - BAR as f64 - paste {
+                        self.paste_pick(false);
+                    } else if slot == 0 || slot == 1 && !reviewing {
+                        self.leave_pick();
+                    }
+                } else if web.picking.offered() && slot == web.pick_slot() {
+                    self.web_close_press = true;
+                    self.toggle_pick();
+                } else if x >= width - BAR as f64 {
                     self.web_close_press = true;
                     self.minimise_web();
                 } else if web.inline.is_some() && x >= width - 2. * BAR as f64 {
                     self.web_close_press = true;
-                    if !web.expanded {
-                        web.before_expand = Some(web.area[3]);
-                    }
-                    web.expanded = !web.expanded;
+                    web.toggle_size();
                     self.draw();
                 } else if x < BAR as f64 && web.live {
                     web.reload();
@@ -338,12 +380,23 @@ impl App {
                 {
                     self.window.move_(seat, serial);
                 }
+            } else if picking {
+                self.pick_pointer(None, &event.kind);
             }
             return true;
         }
         let (w, h) = viewport_with_grip(web.area, grip > 0.);
         let x = x * w as f64 / width.max(1.);
         let y = (y - BAR as f64) * h as f64 / (height - BAR as f64 - grip).max(1.);
+        if web.picking.on() {
+            let wheel = matches!(event.kind, PointerEventKind::Axis { .. });
+            let reviewing = web.picking.reviewing();
+            self.pick_pointer(Some((x, y)), &event.kind);
+            if !wheel || reviewing {
+                return true;
+            }
+        }
+        let Some(web) = &mut self.web else { return true };
         let (kind, button, dx, dy) = match event.kind {
             PointerEventKind::Press { button, .. } => ("mousePressed", button, 0., 0.),
             PointerEventKind::Release { button, .. } => ("mouseReleased", button, 0., 0.),
@@ -395,6 +448,35 @@ fn viewport_with_grip(mut area: [f64; 6], grip: bool) -> (u32, u32) {
 impl Sheet {
     pub fn grip(&self) -> f64 {
         if self.in_place() && is_resizable(self.inline.as_deref()) { GRIP } else { 0. }
+    }
+
+    pub fn toggle_size(&mut self) {
+        if !self.expanded {
+            self.before_expand = Some(self.area[3]);
+        }
+        self.expanded = !self.expanded;
+    }
+
+    /// Whether the text to paste can be read here: the page's rows may be few, or scrolled half
+    /// out of the pane.
+    pub fn readable(&self, view: &View) -> bool {
+        let [_, y, _, height, top, bottom] = self.area;
+        top <= y && bottom >= y + height && view.page_text_fits(height - BAR as f64 - self.grip())
+    }
+
+    /// What the bar keeps at its right for the buttons drawn there while it says something.
+    pub fn bar_buttons(&self) -> f64 {
+        let count = match (self.picking.on(), self.picking.reviewing()) {
+            (true, true) => 1,
+            (true, false) => 2,
+            _ => self.pick_slot() + 1,
+        };
+        f64::from(count * BAR)
+    }
+
+    /// Which button from the right turns picking on.
+    pub fn pick_slot(&self) -> u32 {
+        if self.inline.is_some() { 2 } else { 1 }
     }
 
     pub fn in_place(&self) -> bool {
