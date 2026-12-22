@@ -58,7 +58,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Attaching to an existing session in a window | `subline-terminal attach NAME` |
 | Attaching inside the current terminal (VS Code and others) | `subline-terminal attach --here [--create] NAME` |
 | A session that runs a program in place of a shell (without `--name` the name is the program's file name) | `subline-terminal run [--name NAME] [--] PROGRAM [ARGS...]` |
-| Making a session only, without a window (prints the name) | `subline-terminal new -d [--parent NAME] [NAME]`, `subline-terminal run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]` |
+| Making a session only, without a window (prints the name) | `subline-terminal new -d [--parent NAME] [--cwd FOLDER] [NAME]`, `subline-terminal run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]` |
 | Starting a session in the pane beside the current session (prints the name, "A program starting a session beside it" below) | `subline-terminal run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] NAME` |
 | The panes of the window that shows the current session ("A program starting a session beside it" below) | `subline-terminal layout [--arrange] [--of NAME] [--json]` |
 | Claude Code's teammates in the panes beside it (macOS, Linux, "Claude Code's agent teams" below) | `subline-terminal claude [ARGS...]` |
@@ -182,6 +182,7 @@ A program in a session can start another session in the pane beside its own. It 
 - A session started beside shows in the sidebar under the calling session (`parent` in `ls --json`, the calling session's id). When the calling session ends, it comes out to the top ([The sidebar's tree](#the-sidebars-tree)).
 - `--of NAME` starts it beside the session NAME in place of the calling session. A program outside the sessions (an agent of another app, a script) uses it to start a session beside one the user has in a window. Called inside a session too, the session of `--of` is the one. When there is no such session, nothing is made and it ends with 1.
 - A session made without a window (`new -d`, `run -d`) is put under the session NAME with `--parent NAME`. When there is no such session or it has ended, nothing is made and it ends with 1.
+- With `--cwd FOLDER`, `new -d` starts the session in that folder. With `remote HOST` it is a full path on that machine.
 
 ```sh
 # Outside the sessions: a dev server beside ws, which a window shows, its log in 12 rows below ws's pane, and the tests under ws (in the list)
@@ -500,6 +501,7 @@ Ctrl+click (with a finger, a long press and [Open link]) opens text on the scree
 - A position after the path: `src/main.rs:12:5`, `src/main.rs:12`, `index.ts(12,5)`, `README.md#L12`, `File "app.py", line 12`.
 - A path in a sentence: of what is wrapped in backticks, quotes or brackets, only the inside is looked at. A Korean particle and punctuation that follow it are taken off (`apps/page.tsx에서는` → `apps/page.tsx`).
 - To open it at that line in the editor, use `{line}` and `{col}` in `open.file` (1 when there is no position).
+- On a window on another machine (`remote HOST`) the file is fetched from there and opened to be read ([Sessions on another machine](#sessions-on-another-machine-remote)).
 
   ```toml
   [open]
@@ -914,15 +916,25 @@ Each workspace folder attaches to the session of its name, so when VS Code is cl
 subline-terminal remote myserver                 # a window on that machine's sessions
 subline-terminal remote myserver attach work     # a window on its session work
 subline-terminal remote myserver ls              # its sessions
+subline-terminal remote --list --check           # the machines, which answer and their versions
 ```
 
 - HOST is the name given to `ssh HOST` (a Host of `~/.ssh/config`, `user@host`). The first connection is made in the terminal the command was typed in, so a password or a host key is asked there.
-- From a window, press the screen button at the topbar's left or [⇄ Remote] at the bottom of the sidebar, and choose or type the host (`user@host`, `ssh://user@host:port` for another port, or the name of a Host written in `~/.ssh/config` when a key or a jump host is needed). Typing the host's name in the command palette works too. The machines attached to before and the Hosts of `~/.ssh/config` are listed; one not listed is typed as `user@host`. A window has no terminal, so attaching from it needs an ssh key or agent. When it cannot attach, the reason shows on that machine's row, and the destination can be changed and chosen again.
+- From a window, press the screen button at the topbar's left or [⇄ Remote] at the bottom of the sidebar, and choose or type the host (`user@host`, `ssh://user@host:port` for another port, or the name of a Host written in `~/.ssh/config` when a key or a jump host is needed). Typing the host's name in the command palette works too. The machines attached to before and the Hosts of `~/.ssh/config` are listed; one not listed is typed as `user@host`. What ssh asks (a password, a passphrase, a one-time code, a host key never seen) is asked at the window's bottom: type the answer and press Enter, or Esc to give up. When it cannot attach, the reason shows on that machine's row, and the destination can be changed and chosen again.
 - A window on another machine shows `⇄ HOST` on the accent colour at the topbar's left, and its sidebar's title is `⇄ HOST`.
 - To end the remote connection, press `⇄ HOST` and choose "Close remote connection". The window becomes one on this machine and the ssh connection ends. The remote sessions stay on that machine, to go on with when attached again.
 - That machine needs subline-terminal of the same version on the PATH an ssh command gets (`ssh HOST subline-terminal --version` has to work). When it has no daemon, one is started, and when a new one was installed there, the daemon is hot restarted into it.
-- New sessions start in that machine's home folder with its daemon's environment. This machine's variables and folder do not go along.
-- When the connection is lost (a sleep, a network that went), the window stays with its last screen, says so along its bottom and tries again by itself. Enter or a press on that line tries at once. What is typed meanwhile is not sent. The sessions stay on that machine, and those that ended meanwhile are named once the window is back. When ssh has to ask for a password, nothing is asked until you press Enter.
+- New sessions start in that machine's home folder with its daemon's environment. This machine's variables and folder do not go along. "New session in a folder" in the command palette picks a folder there.
+- Ctrl+click on a path fetches that machine's file and opens a copy to be read (up to `remote.fetch_limit` MB, 20 by default). When the kind of file may run something, it asks first. To edit in place, set the editor's own remote mode: `open.remote_file` for files and `open.remote_folder` for "Open the folder in the editor" in the remote dialog.
+
+  ```toml
+  [open]
+  remote_file = "code --remote ssh-remote+{host} --goto {}:{line}:{col}"
+  remote_folder = "code --remote ssh-remote+{host} {}"
+  ```
+
+- A server started in a session there: when it starts to listen, the window's bottom offers to open its port here. Press that line, choose "Forward port N" in the remote dialog, or type the number there. Then `http://localhost:N` in the session's text opens here. It is open to this machine only, on another number when that one is taken. In a terminal: `remote myserver --ports`, `--forward 5173` (until Ctrl+C), `--stop 5173`. Detecting servers needs Linux there.
+- When the connection is lost (a sleep, a network that went), the window stays with its last screen, says so along its bottom and tries again by itself. Enter or a press on that line tries at once. What is typed meanwhile is not sent. The sessions stay on that machine, and those that ended meanwhile are named once the window is back. When ssh has to ask for a password, nothing is asked until you press Enter; then it is asked in the window.
 - On a slow line, `Compression yes` in the ssh settings makes much less pass.
 - In a phone's browser use [`serve`](#seeing-the-sessions-from-a-phone-serve).
 - From a phone, an ssh app runs `ssh -t HOST subline-terminal attach --here NAME` ([Attaching inside another terminal](#attaching-inside-another-terminal-vs-code-and-others)).
@@ -1076,7 +1088,7 @@ list-end = "Ctrl+X"       # the keys of each screen are here too
 - The cursor: `cursor.style` (`block`, `beam`, `underline`) and `cursor.blink` are for where the program chose no shape. A program that chooses its own, such as an editor, keeps it. `cursor.opacity` (0.1–1) is for every cursor.
 - The click that opens a link: `links.click` is `ctrl` (the default, Ctrl+click), `plain` (a click alone too; in a program that takes the mouse only Ctrl+click) or `menu` (only from the right button's menu).
 - The size of the scrollback: `scroll.history` (100–100,000 rows, default 10,000) is how many rows each session keeps. A row takes 24 bytes a cell, so a session 100 cells wide takes 24 MB with 10,000 rows filled and 240 MB with 100,000. Open sessions follow soon. Made smaller, it does not remove rows a session already has; the session only stops growing.
-- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `push.away_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color` (in their sections above).
+- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `push.away_after`, `paste.confirm`, `remote.upload_limit`, `remote.fetch_limit`, `remote.offer_ports`, `open.remote_file`, `open.remote_folder`, `hints.style`, `hints.color` (in their sections above).
 
 ### Files and environment variables
 

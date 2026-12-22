@@ -507,7 +507,14 @@ impl View {
         pane.command_history = None;
         let sessions: Vec<String> = self.sidebar.list.sessions.iter().filter(|s| !self.shows(&s.name) && s.ended.is_none()).map(|s| s.name.clone()).collect();
         let machines: Vec<String> = self.conns.machines().into_iter().filter(|m| Some(m) != self.machine.as_ref()).collect();
-        self.palette = Some(crate::command_palette::Commands::new(&self.shared.config.keys, &sessions, crate::color_themes::names(), &machines, self.on()));
+        self.palette = Some(crate::command_palette::Commands::new(
+            &self.shared.config.keys,
+            &sessions,
+            crate::color_themes::names(),
+            &machines,
+            self.on(),
+            self.far_items(),
+        ));
         self.changed();
     }
 
@@ -525,7 +532,15 @@ impl View {
     pub(super) fn open_remote(&mut self) {
         self.open_palette();
         let machines: Vec<String> = self.conns.machines().into_iter().filter(|m| Some(m) != self.machine.as_ref()).collect();
-        self.palette = Some(crate::command_palette::Commands::machines(&machines, self.on()));
+        self.palette = Some(crate::command_palette::Commands::machines(&machines, self.on(), self.far_items()));
+    }
+
+    /// The folder picker up, at the focused session's folder.
+    pub(super) fn open_folders(&mut self) {
+        self.open_palette();
+        let at = self.info_of(self.panes.focus).and_then(|s| s.cwd.clone()).or_else(|| Some(self.cwd()?.to_string_lossy().into_owned()));
+        self.palette = Some(crate::command_palette::Commands::folders(&at.unwrap_or_default()));
+        self.list_folders();
     }
 
     /// A key while the palette is up: the keys that change the window go on doing so.
@@ -542,6 +557,7 @@ impl View {
         let m = self.modifiers;
         let done = self.palette.as_mut().and_then(|c| c.key(event, &m));
         self.palette_done(done);
+        self.list_folders();
     }
 
     fn palette_done(&mut self, done: Option<crate::command_palette::Done>) {
@@ -551,6 +567,12 @@ impl View {
             Some(Done::Close) => self.palette = None,
             // The remote dialog stays while its machine is reached, to say how that went.
             Some(Done::Run(Entry::Machine(host))) if self.palette.as_ref().is_some_and(|c| c.kind == Kind::Remote) => self.open_machine(host),
+            Some(Done::Run(Entry::Into(folder))) => {
+                if let Some(commands) = &mut self.palette {
+                    commands.go_into(&folder);
+                }
+                self.list_folders();
+            }
             Some(Done::Run(entry)) => {
                 self.palette = None;
                 match entry {
@@ -576,6 +598,12 @@ impl View {
                     Entry::Local => self.shared.out.push(Effect::OpenMachine(None)),
                     Entry::Reconnect => self.attach_again(true),
                     Entry::CloseRemote => self.close_remote(),
+                    Entry::Forward(port) => self.forward_port(port, None),
+                    Entry::Unforward(port) => self.stop_port(port),
+                    Entry::OpenPort(local) => self.visit_port(local),
+                    Entry::Editor => self.open_in_editor(),
+                    Entry::NewIn(folder) => self.new_view_in(None, Some(folder.into())),
+                    Entry::Into(_) => {}
                 }
             }
         }

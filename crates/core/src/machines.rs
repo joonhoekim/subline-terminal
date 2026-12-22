@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 /// The machines to offer, the one reached last first, then the hosts of `~/.ssh/config`; not
 /// `current`, the one this window is on.
-pub(crate) fn known(current: Option<&str>) -> Vec<String> {
+pub fn known(current: Option<&str>) -> Vec<String> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let hosts = home.map(|h| ssh_hosts(&h.join(".ssh"))).unwrap_or_default();
     let mut all: Vec<String> = Vec::new();

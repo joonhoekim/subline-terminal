@@ -18,7 +18,7 @@ use subline_terminal_core::{
     start::Start,
     view::{Abilities, ConnId, ConnKind, Connector, Effect, View},
 };
-use subline_terminal_proto::{self as proto, Notice, Request, env::SessionEnv};
+use subline_terminal_proto::{self as proto, Notice, Request, env::SessionEnv, remote::ask::Talk};
 
 use super::{content, render::Renderer};
 
@@ -44,7 +44,7 @@ impl Connector for Workspace {
     fn machines(&self) -> Vec<String> {
         Vec::new()
     }
-    fn reacher(&self, _: &str) -> Box<dyn FnOnce() -> std::result::Result<(), String> + Send> {
+    fn reacher(&self, _: &str, _: Talk) -> Box<dyn FnOnce() -> std::result::Result<(), String> + Send> {
         Box::new(|| Err("offline".into()))
     }
     fn let_go(&self, _: &str) {}
