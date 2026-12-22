@@ -76,7 +76,7 @@ Every request is checked, before who sent it is looked at. The stream is no exce
 - **`Host`**: accepted are the very address the connection reached, `localhost` and the loopback addresses when that connection is on loopback, and the names given with `--origin`. DNS rebinding, an attacker's name pointed at this address, is refused because the name is another. The port may be any, as the other end of a tunnel may have its own.
 - **`Origin` and `Sec-Fetch-Site`**: requests from another origin are refused. A request that changes something (POST) must have `Origin`, and its body must be `application/json`. No CORS header is sent.
 - **The response's headers**: `Content-Security-Policy` allows this server's files only, and forbids inline scripts and styles and being put inside another page. There are also `no-store`, `nosniff` and `no-referrer`.
-- The terminal's text is always inserted as text (`textContent`). Only `http` and `https` addresses become links, and the page they open is not told of this one.
+- The terminal's text is always inserted as text (`textContent`). Only `http` and `https` addresses become links, and the page they open is not told of this one. A row's cells stay in the terminal's order from left to right, and characters that turn the direction of text are left out of the names and states in the list. Without that a command waiting for permission could read as another.
 - Commands run without a shell. A session is taken by its number only and a key by one of the fixed names, and text goes through standard input. Control characters in the text are refused.
 
 ### Limits

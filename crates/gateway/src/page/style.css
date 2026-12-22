@@ -96,7 +96,8 @@ h1, h2 { font-weight: 650; letter-spacing: -.01em; }
 #view { flex: 1; min-height: 0; position: relative; }
 #screen { height: 100%; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; padding: 8px 10px; font: var(--text)/1.3 var(--mono); font-variant-ligatures: none; tab-size: 8; }
 #screen ::selection { background: var(--selection); }
-.row { white-space: pre; display: block; min-height: 1.3em; }
+/* The terminal has its cells from left to right, whatever is written in them. */
+.row { white-space: pre; display: block; min-height: 1.3em; direction: ltr; unicode-bidi: bidi-override; }
 /* A line the terminal wrapped flows on as one line of this page. */
 #screen.wrap .row { display: inline; white-space: pre-wrap; overflow-wrap: anywhere; }
 #screen.wrap .row:not(.goes-on)::after { content: "\a"; white-space: pre; }

@@ -34,6 +34,12 @@ const SHOWN: &[&str] = &[
 /// session sent again for each second of it.
 const ACTIVE_EACH_MS: u64 = 10_000;
 
+/// Characters that turn the direction of the text around them: with them a command that waits to
+/// be allowed reads as another.
+fn turns(c: char) -> bool {
+    matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 /// `text` with the token of a link that lets a device in covered: a device that only reads would
 /// let itself in again as one that types.
 fn covered(text: &str) -> String {
@@ -45,7 +51,7 @@ fn covered(text: &str) -> String {
 /// A field of a session as a page is given it.
 fn told(value: &Value) -> Value {
     match value {
-        Value::String(text) => covered(text).into(),
+        Value::String(text) => covered(&text.replace(turns, "")).into(),
         Value::Array(all) => all.iter().map(told).collect(),
         Value::Object(all) => Value::Object(all.iter().map(|(key, value)| (key.clone(), told(value))).collect()),
         other => other.clone(),
@@ -233,6 +239,14 @@ mod tests {
         assert_eq!(runs[3]["text"], format!("a http://127.0.0.1:7780/#pair={}, b", "•".repeat(token.len())));
         let list = Sessions::default().to(&json!([{ "id": 1, "row": 0, "tail": [link] }])).unwrap();
         assert!(!list.to_string().contains(token));
+    }
+
+    #[test]
+    fn what_a_session_waits_for_reads_in_the_order_it_was_written() {
+        let s = json!({ "id": 1, "row": 0, "name": "\u{2067}a\u{2069}", "status": { "state": "waiting", "note": "rm \u{202e}txt.eliforp" }, "tail": ["\u{200f}한글 אב"] });
+        let sent = Sessions::default().to(&json!([s])).unwrap();
+        let s = &sent["changed"][0];
+        assert_eq!((&s["name"], &s["status"]["note"], &s["tail"]), (&json!("a"), &json!("rm txt.eliforp"), &json!(["한글 אב"])));
     }
 
     #[test]

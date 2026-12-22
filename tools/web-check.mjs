@@ -136,11 +136,12 @@ async function main() {
   cli(["new", "-d", "shell"]);
   cli(["run", "-d", "--name", "문서-정리", "--", "sh", "-c", "printf '긴 문단을 나누고 링크를 확인했습니다\\n'; exec sleep 600"]);
   const linked = (to, name) => `\\033]8;;${to}\\007${name}\\033]8;;\\007`;
-  const hostile = `printf '<img src=x onerror=globalThis.owned=1> ${linked("javascript:globalThis.owned=1", "bad")} ${linked("https://example.com/a", "good")}\\n'; exec sleep 600`;
+  const hostile = `printf 'אבג 1 2 xyz\n<img src=x onerror=globalThis.owned=1> ${linked("javascript:globalThis.owned=1", "bad")} ${linked("https://example.com/a", "good")}\\n'; exec sleep 600`;
   cli(["run", "-d", "--name", "hostile", "--", "sh", "-c", hostile]);
   await until("the sessions", () => text("auth-refresh").includes("3. No") && text("hostile").includes("good"));
   cli(["status", "waiting", "Permission to run cargo test -p auth --locked"], id("auth-refresh"));
   cli(["status", "busy", "Running the tests, 120 of 214"], id("tests"));
+  cli(["status", "waiting", "run rm \u202etxt.eliforp now"], id("hostile"));
   cli(["status", "done", "Reviewed, 2 minor findings"], id("review"));
 
   const serve = (...args) => start(join(bin, "subline-terminal"), ["serve", ...args]);
@@ -167,6 +168,8 @@ async function main() {
   await tab.picture("list-dark");
   await tab.size(390, 844, { scheme: "light" });
   await tab.picture("list-light");
+
+  check("what a session waits for reads as it was written", (await tab.js(`document.querySelector('#sessions li[data-id="${id("hostile")}"] .detail').textContent`)).endsWith("run rm txt.eliforp now"));
 
   const wait = `#sessions li[data-id="${id("auth-refresh")}"] a`;
   // The list changes while the finger is down.
@@ -208,6 +211,10 @@ async function main() {
   await tab.tap(`#sessions li[data-id="${id("hostile")}"] a`);
   await tab.until("what the program wrote", `document.querySelector("#screen").textContent.includes("<img src=x")`);
   check("what a program writes is text", await tab.js(`!document.querySelector("#screen img") && globalThis.owned === undefined`));
+  const cells = `(() => { const row = document.querySelector("#screen .row"), at = [], r = document.createRange(), text = row.querySelector("span").firstChild;
+    for (let i = 0; i < text.length; i += 1) { r.setStart(text, i); r.setEnd(text, i + 1); at.push([r.getBoundingClientRect().x, text.data[i]]); }
+    return at.sort((a, b) => a[0] - b[0]).map((c) => c[1]).join(""); })()`;
+  check("cells stay in the terminal's order whatever is written in them", (await tab.js(cells)) === "אבג 1 2 xyz");
   check("only http and https are links", (await tab.js(`[...document.querySelectorAll("#screen a")].map((a) => a.href).join()`)) === "https://example.com/a");
   await tab.js("history.back()");
 
