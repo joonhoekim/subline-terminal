@@ -50,6 +50,26 @@
       <div id="screen" tabindex="0" role="log" aria-live="off"></div>
       <button id="newest" type="button" hidden></button>
     </div>
+    <p id="ask-over" role="status" hidden><span id="ask-over-text"></span><button id="ask-over-close" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></p>
+    <section id="ask" aria-labelledby="ask-title" hidden>
+      <header>
+        <h3 id="ask-title"></h3>
+        <button id="ask-fold" type="button" aria-expanded="true" aria-controls="ask-rest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      </header>
+      <div id="ask-rest">
+        <div id="ask-body" tabindex="0" role="group" aria-labelledby="ask-title"></div>
+        <p id="ask-more" hidden></p>
+        <p id="ask-trouble" role="alert" hidden></p>
+        <p id="ask-only" hidden></p>
+        <textarea id="ask-why" rows="2" hidden></textarea>
+        <div id="ask-acts">
+          <button id="ask-deny" type="button"></button>
+          <button id="ask-always" type="button"></button>
+          <button id="ask-back" type="button"></button>
+          <button id="ask-do" type="button"></button>
+        </div>
+      </div>
+    </section>
     <form id="reply" hidden>
       <p id="trouble" role="alert" hidden><span id="trouble-text"></span><button id="anyway" type="button" hidden></button></p>
       <div id="keys" role="group"></div>

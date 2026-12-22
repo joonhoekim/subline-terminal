@@ -34,7 +34,7 @@ When an agent that another agent started (a member) stops at a permission or a q
   | Program | What is done |
   | --- | --- |
   | Claude Code (`claude`) | Ctrl+S is typed first, which puts the draft aside. Claude Code brings it back once the next text is submitted |
-  | Any other | `send` waits until the draft is gone. After 60 seconds it types nothing and ends with 1 |
+  | Any other | `send` waits until the draft is gone. After 60 seconds it types nothing and ends with 3 |
 
 - Ctrl+S is typed only when there seems to be a draft. In an empty input box it may bring out a text put aside before.
 - From when the text begins to be typed until the Enter, what comes to the session from elsewhere (the user's keys, another `send`) is kept by the daemon and goes in after ([Between the daemon and the terminal](protocol.md#reading-without-attaching)).

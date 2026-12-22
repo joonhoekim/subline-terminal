@@ -74,7 +74,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 세션에 키 하나 보내기 | `subline-terminal send NAME --key KEY` |
 | 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 줄, `--rows`면 화면의 행 그대로) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | 화면을 색까지 JSON으로 읽기 (`--watch`면 바뀔 때마다 한 줄씩) | `subline-terminal capture NAME --json [-n ROWS] [--watch]` |
-| 휴대폰의 브라우저에서 세션 보기 ([아래](#휴대폰에서-보기-serve)) | `subline-terminal serve [--input]` |
+| 휴대폰의 브라우저에서 세션 보기 ([아래](#휴대폰에서-보기-serve)) | `subline-terminal serve [--input] [--answer]` |
 | 세션에서 친 명령들 (종료 코드, 걸린 시간, 명령) | `subline-terminal history NAME` |
 | 세션에서 한 줄 실행하고 끝나기를 기다리기 | `subline-terminal exec NAME -- COMMAND...` |
 | 데몬을 디스크의 새 버전으로 바꾸기 | `subline-terminal daemon restart` |
@@ -516,7 +516,7 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 - 그 세션에 입력하고 아직 보내지 않은 글이 있으면 섞지 않는다. Claude Code에서는 그 글을 잠시 치워 두었다가 되돌려 놓고, 다른 프로그램에서는 그 글을 보내거나 지울 때까지(최대 1분) 기다린다. `--now`를 붙이거나 설정에서 `agents.drafts = "ignore"`로 하면 바로 친다([에이전트에게 제공하는 것](design/agents.ko.md#사용자가-입력하던-글)).
 - 친 뒤 stderr에 `NAME<탭>WORD` 한 행으로 무엇을 보았는지 알린다. `typed`는 세션이 쉬고 있었다는 것, `typed-busy`는 바빴다는 것(글이 입력 칸에서 기다릴 수 있다), `waited-draft`는 사용자가 입력하던 글을 기다렸다는 것이다. 같은 글이 이미 입력 칸에 보이면(커서가 있는 행에) 그것도 한 행 알린다. stdout에는 `--mark`의 시각만 찍으므로 `mark=$(send … --mark)`는 그대로 쓴다([에이전트에게 제공하는 것](design/agents.ko.md#send가-본-것)).
 
-사용자가 입력하던 글이 있으면 `--enter`는 그 글이 없어지기를 기다린다. `--no-wait`를 더하면 기다리지 않고, 아무것도 치지 않은 채 3으로 끝난다.
+사용자가 입력하던 글이 있으면 `--enter`는 그 글이 없어지기를 기다린다. 1분이 지나도 남아 있으면 아무것도 치지 않고 3으로 끝난다. `--no-wait`를 더하면 기다리지 않고 바로 3으로 끝난다.
 
 `send NAME --key KEY`는 키 하나를 그 프로그램이 청한 방식대로 보낸다. KEY는 `enter`, `esc`, `tab`, `shift-tab`, `up`, `down`, `left`, `right`, `ctrl-c`다.
 
@@ -537,6 +537,8 @@ subline-terminal answer 12 deny "make를 써라"          # 거절하고 까닭�
 subline-terminal answer 14 choose Blue                # 질문에 답한다. 질문이 여럿이면 답도 그만큼
 subline-terminal permissions --watch                  # 요청이 오고 닫힐 때마다 JSON 한 줄
 ```
+
+휴대폰에서는 [`serve --answer`의 페이지](#휴대폰에서-보기-serve)에서 답한다.
 
 - 에이전트의 화면에서도 그대로 답할 수 있다. 먼저 온 답이 쓰이고, 그 뒤의 `answer`는 오류로 끝난다.
 - 9분 30초 동안 아무도 답하지 않으면 요청은 닫히고, 에이전트의 화면만 기다린다.
@@ -909,6 +911,7 @@ subline-terminal remote myserver ls              # 그 기계의 세션 목록
 ```sh
 subline-terminal serve                 # 읽기만
 subline-terminal serve --input         # 글과 키도 보낸다
+subline-terminal serve --answer        # 에이전트의 권한 요청에 답한다 (--input과 함께 쓸 수 있다)
 ```
 
 띄우면 링크와 QR 코드가 나온다. 휴대폰에서 10분 안에 한 번 열면 그 브라우저가 30일 동안 들어온다. 목록은 사이드바의 순서 그대로이고, 세션을 누르면 화면과 스크롤백이 보인다. 휴대폰으로 보아도 책상에 있는 창의 크기와 새 출력 표시는 그대로다.
@@ -922,11 +925,13 @@ subline-terminal serve --input         # 글과 키도 보낸다
 
 | 하려는 것 | 명령 |
 | --- | --- |
-| 기기 하나 더 들이기 (`--read-only`면 읽기만) | `subline-terminal serve pair [--read-only]` |
-| 들어온 기기 보기 | `subline-terminal serve devices` |
+| 기기 하나 더 들이기 (`serve`를 띄울 때 준 권한 모두, 적으면 적은 것만, `--read-only`면 읽기만) | `subline-terminal serve pair [--read-only \| [--input] [--answer]]` |
+| 들어온 기기와 그 권한 보기 | `subline-terminal serve devices` |
 | 기기 내보내기 | `subline-terminal serve revoke (NUMBER \| --all)` |
 
 - `--input`으로 들인 기기는 모든 세션에 입력할 수 있다. 셸을 넘기는 것과 같으므로 휴대폰을 잃으면 `serve revoke`로 내보낸다.
+- `--answer`로 띄우고 [`agents.hold_permissions`](#권한-요청에-밖에서-답하기)를 켜 두면, 에이전트가 허락을 청하는 세션의 입력 칸 위에 카드가 나온다. 청하는 것이 모두 보이고, 허락하거나 이유를 써서 거절하거나 질문에 답하는 단추가 있다. 끝까지 스크롤해야 허락할 수 있다. 다른 곳에서 먼저 답했으면 어떻게 끝났는지 페이지가 알린다. `--answer`가 없으면 카드에 단추가 없다.
+- 답할 수 있는 휴대폰을 잃으면, 주운 사람이 에이전트의 요청을 허락하고 할 일을 시킬 수 있다. 이것도 내보내고, 에이전트에 남은 권한을 살펴본다.
 - 책상에서 치다 만 글이 있는 세션에 보내면 페이지가 먼저 묻는다.
 - 페이지가 가려지면 연결을 닫고, 다시 보이면 이어진다. 알림은 보내지 않는다.
 

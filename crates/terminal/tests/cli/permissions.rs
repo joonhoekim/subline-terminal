@@ -130,6 +130,16 @@ fn a_request_is_over_when_the_agents_hook_tells_it_went_on() {
     assert!(pending(&daemon).is_empty());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_watcher_ends_with_what_read_it_though_nothing_is_asked() {
+    let (daemon, ..) = holding("ask-unread");
+    let mut child = daemon.cli(&["permissions", "--watch"]).stdout(Stdio::piped()).spawn().unwrap();
+    drop(child.stdout.take());
+    let ended = wait("the watcher to end", || child.try_wait().unwrap());
+    assert!(ended.success());
+}
+
 /// Lines of `permissions --watch`, ended with this.
 struct Watch(Child, BufReader<std::process::ChildStdout>);
 
