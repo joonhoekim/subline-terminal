@@ -9,6 +9,8 @@ use super::*;
 pub(super) enum Line {
     /// What ssh asks (`View::asked_line`).
     Ask,
+    /// Asked before something of the other machine is opened here (`View::far_line`).
+    FarAsk,
     Paste,
     Select,
     Hints,
@@ -17,6 +19,10 @@ pub(super) enum Line {
     Find,
     /// Files on their way to the machine the session is on.
     Upload,
+    /// A file fetched from there.
+    Fetch,
+    /// A port there offered.
+    Offer,
     /// The list's refusals, questions and a name being typed.
     List,
     /// What the window says for a while (`Shared::told`).
@@ -98,6 +104,9 @@ impl View {
         if self.asked() {
             return Some(Line::Ask);
         }
+        if self.far_asks() {
+            return Some(Line::FarAsk);
+        }
         if self.page.is_some() {
             return None;
         }
@@ -109,6 +118,8 @@ impl View {
             Some(picker::Say::Alarm(_) | picker::Say::Typing { .. }) => Some(Line::List),
             _ if self.shared.told.is_some() => Some(Line::Told),
             _ if self.away() => Some(Line::Lost),
+            _ if self.fetches() => Some(Line::Fetch),
+            _ if self.far_offers() => Some(Line::Offer),
             _ if self.sidebar.browse.is_some() => Some(Line::Browse),
             Some(picker::Say::Keys(_)) => Some(Line::ListKeys),
             None => None,
@@ -206,8 +217,14 @@ impl View {
             Line::Hints => plain(t.hints_bar.into(), lang::hints(&[(Some("Esc"), t.cancel)])),
             Line::Palette => {
                 let query = self.palette.as_ref().map_or("", |c| c.query.as_str());
-                let machines = self.palette.as_ref().is_some_and(|c| c.kind == crate::command_palette::Kind::Remote);
-                let (label, keys) = if machines { (t.remote_label, t.remote_keys) } else { (t.palette_label, t.palette_keys) };
+                use crate::command_palette::Kind;
+                let kind = self.palette.as_ref().map_or(Kind::All, |c| c.kind);
+                let machines = kind == Kind::Remote;
+                let (label, keys) = match kind {
+                    Kind::Remote => (t.remote_label, t.remote_keys),
+                    Kind::Folder => (t.folder_label, t.folder_keys),
+                    Kind::All => (t.palette_label, t.palette_keys),
+                };
                 let caret = format!("{label}{query}");
                 let hint = if machines && query.is_empty() && preedit.is_empty() { format!("  {}", t.remote_hint) } else { String::new() };
                 Context { words: format!("{caret}{preedit}▏{hint}"), right: keys.into(), tone: Tone::Plain, caret: Some(caret) }
@@ -242,6 +259,10 @@ impl View {
                 Some(told) => Context { words: told.words.clone(), right: String::new(), tone: told.tone, caret: None },
                 None => plain(String::new(), String::new()),
             },
+            Line::FarAsk | Line::Fetch | Line::Offer => {
+                let (words, right, tone) = self.far_line(line);
+                Context { words, right, tone, caret: None }
+            }
             Line::Lost => {
                 let (words, tone) = self.lost_line();
                 Context { words, right: lang::hints(&[(Some("⏎"), t.reconnect)]), tone, caret: None }

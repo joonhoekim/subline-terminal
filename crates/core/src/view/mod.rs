@@ -38,6 +38,7 @@ mod drag;
 mod draw;
 mod effect;
 mod embedded;
+mod far;
 mod flow;
 mod folding;
 mod geometry;
@@ -271,6 +272,7 @@ pub struct View {
     reaching: Option<(conn::Apart<Result<(), String>>, String)>,
     /// What ssh asks, the first shown.
     asking: std::collections::VecDeque<asking::Asked>,
+    far: far::Far,
     shown: Shown,
     /// Frames drawn.
     frames: u64,
@@ -368,6 +370,7 @@ impl View {
             link: lost::Link::default(),
             reaching: None,
             asking: Default::default(),
+            far: Default::default(),
             frames: 0,
             size,
             focused: false,
@@ -571,6 +574,7 @@ impl View {
         self.reconnect_now();
         self.tick_link();
         self.tick_uploads();
+        self.tick_far();
         self.reload();
         self.tell_presence();
         self.ask_browse();

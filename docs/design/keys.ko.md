@@ -60,7 +60,7 @@
 
 | 분류 | 키 |
 | --- | --- |
-| 세션 | `new-session`, `sessions`, `next-session`, `previous-session`, `session-1`\~`session-9`, `last-session`, `next-waiting`, `rename-session`, `end-session`, `move-session-up`, `move-session-down`, `sidebar` |
+| 세션 | `new-session`, `new-session-in`, `sessions`, `next-session`, `previous-session`, `session-1`\~`session-9`, `last-session`, `next-waiting`, `rename-session`, `end-session`, `move-session-up`, `move-session-down`, `sidebar` |
 | 세션 목록 | 세션 목록의 키(`list-…`) |
 | pane | `split`, `split-right`, `split-left`, `split-down`, `split-up`, `focus-…`, `next-pane`, `previous-pane`, `promote-pane`, `move-pane-…`, `resize-panes`와 그 안의 키(`resize-…`), `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes`, `zoom-pane`, `close-pane`, `pane-to-window` |
 | 화면과 스크롤 | `scroll-…`, `toggle-wrap`, `clear-history`, `find`과 찾기의 키(`find-older`, `find-newer`), `hints`, `open-scrollback` |

@@ -7,6 +7,9 @@ use super::*;
 pub(super) enum KeysTo {
     /// What ssh asks, before anything else.
     Ask,
+    /// Opening something of the other machine asked about: Enter opens it, another key lets it
+    /// go.
+    FarAsk,
     /// The focused pane's paste asked about: Enter pastes it, another key lets it go.
     PendingPaste,
     /// The focused pane's hints.
@@ -62,6 +65,9 @@ impl View {
         if self.asked() {
             return KeysTo::Ask;
         }
+        if self.far_asks() {
+            return KeysTo::FarAsk;
+        }
         let pane = self.pane();
         if pane.pending_paste.is_some() {
             KeysTo::PendingPaste
@@ -114,13 +120,14 @@ impl View {
             return self.end_layout_grab();
         }
         let to = self.keys_to();
-        if matches!(to, KeysTo::PendingPaste | KeysTo::Hints) && event.keysym.is_modifier_key() {
+        if matches!(to, KeysTo::PendingPaste | KeysTo::Hints | KeysTo::FarAsk) && event.keysym.is_modifier_key() {
             return;
         }
         let action = self.action(event.keysym);
         match to {
             KeysTo::Ask => self.asked_key(event, action),
             KeysTo::PendingPaste => self.paste_answered(event),
+            KeysTo::FarAsk => self.far_answered(matches!(event.keysym, Keysym::Return | Keysym::KP_Enter)),
             KeysTo::Hints => self.hints_key(event),
             KeysTo::Select => match action {
                 Some(action @ (Action::SelectMode | Action::FontBigger | Action::FontSmaller | Action::FontReset)) => {
@@ -148,6 +155,8 @@ impl View {
                     self.find_key(event);
                 } else if event.keysym == Keysym::Escape && self.pane().upload.is_some() {
                     self.cancel_upload(self.panes.focus);
+                } else if event.keysym == Keysym::Escape && self.fetches() {
+                    self.stop_fetching();
                 } else if self.away() && enter {
                     self.attach_again(true);
                 } else {
@@ -389,6 +398,7 @@ impl View {
         }
         if let Some(commands) = &mut self.palette {
             commands.typed(&String::from_utf8_lossy(&bytes));
+            self.list_folders();
             return self.changed();
         }
         if self.list_has_keys() {

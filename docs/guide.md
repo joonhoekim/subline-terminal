@@ -476,6 +476,7 @@ Ctrl+click (with a finger, a long press and [Open link]) opens text on the scree
 - A position after the path: `src/main.rs:12:5`, `src/main.rs:12`, `index.ts(12,5)`, `README.md#L12`, `File "app.py", line 12`.
 - A path in a sentence: of what is wrapped in backticks, quotes or brackets, only the inside is looked at. A Korean particle and punctuation that follow it are taken off (`apps/page.tsx에서는` → `apps/page.tsx`).
 - To open it at that line in the editor, use `{line}` and `{col}` in `open.file` (1 when there is no position).
+- On a window on another machine (`remote HOST`) the file is fetched from there and opened to be read ([Sessions on another machine](#sessions-on-another-machine-remote)).
 
   ```toml
   [open]
@@ -897,7 +898,16 @@ subline-terminal remote --list --check           # the machines, which answer an
 - A window on another machine shows `⇄ HOST` on the accent colour at the topbar's left, and its sidebar's title is `⇄ HOST`.
 - To end the remote connection, press `⇄ HOST` and choose "Close remote connection". The window becomes one on this machine and the ssh connection ends. The remote sessions stay on that machine, to go on with when attached again.
 - That machine needs subline-terminal of the same version on the PATH an ssh command gets (`ssh HOST subline-terminal --version` has to work). When it has no daemon, one is started, and when a new one was installed there, the daemon is hot restarted into it.
-- New sessions start in that machine's home folder with its daemon's environment. This machine's variables and folder do not go along.
+- New sessions start in that machine's home folder with its daemon's environment. This machine's variables and folder do not go along. "New session in a folder" in the command palette picks a folder there.
+- Ctrl+click on a path fetches that machine's file and opens a copy to be read (up to `remote.fetch_limit` MB, 20 by default). When the kind of file may run something, it asks first. To edit in place, set the editor's own remote mode: `open.remote_file` for files and `open.remote_folder` for "Open the folder in the editor" in the remote dialog.
+
+  ```toml
+  [open]
+  remote_file = "code --remote ssh-remote+{host} --goto {}:{line}:{col}"
+  remote_folder = "code --remote ssh-remote+{host} {}"
+  ```
+
+- A server started in a session there: when it starts to listen, the window's bottom offers to open its port here. Press that line, choose "Forward port N" in the remote dialog, or type the number there. Then `http://localhost:N` in the session's text opens here. It is open to this machine only, on another number when that one is taken. In a terminal: `remote myserver --ports`, `--forward 5173` (until Ctrl+C), `--stop 5173`. Detecting servers needs Linux there.
 - When the connection is lost (a sleep, a network that went), the window stays with its last screen, says so along its bottom and tries again by itself. Enter or a press on that line tries at once. What is typed meanwhile is not sent. The sessions stay on that machine, and those that ended meanwhile are named once the window is back. When ssh has to ask for a password, nothing is asked until you press Enter; then it is asked in the window.
 - On a slow line, `Compression yes` in the ssh settings makes much less pass.
 - In a phone's browser use [`serve`](#seeing-the-sessions-from-a-phone-serve).
@@ -1042,7 +1052,7 @@ list-end = "Ctrl+X"       # the keys of each screen are here too
 - Supply the edition fonts separately: D2Coding for Classic, Iosevka and Baskerville for Editorial and Editorial Night, NeoDunggeunmo for Workstation and Gameboy, and GalmuriMono11 for Workstation Day. Silence, Garden and Instrument use Iosevka with Helvetica Neue, Georgia and Avenir Next respectively. Install them on the system or put the font files in `fonts` beside `config.toml` and restart the app. Missing fonts fall back to other families.
 - For a separate typeface for titles, press Enter at `ui.font`. The list includes proportional fonts. Press Enter to apply one or pick “Terminal grid” at the top to go back. `ui.scale` scales titles. In the `editorial` and `workstation` sidebars it scales all text relative to the sizes of that style.
 - `language`: `auto` (the default) looks at the first value there is of `LC_ALL`, `LC_MESSAGES` and `LANG`, in that order (ko, ja, and English for the rest). The settings' descriptions (`config schema`) and the words of the CLI are in English.
-- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `push.away_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color` (in their sections above).
+- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `push.away_after`, `paste.confirm`, `remote.upload_limit`, `remote.fetch_limit`, `remote.offer_ports`, `open.remote_file`, `open.remote_folder`, `hints.style`, `hints.color` (in their sections above).
 
 ### Files and environment variables
 

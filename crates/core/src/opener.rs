@@ -24,7 +24,7 @@ pub fn target(link: &str) -> Target {
 
 /// A `file:` link's path past `file://`: its host is this machine's unless it is another's on
 /// Windows' network (`\\host\path`).
-fn file_path(rest: &str) -> Option<PathBuf> {
+pub(crate) fn file_path(rest: &str) -> Option<PathBuf> {
     let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
     let path = percent_decoded(path)?;
     if cfg!(windows) {
@@ -71,6 +71,17 @@ pub(crate) fn command(line: &str, what: &str, place: Option<Place>) -> Vec<Strin
     words
 }
 
+/// As [`command`] for `path` of the machine `host`, which `{host}` stands for.
+pub(crate) fn remote_command(line: &str, host: &str, path: &str, place: Option<Place>) -> Vec<String> {
+    // Before the path goes in, whose own words are no setting's.
+    let line = if line.contains("{}") { line.to_owned() } else { format!("{line} {{}}") };
+    let placed = |w: &String| {
+        let (at_line, at_col) = place.map_or((1, 1), |(line, col)| (line, col.unwrap_or(1)));
+        w.replace("{host}", host).replace("{line}", &at_line.to_string()).replace("{col}", &at_col.to_string()).replace("{}", path)
+    };
+    proto::program::command(&line).iter().map(placed).collect()
+}
+
 /// The setting that gives `link` a program, and that program with its arguments; none when it
 /// is the desktop's.
 pub(crate) fn chosen(link: &str, place: Option<Place>, url: &str, file: &str) -> Option<(&'static str, Vec<String>)> {
@@ -99,6 +110,17 @@ mod tests {
         assert_eq!(command("code --goto {}:{line}:{col}", "/a.rs", Some((12, Some(5)))), ["code", "--goto", "/a.rs:12:5"]);
         assert_eq!(command("code --goto {}:{line}:{col}", "/a.rs", Some((12, None))), ["code", "--goto", "/a.rs:12:1"]);
         assert_eq!(command("vim +{line}", "/a.rs", None), ["vim", "+1", "/a.rs"], "no place written is the first line");
+    }
+
+    #[test]
+    fn an_editors_remote_mode_is_given_the_machine_and_the_path_as_they_are() {
+        let line = "code --remote ssh-remote+{host} --goto {}:{line}:{col}";
+        assert_eq!(
+            remote_command(line, "me@box", "/a {line} b.rs", Some((3, None))),
+            ["code", "--remote", "ssh-remote+me@box", "--goto", "/a {line} b.rs:3:1"]
+        );
+        assert_eq!(remote_command("zed ssh://{host}{}", "box", "/r", None), ["zed", "ssh://box/r"]);
+        assert_eq!(remote_command("edit", "box", "/a b", None), ["edit", "/a b"]);
     }
 
     #[test]

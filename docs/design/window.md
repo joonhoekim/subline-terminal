@@ -93,12 +93,16 @@ Each pane's line shows one thing: the first, in this order, of what is up in tha
 
 The window's line shows one thing: the first, in this order, of what is up in the window.
 
-1. The command palette
-2. While the list has the keys: a refusal, a question ("Sure? Once more"), the name being typed
-3. What the window tells for a moment: why something was not done ([Refused input](#refused-input)), the result of changing the panes, a hint
-4. That the connection to another machine is lost, and Enter to try again ([Sessions on another machine](remote.md#when-the-connection-is-lost)). A press on it tries again
-5. The preview (while a session chosen in the list is looked at)
-6. The key hints while the list has the keys
+1. What ssh asks while a machine is reached ([Sessions on another machine](remote.md#what-ssh-asks))
+2. The question before a file or a port of another machine is opened here ([Sessions on another machine](remote.md#files-and-folders-there))
+3. The command palette
+4. While the list has the keys: a refusal, a question ("Sure? Once more"), the name being typed
+5. What the window tells for a moment: why something was not done ([Refused input](#refused-input)), the result of changing the panes, a hint
+6. That the connection to another machine is lost, and Enter to try again ([Sessions on another machine](remote.md#when-the-connection-is-lost)). A press on it tries again
+7. How far a file being fetched from another machine is, with Esc to stop it
+8. A port of another machine offered. A press on it opens the port here ([Sessions on another machine](remote.md#ports-there))
+9. The preview (while a session chosen in the list is looked at)
+10. The key hints while the list has the keys
 
 ### When the window's line and a pane's line overlap
 
@@ -211,7 +215,7 @@ A dialog that opens a window attached to another machine's daemon. It is the com
 
 - The topbar's remote, the [⇄ Remote] button at the bottom of the sidebar, and `remote` (no key by default) bring it up. Pressing the topbar's remote again puts it away.
 - The context line begins with `Remote › `. While nothing is typed, how a host is written (`user@host`, `ssh://user@host:port`, a Host of `~/.ssh/config`) follows the cursor.
-- On a window on another machine, "Close remote connection" and "Open a local window" come first, and before them "Reconnect to the remote machine now" while the connection is lost ([Sessions on another machine](remote.md#from-a-window)).
+- On a window on another machine "Close remote connection", "Open a local window", that machine's ports and "Open the folder in the editor" come first, and before them "Reconnect to the remote machine now" while the connection is lost ([Sessions on another machine](remote.md#from-a-window)).
 - What is typed comes last as a host, a single word too ("New host" at its right). Unlike the palette, it comes also when other things are found.
 - When one is chosen with Enter or a press, the dialog stays and the row says "Connecting…" at its right. Once attached, the dialog goes and that machine's window comes up. When it cannot attach, the row's right says the last line ssh said in red, and the dialog stays so that the destination can be changed and chosen again. Typing clears what the row said.
 - Which machines are listed and how they are attached to is in [Sessions on another machine](remote.md#from-a-window).

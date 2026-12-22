@@ -10,16 +10,18 @@ use super::rig::{Rig, Win, key, wait};
 /// is up and does not answer; while `hold` is there no file is received. Each run is written
 /// down in `ssh.log`.
 const SSH: &str = r#"#!/bin/bash
-r=$XDG_RUNTIME_DIR batch= control= exit=
+r=$XDG_RUNTIME_DIR batch= control= exit= ports=
 while [ $# -gt 0 ]; do case $1 in
     -o) case $2 in BatchMode=yes) batch=1;; ControlPath=*) control=${2#ControlPath=};; esac; shift 2;;
-    -O) exit=1; shift 2;;
+    -F) shift 2;;
+    -O) exit=$2; shift 2;;
+    -L) ports=$2; shift 2;;
     --) shift; break;;
     *) break;;
 esac; done
 shift
 control=${control//\"/}
-[ -n "$exit" ] && { echo "exit" >> "$r/ssh.log"; exit 0; }
+[ -n "$exit" ] && { echo "$exit${ports:+ $ports}" >> "$r/ssh.log"; exit 0; }
 echo "${batch:+batch }$*" >> "$r/ssh.log"
 [ -e "$r/stale" ] && [ -e "$control" ] && exec sleep 60
 [ -e "$r/cut" ] && { echo "ssh: connect to host box port 22: No route to host" >&2; exit 255; }
@@ -89,6 +91,12 @@ impl Far {
     /// Waits for the window's line to have `words`.
     fn says(&self, words: &str) {
         self.win.until(words, |s| s["context"][0].as_str().is_some_and(|w| w.contains(words)));
+    }
+
+    fn ctrl_click(&self, at: (f64, f64)) {
+        self.rig.key(key::CTRL, true);
+        self.rig.click(at);
+        self.rig.key(key::CTRL, false);
     }
 
     fn enter(&self) {
@@ -254,4 +262,91 @@ fn a_copy_cancelled_leaves_nothing_there_and_a_folder_is_refused() {
     far.rig.chord(&[key::CTRL, key::SHIFT, key::V]);
     far.says("폴더다");
     assert_eq!(std::fs::read_dir(far.file("there/tmp")).unwrap().count(), 0);
+}
+
+/// A port for [`listens`], whose value names it.
+const LISTENS: &str = "RIG_LISTENS";
+
+/// A session's program there that listens on a port: this binary, run again. It is this
+/// machine's port too, so the one opened here is another.
+fn serves(far: &Far) -> u16 {
+    let port = (20_000..30_000).find(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok()).unwrap();
+    let program = std::env::current_exe().unwrap();
+    far.rig.type_text(&format!("{LISTENS}={port} '{}' --exact remote::listens\n", program.display()));
+    port
+}
+
+/// Nothing but the program of [`serves`], when it is run as that.
+#[test]
+fn listens() {
+    let Some(port) = std::env::var(LISTENS).ok().and_then(|p| p.parse::<u16>().ok()) else { return };
+    let _listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(60));
+}
+
+#[test]
+fn a_port_a_program_there_listens_on_is_offered_and_its_links_open_here_once_it_is_taken() {
+    let Some(far) = Far::open("ports", (1200, 800), "") else { return };
+    // The window has looked once before the program starts.
+    wait("the relay to look", || std::fs::read(far.file("remote/box/ports")).ok().filter(|ports| ports.get(4) == Some(&1)));
+    let port = serves(&far);
+    far.says(&format!("포트 {port}"));
+    far.rig.shot("port-offered");
+    let log = || std::fs::read_to_string(far.file("ssh.log")).unwrap();
+    assert!(!log().contains("forward"), "nothing opens by itself: {}", log());
+    let s = far.win.state().unwrap();
+    let line = &s["context"][1];
+    far.rig.click((line[0].as_f64().unwrap() + 30.0, line[1].as_f64().unwrap() + line[3].as_f64().unwrap() / 2.0));
+    far.says("localhost:");
+    far.rig.shot("port-open");
+    let told = log().lines().find_map(|l| l.strip_prefix("forward 127.0.0.1:").map(str::to_owned)).expect("forwarded");
+    let (local, there) = told.split_once(':').unwrap();
+    assert_eq!(there, format!("localhost:{port}"));
+    assert_ne!(local, port.to_string(), "the number is taken here");
+    far.rig.chord(&[key::CTRL, key::C]);
+    far.rig.type_text(&format!("clear; echo http://localhost:{port}/x\n"));
+    let s = far
+        .win
+        .until("the link", |s| Win::lines(s).iter().filter(|l| l.contains("/x")).count() == 1 && Win::has_line(s, &format!("http://localhost:{port}/x")));
+    let row = Win::lines(&s).iter().position(|l| l.starts_with("http://")).unwrap();
+    far.ctrl_click(Win::cell(&s, row, 5));
+    let opened = wait("the browser", || std::fs::read_to_string(far.file("opened")).ok().filter(|t| t.contains("http")));
+    assert!(opened.contains(&format!("http://localhost:{local}/x")), "{opened}");
+}
+
+#[test]
+fn a_path_there_is_fetched_and_opened_to_be_read() {
+    let Some(far) = Far::open("fetch", (640, 360), "") else { return };
+    let folder = far.file("there/work");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("note.md"), "there").unwrap();
+    far.rig.type_text(&format!("cd {}; clear; echo note.md:3\n", folder.display()));
+    let s = far.win.until("the path", |s| Win::has_line(s, "note.md:3"));
+    let row = Win::lines(&s).iter().position(|l| l.starts_with("note.md")).unwrap();
+    far.ctrl_click(Win::cell(&s, row, 3));
+    let opened = wait("the file opened", || std::fs::read_to_string(far.file("opened")).ok().filter(|t| t.contains("note.md")));
+    let copy = opened.lines().last().unwrap().trim_start_matches("file://").to_owned();
+    assert!(!copy.starts_with(folder.to_str().unwrap()), "a copy: {copy}");
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "there");
+    assert!(std::fs::metadata(&copy).unwrap().permissions().readonly());
+}
+
+#[test]
+fn a_folder_there_is_chosen_for_a_new_session() {
+    let Some(far) = Far::open("folder", (640, 360), "keys.new-session-in = \"Ctrl+Alt+N\"\n") else { return };
+    let folder = far.file("there/work");
+    for name in ["apps", "docs", "한글 폴더"] {
+        std::fs::create_dir_all(folder.join(name)).unwrap();
+    }
+    far.rig.type_text(&format!("cd {}\n", folder.display()));
+    far.win.until("the prompt again", |s| Win::lines(s).iter().filter(|l| l.starts_with('$')).count() == 2);
+    far.rig.chord(&[key::CTRL, key::ALT, key::N]);
+    far.win.until("the folders", |s| s["palette"][1].as_array().is_some_and(|rows| rows.iter().any(|r| r == "apps/")));
+    far.rig.shot("folders");
+    far.rig.type_text("doc\n");
+    far.win.until("the folder", |s| s["palette"][1].as_array().is_some_and(|rows| rows.iter().any(|r| r.as_str().unwrap().contains("work/docs/"))));
+    far.enter();
+    far.win.until("the new session", |s| s["palette"].is_null() && Win::at_prompt(s));
+    far.rig.type_text("basename \"$PWD\"\n");
+    far.win.until("its folder", |s| Win::has_line(s, "docs"));
 }

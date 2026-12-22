@@ -97,6 +97,28 @@ A program on another machine cannot read this machine's files. So files pasted i
 - **When it fails**: all the files are looked at before the first is sent. A folder, a file larger than `remote.upload_limit` (100 MB by default) or one that cannot be read stops them all, and the reason is shown. When a copy fails or is cancelled, what was typed meanwhile goes to the session, but no further than the first Enter: otherwise a message would be sent without its file. The line says so. This holds as well when files pasted later do arrive.
 - **When it ends early**: showing another session in the pane, closing the pane, the session ending and a lost connection cancel the copy. When the connection is lost, what waited for the copy is not sent, and the line says so.
 
+### Files and folders there
+
+- **Opening a path**: Ctrl+click, hints and [Open link] on a path of the machine's text open that machine's file. Which of the words is a path cannot be looked up here, so what looks like one is underlined: it has a folder in it, or a name with a kind (`main.rs`). A press asks the machine for the first that is there, in the order this machine's paths are looked for ([Input](input.md#file-path-links)), from the session's folder and the top of its git work tree.
+- **The way**: each question is an `ssh HOST subline-terminal proxy --files` of its own over the machine's one connection. The paths go in the data, so no shell of that machine reads them. Only a regular file is read.
+- **The copy**: the file is copied into a new folder of its own (`slt-fetched-…`, only its owner can look in) in this machine's temporary folder, to be read only. It opens with `open.file`, else with the desktop's program. Changes to it do not go back. A file larger than `remote.fetch_limit` (20 MB by default) is refused. Copies older than 7 days are removed when the next file comes. The line shows how far it is, and Esc stops it.
+- **Asked first**: without an `open.file`, the desktop picks the program by the file's kind, and for some kinds (`.desktop`, `.jar`, `.exe`, `.html`) that program runs what is in them. Only kinds known to be shown and not run open at once. For the others the line asks, before the file is fetched: Enter opens it and any other key does not.
+- **The editor's own remote mode**: with `open.remote_file` set (`code --remote ssh-remote+{host} --goto {}:{line}:{col}`), that program is given the machine and the path there and nothing is copied. `open.remote_folder` opens the top of the session's git work tree the same way: "Open the folder in the editor" in the remote dialog and the command palette. Without it the entry opens the setting. The programs are run without a shell, and a path is given only when it is absolute and has no control character.
+- **A session in a folder**: `new-session-in` ("New session in a folder", no key by default) lists the folders of the window's machine, from the session's folder on. Typing finds among them or writes a path, Enter goes in, and the first row starts a session in the folder shown. It works on a window of this machine too. In a terminal it is `new -d --cwd FOLDER`.
+
+### Ports there
+
+A server that a session's program starts on that machine listens on that machine. Its port can be opened on this one.
+
+- **Forwarding a port**: the remote dialog and the command palette list the ports the sessions' programs listen on ("Forward port N"). A number typed in the remote dialog forwards that port. `remote HOST --forward PORT` does so from a terminal until Ctrl+C.
+- **What is open here**: 127.0.0.1 only, whatever `GatewayPorts` in the ssh settings says. The port has the same number when it is free on this machine's loopback, else another. The dialog lists each with "Open localhost:N" and "Stop forwarding". `remote HOST --ports` and `--stop PORT` do the same in a terminal.
+- **Offered**: when a program of a session shown in the window starts to listen on a port, the window's line offers to open it for 20 seconds. Only a press on the line takes it, as the keys are the session's. A port the system picked is only listed, as most of those are nobody's to open. `remote.offer_ports = false` turns the line off.
+- **Nothing opens by itself**: the machine only says what listens there. A port opens here when the user presses, chooses or types it. A link of a program to a `localhost` port not open yet is asked about when its words may be others than its address (OSC 8). An address written out is what the user pressed, so the press opens the port and then the browser.
+- **Links**: `http://localhost:PORT` and the other names of the loopback (`*.localhost`, `127.0.0.1`, `[::1]`, `0.0.0.0`) in a session's text mean that machine. They open at the port here.
+- **Who holds them**: the relay, which has the machine's ssh connection. It has that connection forward the port (`ssh -O forward`), so nothing else is started for one. The ports last as long as a window or a command uses the machine. After a lost connection the relay opens them again, and when it has ended the window has a new one do so, on the same number here when it is free.
+- **Finding them**: the relay runs one `ssh HOST subline-terminal proxy --ports`, which looks at the machine's listening sockets every 2 seconds and says each change. A socket counts when a process below a session's holds it and it listens on the loopback or on every address. This works on Linux. On another system a port is forwarded by its number.
+- **Limits**: it takes one of the sessions sshd allows on a connection (`MaxSessions`, 10 by default). An sshd that forbids forwarding (`AllowTcpForwarding no`) refuses a port when something connects to it, not when it is opened.
+
 ### The client in remote mode
 
 A client in remote mode does nothing that does not suit that machine's daemon.
@@ -104,7 +126,7 @@ A client in remote mode does nothing that does not suit that machine's daemon.
 - **It starts no daemon**: when the relay does not answer, it starts the relay. A daemon of this machine started after the connection was lost would show its empty list of sessions as that machine's.
 - **It asks for no hot restart**: a program installed on another machine is of another build (the program file's size and modification time) even at the same version, and this machine's program path is not on that machine. The window does not become a new install by the daemon's build either.
 - **It tells no environment**: the sessions start with the environment of that machine's daemon. This machine's `PATH`, `WAYLAND_DISPLAY`, `SSH_AUTH_SOCK` and the like do not suit that machine.
-- **It gives no folder**: new sessions start in that machine's home folder ([Sessions and the daemon](sessions.md#environment-and-shell)). A split passes the session's folder on without checking it on this machine. A new window opens in a folder of this machine.
+- **It gives no folder of this machine**: new sessions start in that machine's home folder, unless a folder there is chosen ([Sessions and the daemon](sessions.md#environment-and-shell)). A split passes the session's folder on without checking it on this machine. A new window opens in a folder of this machine.
 - **It ends when the versions differ**: a client and a daemon of different versions share four messages only. It says so and ends, and both machines need the same version installed.
 - **The daemon is managed on that machine**: `daemon status` and `daemon restart` say to run them there.
 

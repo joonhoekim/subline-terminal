@@ -73,6 +73,7 @@ impl View {
 
             Action::Sessions => self.side_focus(),
             Action::Sidebar => self.toggle_expanded(),
+            Action::NewSessionIn => self.open_folders(),
             Action::NewSession => self.choose(picker::Choice::New(None)),
             Action::NextSession => self.step_session(1),
             Action::PreviousSession => self.step_session(-1),

@@ -27,6 +27,7 @@ mod dragging;
 mod embedded;
 mod even;
 mod failures;
+mod far;
 mod fingers;
 mod flows;
 mod folding;
@@ -90,6 +91,11 @@ struct Far {
     /// The names of the files of each copy, and the largest size it takes.
     sent: Vec<(Vec<String>, u64)>,
     progress: Vec<std::sync::Arc<Progress>>,
+    /// What was asked of the machine's files and ports, and what the next come to, in order.
+    asked: Vec<conn::FarAsk>,
+    comes: std::collections::VecDeque<conn::FarCame>,
+    /// The machine's ports, when they changed.
+    ports: Option<proto::remote::ports::Ports>,
 }
 
 /// Connections that are socket pairs, the daemon's ends kept for the test; none past `takes`.
@@ -173,6 +179,17 @@ impl Connector for Pairs {
         far.progress.push(progress);
         let came = far.copies.pop_front().unwrap_or(Err(Trouble::Cancelled));
         Box::new(move || came)
+    }
+
+    fn asker(&self, _: Option<String>, ask: conn::FarAsk, _: std::sync::Arc<Progress>) -> Box<dyn FnOnce() -> conn::FarCame + Send> {
+        let mut far = self.far.borrow_mut();
+        far.asked.push(ask);
+        let came = far.comes.pop_front().unwrap_or(conn::FarCame::Stopped(Ok(())));
+        Box::new(move || came)
+    }
+
+    fn ports(&self, _: &str, _: &mut Option<(std::time::SystemTime, u64)>) -> Option<proto::remote::ports::Ports> {
+        self.far.borrow_mut().ports.take()
     }
 
     fn signs(&self, _: &str) -> Signs {

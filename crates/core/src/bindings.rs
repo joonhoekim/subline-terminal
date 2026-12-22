@@ -38,6 +38,7 @@ pub enum Action {
     NextSession,
     PreviousSession,
     NewSession,
+    NewSessionIn,
     /// The nth session of the list, from 1.
     GoTo(u8),
     Palette,
@@ -238,8 +239,8 @@ impl Action {
     pub(crate) fn of_daemon(self) -> bool {
         use Action::*;
         match self {
-            NewWindow | SelectMode | ToggleWrap | ClearHistory | Find | OpenScrollback | EndSession | RenameSession | MoveSessionUp | MoveSessionDown
-            | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow => true,
+            NewWindow | NewSessionIn | SelectMode | ToggleWrap | ClearHistory | Find | OpenScrollback | EndSession | RenameSession | MoveSessionUp
+            | MoveSessionDown | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow => true,
             _ => matches!(self.category(), Category::History | Category::Line),
         }
     }
@@ -247,8 +248,8 @@ impl Action {
     pub(crate) fn category(self) -> Category {
         use Action::*;
         match self {
-            NewSession | Sessions | NextSession | PreviousSession | GoTo(_) | LastSession | NextWaiting | RenameSession | EndSession | MoveSessionUp
-            | MoveSessionDown | Sidebar => Category::Sessions,
+            NewSession | NewSessionIn | Sessions | NextSession | PreviousSession | GoTo(_) | LastSession | NextWaiting | RenameSession | EndSession
+            | MoveSessionUp | MoveSessionDown | Sidebar => Category::Sessions,
             Split | SplitRight | SplitDown | SplitLeft | SplitUp | FocusLeft | FocusRight | FocusUp | FocusDown | NextPane | PreviousPane | PromotePane
             | MovePaneLeft | MovePaneRight | MovePaneUp | MovePaneDown | ResizePanes | EqualizePanes | RetilePanes | ArrangePanes | TransposePanes
             | ZoomPane | FoldPane | FoldPanes | ViewPanes | ClosePane | PaneToWindow => Category::Panes,
@@ -489,6 +490,7 @@ const ROWS: &[Binding<Action>] = &[
     Binding::new(Action::NextSession, "next-session", "Shows the next session of the list here", &["Ctrl+Tab"]),
     Binding::new(Action::PreviousSession, "previous-session", "Shows the session before in the list here", &["Ctrl+Shift+Tab"]),
     Binding::new(Action::NewSession, "new-session", "Starts a new session here, in the session's folder", &["Ctrl+Shift+T", "Ctrl+Shift+`"]),
+    Binding::new(Action::NewSessionIn, "new-session-in", "Starts a new session in a folder chosen from a list, on the window's machine", &[]),
     Binding::new(Action::Palette, "palette", "Finds what the terminal does, a session, a setting or a color theme by typing, and does it", &["Ctrl+Shift+P"]).cmd(&["Cmd+Shift+P"]),
     Binding::new(Action::Remote, "remote", "Opens a window on another machine's sessions through ssh, the host chosen or typed", &[]),
     Binding::new(Action::History, "history", "Shows the commands typed in the session over its right side, how each ended and how long it ran (the shell marks them with OSC 133)", &["Ctrl+Shift+H"]).cmd(&["Cmd+Shift+H"]),

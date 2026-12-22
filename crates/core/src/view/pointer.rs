@@ -107,8 +107,14 @@ impl View {
             if cancels {
                 self.cancel_upload(*id);
             }
-        } else if self.window_line() == Some(context::Line::Lost) {
-            self.attach_again(true);
+            return;
+        }
+        match self.window_line() {
+            Some(context::Line::Lost) => self.attach_again(true),
+            Some(context::Line::Offer) => self.take_offer(),
+            Some(context::Line::FarAsk) => self.far_answered(true),
+            Some(context::Line::Fetch) => self.stop_fetching(),
+            _ => {}
         }
     }
 
@@ -400,11 +406,14 @@ impl View {
     /// Where a path written in pane `id`'s session's text is looked for: its folder and the top
     /// of that folder's git tree. Under ssh the folder is this machine's and the text another's.
     pub(super) fn ground(&self, id: PaneId) -> links::Ground {
+        if self.machine.is_some() {
+            return links::Ground { away: true, ..links::Ground::default() };
+        }
         let info = self.info_of(id);
         let away = info.and_then(|s| s.program.as_deref()).is_some_and(|p| matches!(p, "ssh" | "mosh" | "mosh-client"));
         let folder = info.and_then(|s| s.cwd.as_deref()).filter(|_| !away).map(std::path::PathBuf::from);
         let top = folder.as_deref().and_then(crate::worktree::tree).map(|tree| tree.root).filter(|root| Some(root) != folder.as_ref());
-        links::Ground { home: std::env::home_dir(), bases: folder.into_iter().chain(top).collect() }
+        links::Ground { home: std::env::home_dir(), bases: folder.into_iter().chain(top).collect(), away: false }
     }
 
     /// The pane under a surface point, when the list does not lie over it there.
@@ -455,6 +464,23 @@ impl View {
     }
 
     pub(super) fn open_link(&mut self, link: &links::Link) {
+        if self.machine.is_some() {
+            if !link.tries.is_empty() {
+                return self.open_far_file(link, false);
+            }
+            if link.target.to_ascii_lowercase().starts_with("file:") || link.target.starts_with('/') {
+                // A `file:` link of a program there is a path there.
+                let path = link.target.get("file://".len()..).filter(|_| !link.target.starts_with('/')).map(crate::opener::file_path);
+                return match path {
+                    Some(None) => self.failed((lang::t().far_missing)(&link.target)),
+                    Some(Some(path)) => self.open_far_file(&links::Link { target: path.to_string_lossy().into_owned(), ..link.clone() }, false),
+                    None => self.open_far_file(link, false),
+                };
+            }
+            if self.open_far_url(link) {
+                return;
+            }
+        }
         self.shared.open_at(&link.target, link.place);
     }
 

@@ -352,7 +352,7 @@ impl View {
                 None => self.reach_failed(host, "ssh ended".into()),
             };
         }
-        if self.try_ended(conn) || self.upload_ended(conn) {
+        if self.try_ended(conn) || self.upload_ended(conn) || self.far_ended(conn) {
             return;
         }
         if !self.conns.window.is(conn) && self.pane_of(conn).is_none() {
