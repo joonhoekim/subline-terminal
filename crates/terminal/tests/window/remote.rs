@@ -93,6 +93,8 @@ impl Far {
 
 impl Drop for Far {
     fn drop(&mut self) {
+        // No window comes back to start another daemon there.
+        let _ = std::fs::write(self.file("cut"), "");
         let _ = self.daemon.kill();
         let _ = self.daemon.wait();
     }

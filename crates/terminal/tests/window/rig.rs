@@ -673,9 +673,18 @@ impl Rig {
 
 impl Drop for Rig {
     fn drop(&mut self) {
-        for pid in self.inside() {
-            // Safety: kill takes a pid and a signal; the pids are those that run inside this rig.
-            unsafe { libc_kill(pid, 9) };
+        // Until none is left: a window may start a daemon again while the others are ended.
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let inside = self.inside();
+            if inside.is_empty() || std::time::Instant::now() >= until {
+                break;
+            }
+            for pid in inside {
+                // Safety: kill takes a pid and a signal; the pids are those that run inside this rig.
+                unsafe { libc_kill(pid, 9) };
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
         if let Some(subline) = &mut self.subline {
             let _ = subline.kill();
