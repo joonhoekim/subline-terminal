@@ -54,7 +54,8 @@ fn the_top_springs_back_to_the_first_line() {
     let (x, y) = middle(&s);
     let throw: Vec<(f64, f64)> = (0..=10).map(|i| (x, y - 200.0 + 40.0 * i as f64)).collect();
     rig.touch(&[&throw], 8, true);
-    let rest = win.until("the slide to stop", |s| !s["scrolling"].as_bool().unwrap() && f(&s["scroll_px"]) > 0.0);
+    // The rows come from the daemon once the view is over them.
+    let rest = win.until("the slide to stop", |s| !s["scrolling"].as_bool().unwrap() && f(&s["scroll_px"]) > 0.0 && s["offset"] == s["shown_offset"]);
     let top = f(&rest["history"]) * f(&rest["cell"][1]) * f(&rest["scale"]);
     assert_eq!(f(&rest["scroll_px"]), top);
     assert_eq!(Win::lines(&rest)[0], "$ seq 1 60");
