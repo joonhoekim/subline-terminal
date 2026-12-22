@@ -19,7 +19,7 @@
 
 | 크레이트 | 바이너리 | 맡는 일 |
 | --- | --- | --- |
-| `crates/proto` | — | 데몬과 클라이언트가 맞춰야 하는 것. 프로토콜(메시지와 `VERSION`, 버전이 다른 둘이 함께 쓰는 메시지, 길이를 앞에 붙인 postcard 프레임, 넘기는 배치의 형식, 그림 칸의 표시), 소켓 경로, 클라이언트의 연결(데몬에 붙기·띄우기·핫 리스타트 요청), 다른 기계의 데몬에 ssh로 붙기(중계, `proxy`), 세션에 주는 환경, 명령 줄을 낱말로 읽고 프로그램을 PATH에서 찾는 규칙, 세션 이름 후보, 셸 연동 스크립트 |
+| `crates/proto` | — | 데몬과 클라이언트가 맞춰야 하는 것. 프로토콜(메시지와 `VERSION`, 버전이 다른 둘이 함께 쓰는 메시지, 길이를 앞에 붙인 postcard 프레임, 넘기는 배치의 형식, 그림 칸의 표시), 소켓 경로, 클라이언트의 연결(데몬에 붙기·띄우기·핫 리스타트 요청), 다른 기계의 데몬에 ssh로 붙기(중계, `proxy`), 세션에 주는 환경, 명령 줄을 낱말로 읽고 프로그램을 PATH에서 찾는 규칙, 화면의 링크·주소·파일 경로 찾기(`links.rs`), 세션 이름 후보, 셸 연동 스크립트 |
 | `crates/daemon` | `subline-terminald` | 세션을 소유한다. 아래 표 |
 | `crates/surface` | — (패키지 `subline-terminal-surface`) | 창과 렌더러에 독립적인 화면 조작. 키와 붙여넣기(`keys.rs`), 마우스 보고와 휠(`mouse.rs`), 선택과 복사(`selection.rs`), 스크롤 물리와 기록 위치, 세로 스크롤바 계산(`scroll.rs`), 그림 셀 좌표(`picture.rs`), 결합 글자와 조판(`glyphs.rs`, `font.rs`), 팔레트(`palette.rs`), 셀 도형과 장식(`boxes.rs`, `decoration.rs`) |
 | `crates/core` | — (패키지 `subline-terminal-core`) | 창에 의존하지 않는 core. 창 시스템과 OS의 크레이트를 쓰지 않는 라이브러리다. 아래 표 |
@@ -47,7 +47,7 @@
 | pane의 배치: 배치 방식과 트리, 사각형 셈, 한 pane에서 다른 pane까지 경계를 따라가는 길, docking, 넘기고 보관하는 배치의 형식. `view/`를 모른다 | `panes/`, `rect.rs` |
 | 프레임을 정점으로 만들기, 글자 아틀라스 | `scene/` |
 | 글자와 그리기: 글꼴, 상단 바 아이콘, 그림, 색과 색 테마(`crates/core/colors/`), 터미널의 화면을 칸에 그리기 | `style.rs`, `font.rs`, `boxes.rs`, `picture.rs`, `palette.rs`, `color_themes.rs`, `tui.rs` |
-| 입력: 터미널의 동작과 기본 키, 스크롤바 배치, hints, 링크와 여는 프로그램, 찾기 | `bindings.rs`, `scrollbar.rs`, `hints.rs`, `links.rs`, `opener.rs`, `find.rs` |
+| 입력: 터미널의 동작과 기본 키, 스크롤바 배치, hints, 링크를 여는 프로그램, 찾기 | `bindings.rs`, `scrollbar.rs`, `hints.rs`, `opener.rs`, `find.rs` |
 | 터미널의 화면: 세션 목록과 창을 덮는 페이지, 설정 페이지, 도움말, command palette와 그것이 보이는 기계, 메뉴, 화면의 말 | `picker/`, `settings/`, `help.rs`, `command_palette.rs`, `machines.rs`, `context_menu.rs`, `lang/` |
 | 설정 파일과 스키마, 설정의 이름 붙은 값의 enum | `config.rs`, `edition.rs`, `choice.rs` |
 | 창과 CLI가 함께 쓰는 규칙: 세션의 상태를 짐작하기, 세션을 트리로 늘어놓는 순서, 창이 무엇으로 열리는지와 그 명령 줄, git 작업 트리, 내장 프롬프트와 그 테마(`crates/core/themes/`), 명령 줄의 옵션 읽기 | `activity.rs`, `tree.rs`, `start.rs`, `options.rs`, `worktree.rs`, `prompt.rs` |
@@ -58,7 +58,7 @@
 | 맡는 일 | 자리 |
 | --- | --- |
 | 창을 열지 않는 명령: 세션을 만들고 읽고 끝내기, 상태(`ls --json`, `status`, `say`, `peers`, `wait`), 에이전트의 권한 요청에 답하기(`permissions`, `answer`), 에이전트 인계 메모(`msg`), `hook`, `skill`, `config`, `prompt`, tmux 호환, `attach --here`, 옆에 띄우기, `layout`, `remote`(다른 기계의 데몬에 ssh로) | `cli/` |
-| Wayland의 창(smithay-client-toolkit), GLES, text-input-v3, 클립보드, 포인터 모양, 터치패드 핀치, 분수 배율, 데스크톱의 앱으로 링크 열기 | `platform/linux/` |
+| Wayland의 창(smithay-client-toolkit), GLES, text-input-v3, 클립보드, 포인터 모양, 터치패드 핀치, 분수 배율, 알림(D-Bus, `zbus`), 데스크톱의 앱으로 링크 열기 | `platform/linux/` |
 | AppKit의 창(objc2, 한 프로세스에 창 여럿), Metal, 입력기 클라이언트, 메뉴 막대, 알림 | `platform/macos/` |
 | macOS 호스트에 내장하는 터미널 뷰와 로컬 데몬 연결 | `lib.rs`, `platform/macos/{embedded,local}.rs` |
 | Win32의 창, Direct3D 11, IMM32, 클립보드, 정밀 터치패드 | `platform/windows/` |

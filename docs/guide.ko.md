@@ -68,6 +68,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 지금 세션 (JSON), 지금 세션의 상태 알리기 | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | 다른 세션의 상태와 메모 (이름, 상태, 메모를 탭으로 나눠) | `subline-terminal status --of NAME...` |
 | 다른 세션의 상태가 왜 그런지 (알린 길, 짐작의 규칙, MARK 뒤의 것인지) | `subline-terminal status --of NAME... --why [--since MARK]` |
+| 사용자에게 메시지 보내기, 휴대폰 등으로 (아래 "휴대폰으로 알리기"), 그 시험 | `subline-terminal push [--title TITLE] TEXT`, `subline-terminal push --test` |
 | 같은 git 작업 트리에서 일하는 다른 세션 | `subline-terminal peers [--json]` |
 | 세션들 가운데 하나가(`--all`이면 모두가) 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m] [--exit-code]` |
 | 보낸 글을 프로그램이 받을 때까지 기다리기 (에이전트의 hook이 있어야 한다) | `subline-terminal wait NAME --taken --since MARK [--timeout 1m]` |
@@ -80,7 +81,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 세션에 키 하나 보내기 | `subline-terminal send NAME --key KEY` |
 | 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 줄, `--rows`면 화면의 행 그대로) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | 화면을 색까지 JSON으로 읽기 (`--watch`면 바뀔 때마다 한 줄씩) | `subline-terminal capture NAME --json [-n ROWS] [--watch]` |
-| 휴대폰의 브라우저에서 세션 보기 ([아래](#휴대폰에서-보기-serve)) | `subline-terminal serve [--input]` |
+| 휴대폰의 브라우저에서 세션 보기 ([아래](#휴대폰에서-보기-serve)) | `subline-terminal serve [--input] [--answer]` |
 | 세션에서 친 명령들 (종료 코드, 걸린 시간, 명령) | `subline-terminal history NAME` |
 | 세션에서 한 줄 실행하고 끝나기를 기다리기 | `subline-terminal exec NAME -- COMMAND...` |
 | 데몬을 디스크의 새 버전으로 바꾸기 | `subline-terminal daemon restart` |
@@ -317,6 +318,52 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 
 끝난 명령 알림: 셸의 명령이 `notify.command_after`초(기본 30, 0이면 끔)보다 오래 걸려 끝나면, 창에 포커스가 없거나 그 세션이 포커스된 pane의 것이 아닐 때 알림을 띄운다(세션 이름, 명령, 종료 코드, 걸린 시간). 셸 연동이 있는 세션에서만 된다.
 
+알림을 누르면 그 세션을 보이는 창이 앞으로 오고, 보이는 창이 없으면 새 창이 그 세션을 연다(Linux와 macOS).
+
+세션 상태 알림: 세션이 답을 기다리게 되거나, 일을 마치거나, 오류로 멈추면 알림을 띄운다(세션 이름, 상태, 걸린 시간, 프로그램이 준 메모). 그 세션을 보고 있으면 띄우지 않고, 프로그램이 그 순간에 직접 알림을 보냈으면 다시 알리지 않는다.
+
+- `notify.states`: `off`(띄우지 않음), `waiting`(답을 기다릴 때만), `waiting-done`(기본, 마치거나 오류로 멈췄을 때도).
+- `notify.done_after`: 이보다 짧게 걸린 일은 마쳐도 알리지 않는다(초, 기본 30, 0이면 모두). 오류는 언제나 알린다.
+- `notify.workers`: 다른 세션이 띄운 세션의 상태도 알린다(기본 `false`). 끄면 그 세션을 띄운 쪽만 안다.
+
+잠들지 않기: `power.keep_awake = true`로 두면 에이전트가 일하는 동안 컴퓨터가 스스로 잠들지 않는다(기본 `false`). 창을 모두 닫아도 되고, 화면은 꺼질 수 있다. 마지막 세션이 일을 마치고 30초가 지나면 풀린다. 10분 동안 아무 출력도 알림도 없는 세션은 일하는 것으로 세지 않는다. 덮개를 닫거나 절전을 고르면 그대로 잠든다. Linux는 `systemd-inhibit`(`idle` 잠금이며, 이것을 따르지 않는 데스크톱은 자기 설정대로 잠든다), macOS는 `caffeinate`를 쓰고, 하지 못하면 창의 줄에 까닭을 알린다. 설정은 세션이 도는 컴퓨터의 것을 따른다.
+
+### 휴대폰으로 알리기
+
+창이 하나도 없어도 메시지를 받으려면 `push.command`에 보내는 명령을 적는다. 세션이 답을 기다리거나 일을 마치거나 오류로 멈추면 데몬이 이 명령을 실행한다. 정하지 않으면 아무것도 보내지 않는다.
+
+**컴퓨터 밖으로 나가는 것**: 세션 이름, 상태, 그리고 프로그램이 상태와 함께 준 메모다. `subline-terminal push`로 보낸 메시지는 그 제목과 글이 나간다. 화면의 내용은 보내지 않는다. 다만 메모에는 에이전트가 적은 글이 들어갈 수 있다. 어디로 가는지는 적은 명령이 정한다.
+
+[ntfy](https://ntfy.sh)로 보내는 예. 휴대폰의 ntfy 앱에서 같은 주제를 구독한다. 주제 이름을 아는 사람은 누구나 읽을 수 있으므로 짐작하기 어려운 이름을 쓴다.
+
+```toml
+[push]
+command = ["curl", "-fsS", "--max-time", "15", "-H", "Title: {title}", "--data-raw", "{text}", "https://ntfy.sh/바꿀-주제-이름"]
+```
+
+직접 만든 스크립트로 보내는 예. 메시지는 표준 입력으로 JSON 한 줄(`title`, `text`, `state`, `session`)이 온다.
+
+```toml
+[push]
+command = ["/home/me/bin/tell-me"]
+```
+
+```sh
+#!/bin/sh
+# 메시지를 파일에 덧붙인다. 이 자리에 원하는 서비스를 부르는 명령을 적는다.
+jq -r '"\(.title): \(.text)"' >> "$HOME/messages.txt"
+```
+
+- 인자의 `{title}`, `{text}`, `{state}`, `{session}`은 메시지의 것으로 바뀐다. 환경 변수 `SUBLINE_TERMINAL_PUSH_TITLE`, `_TEXT`, `_STATE`, `_SESSION`에도 같은 것이 있다. 셸을 거치지 않으므로 `~`나 `$HOME`은 풀리지 않는다.
+- 자리표시자는 위의 예처럼 옵션의 값으로 넣거나, 프로그램이 받는다면 `--` 뒤에 둔다. 그러지 않으면 `-`로 시작하는 세션 이름이나 메모를 옵션으로 읽는다.
+- `curl`에는 `-d`가 아니라 `--data-raw`를 쓴다. `-d`는 `@`로 시작하는 글을 파일 이름으로 읽는다.
+- `push.states`: `off`, `waiting`, `waiting-done`(기본). `push.when`: `away`(기본, 창 앞에 사람이 없을 때만 보냄), `always`. `notify.done_after`와 `notify.workers`도 따른다.
+- `push.away_after`: 포커스가 있는 창이라도 이만큼 키, 포인터, 터치 입력이 없으면 자리를 비운 것으로 본다(분, 1~120, 기본 3). 포커스가 있는 창이 없으면 바로 자리를 비운 것으로 본다. 자리에 있는 것으로 보일 때 된 상태가, 자리를 비운 것으로 바뀔 때까지 그대로면 그때 한 번 보낸다.
+- 설정이 맞는지는 `subline-terminal push --test`로 확인한다. 보내지 못하면 까닭을 말하고 1로 끝난다.
+- 프로그램이나 스크립트는 `subline-terminal push [--title 제목] 글`로 자기 메시지를 보낸다.
+- 1분에 열 개까지 보내고, 나머지는 하나로 합쳐 보낸다. 명령은 20초 안에 끝나야 한다. 상태를 보내지 못하면 창의 줄에 까닭을 알린다.
+- 설정은 세션이 도는 컴퓨터의 것을 따른다.
+
 bracketed paste를 켠 셸이나 대화 프로그램의 입력란에서 Shift+Enter를 누르면 줄바꿈 하나를 붙여넣는다. Enter는 그대로 입력을 전송한다. slc 안에서도 같다. 대체 화면에서는 터미널이 대화 프로그램으로 인식할 때만 붙여넣는다. kitty 키보드 프로토콜을 쓰는 프로그램은 Shift+Enter를 직접 처리한다. bracketed paste가 꺼져 있으면 Shift+Enter도 Enter처럼 동작할 수 있다. 이 단축키를 끄려면 `input.shift_enter_newline = false`로 설정한다.
 
 붙여넣기: 여러 행의 글을 bracketed paste를 켜지 않은 프로그램에 붙이면(행마다 실행될 수 있다) 문맥 줄에 몇 행인지와 첫 행을 보이고 묻는다. Enter는 붙이고 다른 키는 그만둔다. `paste.confirm`으로 바꾼다: `unbracketed`(기본), `multiline`(늘 묻는다), `never`. 탭과 줄바꿈 말고의 제어 문자는 붙이지 않는다. 가운데 클릭은 묻지 않는다.
@@ -441,6 +488,7 @@ Ctrl+클릭(손가락은 길게 눌러 [링크 열기])이 화면의 글을 연�
   file = "code --goto {}:{line}:{col}"   # VS Code
   # file = "zed {}:{line}:{col}"
   ```
+- slc 안의 포커스된 터미널에서는 파일 경로의 Ctrl+클릭이 slc의 탭으로 그 파일을 연다.
 - `ssh`나 `mosh`가 돌고 있는 세션에서는 세션의 폴더에서 찾지 않는다(글은 다른 기계의 것이다).
 - 키로 고르기(Ctrl+Shift+E, macOS는 Cmd+Shift+E도): 보이는 화면의 링크, 파일 경로, git 해시(16진수 7~40자. 숫자뿐이거나 글자뿐인 것은 뺀다)마다 바로 앞 칸에 글자 라벨이 붙고 상자로 둘러진다(행의 처음이라 앞에 칸이 없으면 라벨이 있는 동안 화면이 한두 칸 오른쪽으로 밀린다)(`a s d f g h j k l`, 아홉을 넘으면 두 글자). 그 글자를 치면 링크와 경로는 열고 해시는 복사한다. Shift와 함께 치면 무엇이든 복사한다(경로는 전체 경로로). 다른 키는 그만둔다. 모양은 `hints.style`(`box` 상자, 기본 / `underline` 밑줄만 / `label` 라벨만), 색은 `hints.color`(`yellow` 기본, `red`·`green`·`blue`·`magenta`·`cyan`: 색 테마의 그 색을 따른다)로 바꾼다.
 
@@ -475,7 +523,7 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 - 그 세션에 입력하고 아직 보내지 않은 글이 있으면 섞지 않는다. Claude Code에서는 그 글을 잠시 치워 두었다가 되돌려 놓고, 다른 프로그램에서는 그 글을 보내거나 지울 때까지(최대 1분) 기다린다. `--now`를 붙이거나 설정에서 `agents.drafts = "ignore"`로 하면 바로 친다([에이전트에게 제공하는 것](design/agents.ko.md#사용자가-입력하던-글)).
 - 친 뒤 stderr에 `NAME<탭>WORD` 한 행으로 무엇을 보았는지 알린다. `typed`는 세션이 쉬고 있었다는 것, `typed-busy`는 바빴다는 것(글이 입력 칸에서 기다릴 수 있다), `waited-draft`는 사용자가 입력하던 글을 기다렸다는 것이다. 같은 글이 이미 입력 칸에 보이면(커서가 있는 행에) 그것도 한 행 알린다. stdout에는 `--mark`의 시각만 찍으므로 `mark=$(send … --mark)`는 그대로 쓴다([에이전트에게 제공하는 것](design/agents.ko.md#send가-본-것)).
 
-사용자가 입력하던 글이 있으면 `--enter`는 그 글이 없어지기를 기다린다. `--no-wait`를 더하면 기다리지 않고, 아무것도 치지 않은 채 3으로 끝난다.
+사용자가 입력하던 글이 있으면 `--enter`는 그 글이 없어지기를 기다린다. 1분이 지나도 남아 있으면 아무것도 치지 않고 3으로 끝난다. `--no-wait`를 더하면 기다리지 않고 바로 3으로 끝난다.
 
 `send NAME --key KEY`는 키 하나를 그 프로그램이 청한 방식대로 보낸다. KEY는 `enter`, `esc`, `tab`, `shift-tab`, `up`, `down`, `left`, `right`, `ctrl-c`다.
 
@@ -496,6 +544,8 @@ subline-terminal answer 12 deny "make를 써라"          # 거절하고 까닭�
 subline-terminal answer 14 choose Blue                # 질문에 답한다. 질문이 여럿이면 답도 그만큼
 subline-terminal permissions --watch                  # 요청이 오고 닫힐 때마다 JSON 한 줄
 ```
+
+휴대폰에서는 [`serve --answer`의 페이지](#휴대폰에서-보기-serve)에서 답한다.
 
 - 에이전트의 화면에서도 그대로 답할 수 있다. 먼저 온 답이 쓰이고, 그 뒤의 `answer`는 오류로 끝난다.
 - 9분 30초 동안 아무도 답하지 않으면 요청은 닫히고, 에이전트의 화면만 기다린다.
@@ -868,6 +918,7 @@ subline-terminal remote myserver ls              # 그 기계의 세션 목록
 ```sh
 subline-terminal serve                 # 읽기만
 subline-terminal serve --input         # 글과 키도 보낸다
+subline-terminal serve --answer        # 에이전트의 권한 요청에 답한다 (--input과 함께 쓸 수 있다)
 ```
 
 띄우면 링크와 QR 코드가 나온다. 휴대폰에서 10분 안에 한 번 열면 그 브라우저가 30일 동안 들어온다. 목록은 사이드바의 순서 그대로이고, 세션을 누르면 화면과 스크롤백이 보인다. 휴대폰으로 보아도 책상에 있는 창의 크기와 새 출력 표시는 그대로다.
@@ -881,11 +932,13 @@ subline-terminal serve --input         # 글과 키도 보낸다
 
 | 하려는 것 | 명령 |
 | --- | --- |
-| 기기 하나 더 들이기 (`--read-only`면 읽기만) | `subline-terminal serve pair [--read-only]` |
-| 들어온 기기 보기 | `subline-terminal serve devices` |
+| 기기 하나 더 들이기 (`serve`를 띄울 때 준 권한 모두, 적으면 적은 것만, `--read-only`면 읽기만) | `subline-terminal serve pair [--read-only \| [--input] [--answer]]` |
+| 들어온 기기와 그 권한 보기 | `subline-terminal serve devices` |
 | 기기 내보내기 | `subline-terminal serve revoke (NUMBER \| --all)` |
 
 - `--input`으로 들인 기기는 모든 세션에 입력할 수 있다. 셸을 넘기는 것과 같으므로 휴대폰을 잃으면 `serve revoke`로 내보낸다.
+- `--answer`로 띄우고 [`agents.hold_permissions`](#권한-요청에-밖에서-답하기)를 켜 두면, 에이전트가 허락을 청하는 세션의 입력 칸 위에 카드가 나온다. 청하는 것이 모두 보이고, 허락하거나 이유를 써서 거절하거나 질문에 답하는 단추가 있다. 끝까지 스크롤해야 허락할 수 있다. 다른 곳에서 먼저 답했으면 어떻게 끝났는지 페이지가 알린다. `--answer`가 없으면 카드에 단추가 없다.
+- 답할 수 있는 휴대폰을 잃으면, 주운 사람이 에이전트의 요청을 허락하고 할 일을 시킬 수 있다. 이것도 내보내고, 에이전트에 남은 권한을 살펴본다.
 - 책상에서 치다 만 글이 있는 세션에 보내면 페이지가 먼저 묻는다.
 - 페이지가 가려지면 연결을 닫고, 다시 보이면 이어진다. 알림은 보내지 않는다.
 
@@ -995,7 +1048,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 - 에디션의 글꼴은 별도로 준비한다. Classic은 D2Coding, Editorial과 Editorial Night는 Iosevka와 Baskerville, Workstation과 Gameboy는 NeoDunggeunmo, Workstation Day는 GalmuriMono11을 쓴다. Silence, Garden, Instrument는 본문에 Iosevka를, 제목에 각각 Helvetica Neue, Georgia, Avenir Next를 쓴다. 시스템에 설치하거나 `config.toml` 옆의 `fonts` 폴더에 글꼴 파일을 넣고 앱을 다시 연다. 없는 글꼴은 다른 글꼴로 표시한다.
 - 제목에 다른 글꼴을 쓰려면 `ui.font`에서 Enter를 누른다. 비례폭을 포함한 모든 글꼴이 보인다. Enter로 적용하고, 본문 글꼴로 돌아가려면 맨 위의 “터미널 그리드”를 고른다. `ui.scale`은 제목 크기의 배율이다. `editorial`과 `workstation` 사이드바에서는 스타일의 기본 크기를 기준으로 모든 글자를 조정한다.
 - `language`: `auto`(기본)는 `LC_ALL`, `LC_MESSAGES`, `LANG` 순으로 처음 있는 값을 본다(ko, ja, 그 밖은 영어). 설정의 설명(`config schema`)과 CLI의 말은 영어다.
-- 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다), `window.topbar`(상단바를 보일지, 기본 `true`), `wrap`(긴 줄을 다음 행으로 접을지, 기본 `true`), `notify.command_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color`(위의 해당 절).
+- 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다), `window.topbar`(상단바를 보일지, 기본 `true`), `wrap`(긴 줄을 다음 행으로 접을지, 기본 `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `push.away_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color`(위의 해당 절).
 
 ### 파일과 환경 변수
 

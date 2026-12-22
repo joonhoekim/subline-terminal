@@ -73,6 +73,11 @@ impl View {
             Notice::Layouts(batch) => self.took(batch),
             Notice::Error(err) => self.refused(err, self.panes.focus),
             Notice::CommandEnded { name, command, status, ms } => self.command_ended(name, command, status, ms),
+            Notice::State { name, state, note, ran_ms, worker, .. } => self.state_told(None, name, (state, note), ran_ms, worker),
+            Notice::Trouble(why) => self.failed(why),
+            Notice::Unshown { name, token } => {
+                self.shared.out.push(Effect::NewWindow { args: vec!["attach".into(), name], cwd: None, token });
+            }
             Notice::Redrawn(done) => {
                 if let Some(page) = &mut self.page {
                     page.redrawn(done);
@@ -88,8 +93,9 @@ impl View {
             // A session no window shows asked for a notification: told even while this window
             // has the keys, since it is not what the window shows.
             Notice::Elsewhere { name, title, body } => {
+                let session = self.told_of(&name);
                 let title = if title.is_empty() { name } else { format!("{name}: {title}") };
-                self.shared.out.push(Effect::Notify { title, body });
+                self.shared.out.push(Effect::Notify { title, body, session });
             }
             _ => {}
         }
@@ -156,6 +162,8 @@ impl View {
                 self.refused(err, id);
             }
             Notice::CommandEnded { name, command, status, ms } => self.command_ended(name, command, status, ms),
+            Notice::State { name, state, note, ran_ms, worker, .. } => self.state_told(Some(id), name, (state, note), ran_ms, worker),
+            Notice::Raise { token } => self.raised(id, token),
             Notice::Cwd(cwd) => self.cwd_came(id, cwd),
             Notice::Notify { title, body } => self.notify(id, title, body),
             Notice::Bell => self.notify(id, String::new(), lang::t().bell.into()),
@@ -201,7 +209,32 @@ impl View {
                 Some(0) | None => "✓".to_owned(),
                 Some(code) => format!("✕ {code}"),
             };
-            self.shared.out.push(Effect::Notify { title: name, body: format!("{command} · {how} · {}", took(ms)) });
+            let session = self.told_of(&name);
+            self.shared.out.push(Effect::Notify { title: name, body: format!("{command} · {how} · {}", took(ms)), session });
+        }
+    }
+
+    /// Session `name`, which pane `pane` shows when one does, came to a state and stayed there,
+    /// nobody looking at it: told as the settings say.
+    fn state_told(&mut self, pane: Option<PaneId>, name: String, (state, note): (Activity, String), ran_ms: Option<u64>, worker: bool) {
+        let config = &self.shared.config;
+        if (worker && !config.notify_workers) || !config.notify_states.tells(state, ran_ms, (config.done_after as f64 * 1000.0) as u64) {
+            return;
+        }
+        let what = match state {
+            Activity::Waiting => lang::t().state_waiting,
+            Activity::Error => lang::t().state_error,
+            _ => lang::t().state_done,
+        };
+        let ran = ran_ms.filter(|_| state != Activity::Waiting).map(took);
+        let body: Vec<String> = [Some(what.to_owned()), ran, Some(note).filter(|n| !n.is_empty())].into_iter().flatten().collect();
+        let body = body.join(" · ");
+        match pane {
+            Some(id) => self.notify(id, name, body),
+            None => {
+                let session = self.told_of(&name);
+                self.shared.out.push(Effect::Notify { title: name, body, session });
+            }
         }
     }
 
@@ -217,7 +250,7 @@ impl View {
             picker::Choice::Attach(name) => self.go_to(name),
             picker::Choice::Open(name) => {
                 let args = self.open_args(&name);
-                self.shared.out.push(Effect::NewWindow { args, cwd: None });
+                self.shared.out.push(Effect::NewWindow { args, cwd: None, token: None });
                 self.fold_viewed(std::slice::from_ref(&name));
                 if current.is_some() {
                     self.page = None;

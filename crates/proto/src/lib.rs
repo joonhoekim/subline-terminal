@@ -13,18 +13,22 @@
 //! - [`log`]: the private file each program writes its errors to;
 //! - [`program`]: a command line as its words and a program found on PATH, by the one rule both
 //!   sides read the settings' and the requests' commands with;
+//! - [`links`]: the links, addresses and file paths of a screen, found by the one rule the window
+//!   and the workbench share;
 //! - [`shell_integration`]: the scripts the daemon gives the shells it starts, which the command
 //!   line also prints.
 
 pub mod activity;
 pub mod client;
 pub mod env;
+pub mod links;
 pub mod log;
 pub mod names;
 pub mod paths;
 pub mod program;
 pub mod relay;
 pub mod remote;
+pub mod settings;
 pub mod shell_integration;
 pub mod web_wait;
 mod wire;
@@ -35,7 +39,7 @@ pub const PARKS_DRAFTS: &str = "claude";
 
 pub use wire::{
     AGENTS, Act, Activity, Agent, Cell, Choice, Color, Colors, Command, Cursor, CursorShape, Decision, Exit, IMAGE_CELL, ImageRef, Listener, LockInfo, Locker,
-    Match, MessageKind, Modes, Notice, Over, PERMISSION_MS, Pending, Permission, Progress, ProgressKind, Question, RESET, Redrawn, Request, Rgb, Rows,
+    Match, MessageKind, Modes, Notice, Over, PERMISSION_MS, Pending, Permission, Progress, ProgressKind, Pushed, Question, RESET, Redrawn, Request, Rgb, Rows,
     SavedLayout, Screen, SessionId, SessionInfo, SessionLock, Size, Status, Stream, TAIL_LINES, Target, Teller, Telling, Ticket, Told, VERSION, compat, flags,
     image, kitty, layout, read, write,
 };

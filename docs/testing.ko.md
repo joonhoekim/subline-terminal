@@ -186,7 +186,7 @@ cargo build
 nix shell nixpkgs#chromium nixpkgs#nodejs -c node tools/web-check.mjs
 ```
 
-`tools/web-check.mjs`는 따로 띄운 데몬과 세션, `serve`, 창 없는 Chromium으로 [휴대폰의 페이지](design/web.ko.md)를 확인한다. 기기 들이기, 목록과 화면, 두 칸 글자의 너비, 한글 조합과 키, 위를 읽는 동안의 자리, 가려진 페이지와 다시 연결하기, 내보내기를 실제 브라우저에서 해 보고 어긋나면 실패로 끝난다. 그림은 `target/web-check/`(인자로 폴더를 주면 거기)에 휴대폰과 태블릿 크기, 라이트와 다크로 남으므로 열어 본다. `$CHROMIUM`으로 다른 브라우저를 준다. CI는 돌리지 않는다.
+`tools/web-check.mjs`는 따로 띄운 데몬과 세션, `serve`, 창 없는 Chromium으로 [휴대폰의 페이지](design/web.ko.md)를 확인한다. 기기 들이기, 목록과 화면, 두 칸 글자의 너비, 한글 조합과 키, 위를 읽는 동안의 자리, 가려진 페이지와 다시 연결하기, 내보내기와, hook이 연 권한 요청에 답하기(명령을 숨긴 요청, 두 번 누르기, 늦은 답, 프로그램이 그린 카드)를 실제 브라우저에서 해 보고 어긋나면 실패로 끝난다. 그림은 `target/web-check/`(인자로 폴더를 주면 거기)에 휴대폰과 태블릿 크기, 라이트와 다크로 남으므로 열어 본다. `$CHROMIUM`으로 다른 브라우저를 준다. CI는 돌리지 않는다.
 
 요청의 거절, 권한, 한도는 `crates/gateway/tests/serve.rs`가 요청을 직접 써서 확인한다. 화면 키보드와 휴대폰의 입력기는 실제 기기에서 본다.
 

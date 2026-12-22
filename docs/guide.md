@@ -68,6 +68,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | The current session (JSON), telling the current session's status | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | The status and the note of other sessions (the name, the status and the note, separated by tabs) | `subline-terminal status --of NAME...` |
 | Why the status of other sessions is so (what told it, the guessing rule, whether it is after MARK) | `subline-terminal status --of NAME... --why [--since MARK]` |
+| Sending the user a message, to a phone for one ("Telling your phone" below), a test of that | `subline-terminal push [--title TITLE] TEXT`, `subline-terminal push --test` |
 | The other sessions working in the same git work tree | `subline-terminal peers [--json]` |
 | Waiting for one of several sessions (with `--all`, all of them) to come to a status | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m] [--exit-code]` |
 | Waiting until the program took the text sent (needs the agent's hook) | `subline-terminal wait NAME --taken --since MARK [--timeout 1m]` |
@@ -80,7 +81,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Sending one key to a session | `subline-terminal send NAME --key KEY` |
 | Reading a session's text (the scrollback too, with `-n` that many of the last lines, with `--rows` the screen's rows as they are) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | Reading the screen with its colours as JSON (with `--watch` a line each time it changes) | `subline-terminal capture NAME --json [-n ROWS] [--watch]` |
-| Seeing the sessions in a phone's browser ([below](#seeing-the-sessions-from-a-phone-serve)) | `subline-terminal serve [--input]` |
+| Seeing the sessions in a phone's browser ([below](#seeing-the-sessions-from-a-phone-serve)) | `subline-terminal serve [--input] [--answer]` |
 | The commands typed in a session (the exit code, the time taken, the command) | `subline-terminal history NAME` |
 | Running one line in a session and waiting for it to end | `subline-terminal exec NAME -- COMMAND...` |
 | Replacing the daemon with the new version on the disk | `subline-terminal daemon restart` |
@@ -317,6 +318,52 @@ Selecting with the keyboard (Ctrl+Shift+Space): a selection cursor appears on th
 
 Telling when a command ends: when a command of the shell ends after taking longer than `notify.command_after` seconds (default 30, 0 turns it off), a notification is shown when the window has no focus or that session is not the focused pane's (the session's name, the command, the exit code, the time taken). It works only in sessions with the shell integration.
 
+Clicking a notification brings the window that shows its session to the front, and when none shows it, a new window opens the session (Linux and macOS).
+
+Telling of sessions' states: when a session comes to wait for you, finishes or stops on an error, a notification is shown (the session's name, the state, the time taken, the note the program gave). It is not shown while you are looking at that session, and a program that sent its own notification at that moment is not told of twice.
+
+- `notify.states`: `off` (none), `waiting` (only when one waits for you), `waiting-done` (the default, also when one finished or stopped on an error).
+- `notify.done_after`: work that took less than this is not told when it finishes (seconds, default 30, 0 tells of all). An error is always told.
+- `notify.workers`: the states of sessions that another session started are told too (default `false`). Off, only the session that started them knows.
+
+Staying awake: with `power.keep_awake = true` the computer does not go to sleep by itself while an agent works (default `false`). Every window may be closed, and the screen may turn off. It ends 30 seconds after the last session finished. A session with no output and nothing told for 10 minutes does not count as at work. Closing the lid or choosing sleep still puts it to sleep. Linux uses `systemd-inhibit` (its `idle` lock, which a desktop has to heed: one that does not still sleeps by its own setting) and macOS `caffeinate`, and when that cannot be done a window's line says why. The setting is that of the computer the sessions run on.
+
+### Telling your phone
+
+To get messages with no window open, put the command that sends them in `push.command`. The daemon runs it when a session waits for you, finishes or stops on an error. When it is not set, nothing is sent.
+
+**What leaves the machine**: the session's name, its state, and the note the program gave with it. Of a message sent with `subline-terminal push`, its title and text. What is on the screen is never sent. The note may hold text an agent wrote, though. Where it goes is up to the command you write.
+
+An example that sends with [ntfy](https://ntfy.sh). Subscribe to the same topic in the ntfy app on the phone. Anyone who knows the topic's name can read it, so use one that is hard to guess.
+
+```toml
+[push]
+command = ["curl", "-fsS", "--max-time", "15", "-H", "Title: {title}", "--data-raw", "{text}", "https://ntfy.sh/YOUR-TOPIC-NAME"]
+```
+
+An example that sends with a script of your own. The message comes on standard input as one line of JSON (`title`, `text`, `state`, `session`).
+
+```toml
+[push]
+command = ["/home/me/bin/tell-me"]
+```
+
+```sh
+#!/bin/sh
+# Adds the message to a file. Put the command that calls the service you want here.
+jq -r '"\(.title): \(.text)"' >> "$HOME/messages.txt"
+```
+
+- `{title}`, `{text}`, `{state}` and `{session}` in an argument become the message's. The environment variables `SUBLINE_TERMINAL_PUSH_TITLE`, `_TEXT`, `_STATE` and `_SESSION` have the same. There is no shell in between, so `~` and `$HOME` are not expanded.
+- Put a placeholder after an option, as above, or after `--` where the program takes that: a session's name or a note that starts with `-` is read as an option otherwise.
+- Give `curl` `--data-raw`, not `-d`, which reads a text that starts with `@` as a file's name.
+- `push.states`: `off`, `waiting`, `waiting-done` (the default). `push.when`: `away` (the default, sent only while nobody is at a window), `always`. `notify.done_after` and `notify.workers` hold here too.
+- `push.away_after`: a focused window that got no key, pointer or touch for this long has nobody at it (minutes, 1 to 120, default 3). With no window focused you count as away at once. A state that came while you seemed to be there and still lasts when you turn out to be away is sent then, once.
+- `subline-terminal push --test` checks the setting. When the message cannot be sent, it says why and ends with 1.
+- A program or a script sends a message of its own with `subline-terminal push [--title TITLE] TEXT`.
+- Up to ten are sent in a minute, and the rest merged into one. The command has 20 seconds. When a state could not be sent, a window's line says why.
+- The settings are those of the computer the sessions run on.
+
 At a shell or chat prompt that accepts bracketed paste, Shift+Enter pastes a single newline. Enter still submits the text. This also works in slc. On the alternate screen, only recognised chat programs get the paste. Programs that use the kitty keyboard protocol handle Shift+Enter themselves. Where bracketed paste is off, Shift+Enter can still act like Enter. Set `input.shift_enter_newline = false` to turn off the shortcut.
 
 Paste: when text of several rows is pasted into a program that has not turned bracketed paste on (each row may be run), the context line shows how many rows there are and the first row, and asks. Enter pastes and any other key stops it. `paste.confirm` changes it: `unbracketed` (default), `multiline` (always asks), `never`. Control characters other than tab and newline are not pasted. A middle click does not ask.
@@ -441,6 +488,7 @@ Ctrl+click (with a finger, a long press and [Open link]) opens text on the scree
   file = "code --goto {}:{line}:{col}"   # VS Code
   # file = "zed {}:{line}:{col}"
   ```
+- In a focused terminal of slc, Ctrl+click on a file path opens the file in a tab of slc.
 - In a session where `ssh` or `mosh` is running, it is not looked for in the session's folder (the text is another machine's).
 - Choosing with the keys (Ctrl+Shift+E, on macOS also Cmd+Shift+E): every link, file path and git hash (7–40 hexadecimal characters. Those that are digits only or letters only are left out) on the visible screen gets a letter label in the cell right before it and a box round it (at the start of a row, where there is no cell before it, the screen is pushed a cell or two to the right while the labels are there) (`a s d f g h j k l`, two letters past nine). Typing that letter opens links and paths and copies hashes. Typed with Shift it copies whatever it is (a path as its whole path). Any other key stops it. The shape is changed with `hints.style` (`box` a box, the default / `underline` an underline only / `label` the label only) and the colour with `hints.color` (`yellow` the default, `red`, `green`, `blue`, `magenta`, `cyan`: it follows that colour of the colour theme).
 
@@ -475,7 +523,7 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 - Text you have typed into that session and not sent is not mixed with it. In Claude Code the text is put aside for a moment and brought back; with another program `send` waits until you send or clear it (a minute at most). With `--now`, or `agents.drafts = "ignore"` in the settings, it types at once ([What an agent is given](design/agents.md#text-the-user-is-typing)).
 - Once it has typed, it tells on stderr what it found in one line, `NAME<tab>WORD`: `typed` when the session was at rest, `typed-busy` when it was busy (the text may wait in its input), `waited-draft` when it waited for text the user was typing. When the same text already shows in the input (on the cursor's row) it says so in another line. stdout has only the time of `--mark`, so `mark=$(send … --mark)` stays as it is ([What an agent is given](design/agents.md#what-send-found)).
 
-When there is text the user was typing, `--enter` waits for it to go. With `--no-wait` too, it does not wait: it types nothing and ends with 3.
+When there is text the user was typing, `--enter` waits for it to go. When it is still there after a minute, `send` types nothing and ends with 3. With `--no-wait` too, it does not wait, and ends with 3 at once.
 
 `send NAME --key KEY` sends one key, in the way that program asked for. KEY is `enter`, `esc`, `tab`, `shift-tab`, `up`, `down`, `left`, `right` or `ctrl-c`.
 
@@ -496,6 +544,8 @@ subline-terminal answer 12 deny "use make"            # refuses it and says why
 subline-terminal answer 14 choose Blue                # answers a question; as many answers as questions
 subline-terminal permissions --watch                  # a line of JSON as each request comes and goes
 ```
+
+On a phone, answer on [the page of `serve --answer`](#seeing-the-sessions-from-a-phone-serve).
 
 - The agent's own screen can still be answered. The first answer counts, and an `answer` after it is an error.
 - When nobody answers for 9 minutes 30 seconds the request is over, and only the agent's screen waits.
@@ -868,6 +918,7 @@ How it attaches is in [Sessions on another machine](design/remote.md).
 ```sh
 subline-terminal serve                 # reading alone
 subline-terminal serve --input         # text and keys too
+subline-terminal serve --answer        # answers to agents' permission requests (may go with --input)
 ```
 
 It prints a link and a QR code. Opened once on the phone within 10 minutes, the link lets that browser in for 30 days. The list has the sidebar's order, and pressing a session shows its screen and scrollback. Looking from the phone leaves the size of the window on your desk and its mark of new output as they are.
@@ -881,11 +932,13 @@ By default it listens on this machine's `127.0.0.1:7780` only. Two ways to reach
 
 | To do | The command |
 | --- | --- |
-| Let in one more device (with `--read-only` it only reads) | `subline-terminal serve pair [--read-only]` |
-| See the devices let in | `subline-terminal serve devices` |
+| Let in one more device (it may do what `serve` was started with, only what is named, or with `--read-only` only read) | `subline-terminal serve pair [--read-only \| [--input] [--answer]]` |
+| See the devices let in, and what each may do | `subline-terminal serve devices` |
 | Remove a device | `subline-terminal serve revoke (NUMBER \| --all)` |
 
 - A device let in with `--input` can type into every session. That is the same as handing over a shell, so when a phone is lost remove it with `serve revoke`.
+- With `--answer`, and [`agents.hold_permissions`](#answering-a-permission-request-from-elsewhere) on, a session whose agent asks for permission has a card above the input: what it asks in full, and buttons to allow it, deny it with a reason, or answer its question. It can be allowed once you have scrolled to its end. When somebody else was first, the page says how it ended. Without `--answer` the card has no buttons.
+- A lost phone that may answer can allow what your agents ask, and tell them what to do. Remove it too, and look through the permissions the agents have kept.
 - When you send to a session that has text typed at the desk and not sent, the page asks first.
 - A hidden page closes its connection, and goes on when it is seen again. It sends no notifications.
 
@@ -995,7 +1048,7 @@ list-end = "Ctrl+X"       # the keys of each screen are here too
 - Supply the edition fonts separately: D2Coding for Classic, Iosevka and Baskerville for Editorial and Editorial Night, NeoDunggeunmo for Workstation and Gameboy, and GalmuriMono11 for Workstation Day. Silence, Garden and Instrument use Iosevka with Helvetica Neue, Georgia and Avenir Next respectively. Install them on the system or put the font files in `fonts` beside `config.toml` and restart the app. Missing fonts fall back to other families.
 - For a separate typeface for titles, press Enter at `ui.font`. The list includes proportional fonts. Press Enter to apply one or pick “Terminal grid” at the top to go back. `ui.scale` scales titles. In the `editorial` and `workstation` sidebars it scales all text relative to the sizes of that style.
 - `language`: `auto` (the default) looks at the first value there is of `LC_ALL`, `LC_MESSAGES` and `LANG`, in that order (ko, ja, and English for the rest). The settings' descriptions (`config schema`) and the words of the CLI are in English.
-- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color` (in their sections above).
+- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `push.away_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color` (in their sections above).
 
 ### Files and environment variables
 

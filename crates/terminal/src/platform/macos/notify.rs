@@ -1,5 +1,5 @@
 //! Notifications through the User Notifications framework, as the app they come from: a click
-//! on one brings its window forward. Not bundled (`cargo run`), the framework has no app to
+//! on one goes to the session it is of. Not bundled (`cargo run`), the framework has no app to
 //! post as and throws: osascript posts them then.
 
 use std::cell::Cell;
@@ -17,10 +17,14 @@ use objc2_user_notifications::{
 };
 
 use subline_terminal_core::window::spawn_detached;
+use subline_terminal_proto::SessionId;
 
 use super::app;
 
+/// The keys of what a notification keeps for its click.
 const WINDOW: &str = "window";
+const SESSION: &str = "session";
+const NAME: &str = "name";
 
 thread_local! {
     /// Asked for the permission to post, this run.
@@ -43,8 +47,8 @@ pub fn listen(mtm: MainThreadMarker) {
     std::mem::forget(delegate);
 }
 
-/// A notification from window `window`.
-pub fn post(title: &str, body: &str, window: u64) {
+/// A notification from window `window`, of `session` when it is one's.
+pub fn post(title: &str, body: &str, window: u64, session: Option<(SessionId, String)>) {
     if !bundled() {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         let script = format!("display notification {} with title {}", quote(body), quote(title));
@@ -65,11 +69,20 @@ pub fn post(title: &str, body: &str, window: u64) {
     let content = UNMutableNotificationContent::new();
     content.setTitle(&NSString::from_str(title));
     content.setBody(&NSString::from_str(body));
-    let key = NSString::from_str(WINDOW);
-    let id = NSNumber::new_u64(window);
-    let info = NSDictionary::<NSString, AnyObject>::from_slices(&[&*key], &[&*id as &AnyObject]);
-    // Safety: a dictionary of a string to a number, property-list values as userInfo wants; its
-    // keys are objects as any dictionary's are.
+    let [window_key, session_key, name_key] = [WINDOW, SESSION, NAME].map(NSString::from_str);
+    let window = NSNumber::new_u64(window);
+    let info = match session {
+        Some((id, name)) => {
+            let (id, name) = (NSNumber::new_u64(id.0), NSString::from_str(&name));
+            NSDictionary::<NSString, AnyObject>::from_slices(
+                &[&*window_key, &*session_key, &*name_key],
+                &[&*window as &AnyObject, &*id as &AnyObject, &*name as &AnyObject],
+            )
+        }
+        None => NSDictionary::<NSString, AnyObject>::from_slices(&[&*window_key], &[&*window as &AnyObject]),
+    };
+    // Safety: a dictionary of strings to numbers and strings, property-list values as userInfo
+    // wants; its keys are objects as any dictionary's are.
     unsafe { content.setUserInfo(&Retained::cast_unchecked::<NSDictionary>(info)) };
     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSUUID::UUID().UUIDString(), &content, None);
     let added = RcBlock::new(|error: *mut NSError| {
@@ -99,13 +112,15 @@ define_class!(
             done.call((UNNotificationPresentationOptions::Banner | UNNotificationPresentationOptions::List | UNNotificationPresentationOptions::Sound,));
         }
 
-        /// Clicked: its window comes forward.
+        /// Clicked: its session comes forward, in the window that shows it.
         #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
         fn did_receive(&self, _: &UNUserNotificationCenter, response: &UNNotificationResponse, done: &block2::DynBlock<dyn Fn()>) {
             let info = response.notification().request().content().userInfo();
-            let window = info.objectForKey(&NSString::from_str(WINDOW)).and_then(|n| n.downcast::<NSNumber>().ok()).map(|n| n.as_u64());
-            if let Some(window) = window {
-                app(move |app| app.bring(window));
+            let number = |key| info.objectForKey(&NSString::from_str(key)).and_then(|n| n.downcast::<NSNumber>().ok()).map(|n| n.as_u64());
+            let name = info.objectForKey(&NSString::from_str(NAME)).and_then(|n| n.downcast::<NSString>().ok()).map(|n| n.to_string());
+            if let Some(window) = number(WINDOW) {
+                let session = number(SESSION).map(SessionId).zip(name);
+                app(move |app| app.clicked(window, session));
             }
             done.call(());
         }

@@ -15,6 +15,7 @@ pub mod names;
 pub mod peers;
 pub mod permissions;
 pub mod prompt;
+pub mod push;
 pub mod remote;
 pub mod screen;
 pub mod serve;

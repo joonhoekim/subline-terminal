@@ -3,6 +3,8 @@
 //! to it gets the screen it looks at and sends what is typed.
 
 mod answers;
+mod attention;
+mod awake;
 mod daemon;
 mod draft;
 mod dump;
@@ -18,10 +20,12 @@ mod pictures;
 mod program;
 #[cfg_attr(windows, path = "pty_windows.rs")]
 mod pty;
+mod push;
 mod scan;
 mod screen;
 mod server;
 mod session;
+mod settings;
 mod shell;
 mod sync;
 mod tap;

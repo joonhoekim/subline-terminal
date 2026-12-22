@@ -109,7 +109,62 @@ h1, h2 { font-weight: 650; letter-spacing: -.01em; }
 #screen a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 #newest { position: absolute; right: 12px; bottom: 12px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--fg); color: var(--bg); font-weight: 600; font-size: 14px; }
 
-/* Answering. What asks for an answer of its own (a card) goes above this form in #session. */
+/* What an agent asks: the words of the agent are in #ask-body alone, which scrolls. */
+#ask { flex: 0 1 auto; min-height: 0; max-height: min(calc(var(--height) * .62), calc(var(--height) - 180px)); display: flex; flex-direction: column; border-top: 3px solid var(--c3); background: color-mix(in srgb, var(--c3) 7%, var(--bg)); }
+/* With nothing under it, its buttons stay clear of where the phone takes a swipe for itself. */
+#ask:not(:has(~ :is(#reply, #reads):not([hidden]))) { padding-bottom: env(safe-area-inset-bottom); }
+#ask > header { flex: none; display: flex; align-items: center; padding-left: 16px; }
+#ask-title { flex: 1; font-size: 15px; font-weight: 650; line-height: 1.25; }
+#ask-fold { min-width: 52px; min-height: 44px; display: grid; place-items: center; }
+#ask.folded #ask-fold svg { transform: rotate(180deg); }
+#ask.folded #ask-rest { display: none; }
+#ask-rest { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 12px 12px; }
+#ask-body { flex: 1 1 auto; min-height: 64px; overflow: hidden auto; overscroll-behavior: contain; background: var(--bg); border: 1px solid var(--faint); border-radius: 8px; padding: 10px 12px; font-size: 15px; }
+.ask-who, .ask-name, .ask-question legend, .ask-option { overflow-wrap: anywhere; }
+.ask-who { color: var(--quiet); }
+.ask-who b { color: var(--fg); font-family: var(--mono); font-size: 14px; }
+.ask-field { margin-top: 10px; }
+.ask-name { color: var(--quiet); font: 12px/1.5 var(--mono); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
+.ask-size { font-family: system-ui, sans-serif; }
+.ask-field pre, .ask-option code { font: 13px/1.45 var(--mono); font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; direction: ltr; unicode-bidi: bidi-override; }
+.ask-field pre { border-left: 3px solid var(--faint); padding: 2px 0 2px 9px; }
+.ask-field pre.json { color: var(--c4); }
+.ask-field.minus pre { border-color: var(--c1); background: color-mix(in srgb, var(--c1) 10%, var(--bg)); }
+.ask-field.plus pre { border-color: var(--c2); background: color-mix(in srgb, var(--c2) 12%, var(--bg)); }
+.ask-empty { color: var(--quiet); font-size: 13px; padding-left: 12px; }
+.unseen-char { font: 600 .82em/1.2 var(--mono); color: var(--bg); background: var(--c1); border-radius: 3px; padding: 0 3px; margin: 0 1px; white-space: normal; unicode-bidi: isolate; }
+.ask-question { border: 0; padding: 0; min-width: 0; margin-top: 10px; }
+.ask-question legend { padding: 0; font-weight: 600; }
+.ask-question legend, .ask-option > span { white-space: pre-wrap; }
+.ask-header { color: var(--quiet); font-size: 13px; }
+.ask-several, .ask-all summary { color: var(--quiet); font-size: 13px; }
+.ask-all { margin-top: 12px; }
+.ask-all summary { min-height: 32px; }
+.ask-option { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 10px 0; border-bottom: 1px solid var(--faint); }
+.ask-option input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--c4); }
+.ask-option > span { min-width: 0; unicode-bidi: isolate; }
+.ask-option small { display: block; color: var(--quiet); font-size: 13px; }
+#ask textarea { width: 100%; font: 16px/1.4 system-ui, sans-serif; color: inherit; background: var(--raised); border: 1px solid var(--faint); border-radius: 8px; padding: 10px 12px; resize: none; display: block; margin-top: 8px; }
+#ask textarea::placeholder { color: var(--quiet); opacity: 1; }
+#ask-why { flex: none; }
+#ask-more { flex: none; font-size: 13px; font-weight: 600; padding: 6px 4px 0; text-align: center; }
+#ask-trouble, #ask-only { flex: none; font-size: 14px; padding: 8px 4px 0; overflow-wrap: anywhere; }
+#ask-trouble { max-height: 6em; overflow-y: auto; }
+#ask-only { color: var(--quiet); }
+/* Next to where a thumb scrolls are the buttons that only open a step; the one that acts is
+   below them. */
+#ask-acts { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding-top: 10px; }
+#ask-acts button { flex: 1 1 0; min-height: 46px; padding: 0 12px; background: var(--raised); font-weight: 600; }
+#ask-acts #ask-do { flex: 1 0 100%; background: var(--fg); color: var(--bg); }
+#ask-acts #ask-do.refuses { background: var(--c1); }
+#ask-acts button:disabled { opacity: .45; cursor: default; }
+#ask-over { flex: none; display: flex; align-items: center; border-top: 1px solid var(--faint); padding-left: 16px; font-size: 14px; }
+#ask-over span { flex: 1; padding: 6px 0; }
+#ask-over button { min-width: 48px; min-height: 44px; display: grid; place-items: center; color: var(--quiet); }
+#ask-over svg { width: 18px; height: 18px; }
+#sessions .asks { color: var(--c3); font-weight: 700; }
+
+/* Answering. */
 #reply { border-top: 1px solid var(--faint); padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); }
 #keys { display: flex; gap: 5px; padding-bottom: 6px; }
 #keys button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0; background: var(--raised); font-size: 14px; font-weight: 550; display: grid; place-items: center; }
@@ -142,6 +197,14 @@ h1, h2 { font-weight: 650; letter-spacing: -.01em; }
   #back { display: none; }
   #about { padding-left: 12px; }
   #keys { max-width: 640px; }
+}
+/* On its side a phone has one row for the buttons, and the reply field waits for the card. */
+@media (max-height: 480px) {
+  #ask { max-height: calc(var(--height) - 60px); }
+  #ask-acts { flex-wrap: nowrap; }
+  #ask-acts #ask-do { flex: 2 1 0; margin-left: 40px; }
+  #ask:not([hidden], .folded) ~ #reply { display: none; }
+  #ask:not(.folded):not(:has(~ #reads:not([hidden]))) { padding-bottom: env(safe-area-inset-bottom); }
 }
 /* A keyboard over a phone on its side leaves little: the name goes. */
 @media (max-height: 260px) {

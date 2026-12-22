@@ -32,6 +32,24 @@ pub fn start_program(name: &str, program: &Path) -> Daemon {
     })
 }
 
+/// As [`start`], with `settings` in its settings file and a shell script `script` as `program`,
+/// first on its PATH.
+#[cfg(unix)]
+pub fn start_with_program(name: &str, settings: &str, program: &str, script: &str) -> Daemon {
+    Daemon::start_with(name, env!("CARGO_BIN_EXE_subline-terminald").as_ref(), |daemon| {
+        let home = daemon.get_envs().find(|(k, _)| *k == "HOME").and_then(|(_, v)| v);
+        let dir = PathBuf::from(home.expect("a home"));
+        std::fs::create_dir_all(dir.join("subline-terminal")).unwrap();
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(dir.join("subline-terminal/config.toml"), settings).unwrap();
+        let program = dir.join("bin").join(program);
+        std::fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", dir.join("bin").display(), std::env::var("PATH").unwrap_or_default());
+        daemon.env(PROMPT.0, PROMPT.1).env("PATH", path);
+    })
+}
+
 /// The size the tests' windows have.
 pub const SIZE: Size = Size { cols: 80, rows: 24, cell_width: 10, cell_height: 20 };
 

@@ -7,6 +7,7 @@ impl View {
     /// construction, before the first size or scale that fits and attaches the session.
     pub fn embed(&mut self) {
         self.embedded = true;
+        self.shared.notifies = false;
         self.sidebar.expanded = false;
     }
 

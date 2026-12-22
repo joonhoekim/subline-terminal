@@ -59,10 +59,15 @@ pub enum Effect {
         setting: &'static str,
         words: Vec<String>,
     },
+    /// A notification, of session `session` (its name too) when it is one's: a click on it goes
+    /// to `View::notification_clicked`.
     Notify {
         title: String,
         body: String,
+        session: Option<(proto::SessionId, String)>,
     },
+    /// This window comes to the front, with the token the desktop gave for it when there is one.
+    Activate(Option<String>),
     /// Where the cursor is (logical x, y, width, height), for the input method's candidates.
     ImeCursor((i32, i32, i32, i32)),
     /// The input method drops what it composes: the view took it as typed, into the pane that
@@ -81,10 +86,12 @@ pub enum Effect {
     /// Whether the view draws a topbar, which a window may make its title bar
     /// (`View::set_title_lead`): at first, and when it changes.
     Topbar(bool),
-    /// Another window: `subline-terminal ARGS`, in `cwd`.
+    /// Another window: `subline-terminal ARGS`, in `cwd`, with the desktop's token to come to
+    /// the front (`Effect::Activate`).
     NewWindow {
         args: Vec<String>,
         cwd: Option<PathBuf>,
+        token: Option<String>,
     },
     /// A window on another machine's daemon, reached already (`subline-terminal remote HOST`),
     /// or with none, on this machine's (`window::machine_window`).

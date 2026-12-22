@@ -56,6 +56,13 @@ pub(crate) enum Message {
     /// A hot restart was asked for: nothing of a program's, it only wakes the thread.
     #[cfg(unix)]
     HotRestart,
+    /// What kept the machine awake as `hold` ended by itself.
+    AwakeEnded {
+        hold: u64,
+        why: String,
+    },
+    /// The command that sent the message of this number ended.
+    PushEnded(u64),
 }
 
 pub(crate) type Events = mpsc::Sender<Message>;

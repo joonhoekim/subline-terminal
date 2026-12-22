@@ -57,6 +57,9 @@ fn again() -> Option<proto::Stream> {
     }
 }
 
+/// How often a watcher looks whether it is still read.
+const LOOKS_EACH: Duration = Duration::from_secs(1);
+
 fn pending(daemon: &mut proto::Stream) -> Result<Vec<Pending>> {
     super::ask(daemon, &Request::Permissions { watch: false }, |notice| match notice {
         Notice::Permissions(list) => Some(list),
@@ -83,9 +86,16 @@ pub fn list(json: bool) -> Result<()> {
 }
 
 /// `permissions --watch`: a line of JSON for each request held now, and then for each that
-/// comes and goes, through the daemon's hot restarts.
+/// comes and goes, through the daemon's hot restarts, until nobody reads them.
 pub fn watch() -> Result<i32> {
     let mut daemon = super::connect_to_running()?.ok_or("no daemon")?;
+    // The daemon may be silent for hours, and is waited for all that time.
+    thread::spawn(|| {
+        while !super::screen::reader_gone() {
+            thread::sleep(LOOKS_EACH);
+        }
+        std::process::exit(0);
+    });
     let mut known = BTreeSet::new();
     let mut out = std::io::stdout();
     loop {
