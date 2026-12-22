@@ -345,6 +345,22 @@ pub struct Words {
     /// Asked before text of that many lines is pasted.
     pub(crate) paste_ask: fn(usize) -> String,
     pub(crate) cancel: &'static str,
+    /// Picking an element of a page: the viewer's words, and its button's.
+    pub pick_button: &'static str,
+    pub pick_copy: &'static str,
+    pub pick_cancel: &'static str,
+    pub pick_aim: &'static str,
+    pub pick_note: &'static str,
+    pub pick_paste: &'static str,
+    pub pick_reading: &'static str,
+    pub pick_missed: &'static str,
+    pub pick_pasted: &'static str,
+    pub pick_copied: &'static str,
+    /// The element was not pasted, and why.
+    pub pick_refused: fn(&str) -> String,
+    pub(crate) pick_gone: &'static str,
+    pub(crate) pick_unbracketed: &'static str,
+    pub(crate) pick_busy: &'static str,
     /// While labels are over the screen's links: what typing one does.
     pub(crate) hints_bar: &'static str,
     /// While selecting with the keys.

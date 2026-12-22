@@ -35,6 +35,7 @@ mod long_lines;
 mod lost;
 mod machines;
 mod on_screen;
+mod page_picks;
 mod pages;
 mod panels;
 mod probing;

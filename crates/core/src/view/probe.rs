@@ -118,6 +118,9 @@ pub(crate) struct State {
     /// The line along the pane's bottom: its words, and where it is in logical pixels.
     pub(crate) context: Option<(String, Xywh)>,
     pub(crate) copied: Option<String>,
+    /// What the web viewer says over a page that has loaded, empty for nothing (where the viewer
+    /// is drawn by the window).
+    pub(crate) page: Option<String>,
     /// What this window made the primary selection.
     pub(crate) primary: Option<String>,
     pub(crate) font_size: f32,
@@ -256,6 +259,7 @@ impl View {
             menu: self.pointer.menu.as_ref().map(|m| m.items.iter().map(|(item, rect)| (item.words().to_owned(), logical(*rect, scale))).collect()),
             selection: pane.selection.zip(screen).map(|(sel, s)| sel.text(s)),
             copied: self.shared.copied.clone(),
+            page: self.page_says.clone(),
             primary: self.shared.selected.clone(),
             font_size: self.font_size,
             font: self.shared.fonts.family.clone(),

@@ -361,7 +361,7 @@ impl View {
 
     /// What was typed goes to what has the keys: an overlay, else pane `id`'s session. The
     /// command history takes the keys and no text.
-    fn typed_to(&mut self, id: PaneId, bytes: Vec<u8>) {
+    pub(super) fn typed_to(&mut self, id: PaneId, bytes: Vec<u8>) {
         self.blink_on = true;
         if let Some(pane) = self.panes.all.get_mut(&id) {
             pane.selection = None;
