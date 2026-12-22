@@ -161,11 +161,12 @@ fn acted(daemon: &mut proto::Stream, request: &Request) -> Result<()> {
 
 /// A new session of `command` (a program and its arguments; none: the shell) in `cwd` and the
 /// environment the connection was told, by `name` if given, at 80 × 24 until a window shows it.
-/// Its name. The connection is attached to it when this returns.
+/// Its name. Nothing shows it, not even this connection: a session the user saw end leaves the
+/// list, and one that ends at once is still to be read.
 fn new_session(daemon: &mut proto::Stream, name: Option<String>, cwd: Option<PathBuf>, command: Vec<String>) -> Result<String> {
     let size = proto::Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 };
-    ask(daemon, &Request::New { name, size, cwd, command }, |notice| match notice {
-        Notice::Attached { name } => Some(name),
+    ask(daemon, &Request::Make { name, size, cwd, command }, |notice| match notice {
+        Notice::Made { name, .. } => Some(name),
         _ => None,
     })
 }

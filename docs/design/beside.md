@@ -124,7 +124,7 @@ When it cannot be shown, the session stays detached, and the command writes the 
 ### The CLI's connection
 
 - The CLI's connection does not attach to a session.
-- `run --beside` makes the session with `Request::New` (the program is given in `command`) and then `Detach`es at once. If it stayed attached, that connection would become the owner and change the size to 80 × 24.
+- `run --beside` makes the session with `Request::Make` (the program is given in `command`), which does not attach the connection. Attached, that connection would become the owner and change the size to 80 × 24.
 - The connection of `run --beside` tells its environment and the settings' shell when it opens ([Sessions and the daemon](sessions.md)). The calling program starts it, so it runs in that program's environment and folder.
 - `attach --beside` does not use `Attach`.
 - Then it names the session to show beside by its name and sends `Request::Session(Target::Name(name), Act::ShowBeside { of, focus, place })` (`of` is the calling session's id).
