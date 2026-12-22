@@ -251,7 +251,10 @@ impl View {
                 let (words, tone) = self.lost_line();
                 Context { words, right: lang::hints(&[(Some("⏎"), t.reconnect)]), tone, caret: None }
             }
-            Line::Silent => Context { words: t.daemon_silent.into(), right: String::new(), tone: Tone::Alarm, caret: None },
+            Line::Silent => {
+                let words = self.machine.as_deref().map_or_else(|| t.daemon_silent.to_owned(), t.remote_silent);
+                Context { words, right: String::new(), tone: Tone::Alarm, caret: None }
+            }
             Line::Browse => {
                 let name = self.sidebar.browse.as_ref().map_or("", |(name, _)| name.as_str());
                 Context { words: (t.browse_bar)(name), right: String::new(), tone: Tone::Look, caret: None }

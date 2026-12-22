@@ -105,6 +105,7 @@ The window's line shows one thing: the first, in this order, of what is up in th
 
 - A daemon that has stopped takes what is typed and shows nothing, which cannot be told from a program that hangs. So the window's line says which it is.
 - When nothing has come from the daemon for 5 seconds the window asks it with `Request::Alive`, and when nothing comes within 10 seconds it says so. Anything that comes is an answer. A busy daemon answers requests in turn and sends screens, so it is not caught by this.
+- In a window on another machine the line names the machine and not its daemon: the network between may be what hangs.
 - Only a window with the focus asks. Time during which the window or the computer stood still is not counted.
 
 ### When the window's line and a pane's line overlap

@@ -125,4 +125,7 @@ fn a_daemon_thought_silent_is_told_of_until_anything_is_heard_of_it() {
     assert_eq!(words(&rig), lang::t().daemon_silent);
     rig.window(Notice::Alive);
     assert_ne!(words(&rig), lang::t().daemon_silent);
+    let mut rig = Rig::on_machine("box", Start::New(None));
+    rig.view.health.silent = true;
+    assert_eq!(words(&rig), (lang::t().remote_silent)("box"), "the way there may be what hangs");
 }

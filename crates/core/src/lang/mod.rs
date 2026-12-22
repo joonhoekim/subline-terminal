@@ -98,6 +98,8 @@ pub struct Words {
     /// Of a paste, characters that show nothing taken out of it.
     pub(crate) hidden_removed: fn(usize) -> String,
     pub(crate) daemon_silent: &'static str,
+    /// The same of the machine the window is on: its line may be what hangs.
+    pub(crate) remote_silent: fn(&str) -> String,
     /// Why a session ended, beside its exit code.
     pub(crate) out_of_memory: &'static str,
     pub(crate) ended_out_of_memory: fn(&str) -> String,
