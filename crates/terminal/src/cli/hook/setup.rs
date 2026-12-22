@@ -82,6 +82,39 @@ fn gone(line: &str, agent: Agent) -> bool {
     program_of(line, agent).is_some_and(|p| p.is_absolute() && !p.exists())
 }
 
+/// Whether the program at `path` is one of this version, which its answer to `--version` tells.
+/// One of another protocol cannot tell the daemon here anything.
+fn same_version(path: &Path) -> bool {
+    let of = |text: &str| text.split(", ").next().map(str::to_owned);
+    let out = std::process::Command::new(path).arg("--version").stdin(std::process::Stdio::null()).output();
+    out.is_ok_and(|out| out.status.success() && of(&String::from_utf8_lossy(&out.stdout)) == of(&crate::cli::daemon::version()))
+}
+
+/// The paths by which the settings call the hook and where this version's program is not.
+fn strays(agent: Agent, settings: &Value) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for (event, _) in events(agent) {
+        for (_, _, line) in ours(agent, settings, event) {
+            let path = program_of(&line, agent).filter(|p| p.is_absolute()).map(Path::to_owned);
+            paths.extend(path.filter(|p| !paths.contains(p)));
+        }
+    }
+    paths.retain(|p| !same_version(p));
+    paths
+}
+
+/// Whether any of the hooks, at whatever event, is `agent`'s hook or a script that calls it.
+fn ever_set(agent: Agent, settings: &Value) -> bool {
+    let events = settings["hooks"].as_object().into_iter().flat_map(|hooks| hooks.values());
+    let hooks = events.flat_map(|e| e.as_array().into_iter().flatten()).flat_map(|e| e["hooks"].as_array().into_iter().flatten());
+    hooks.filter_map(|h| h["command"].as_str()).any(|line| calls(line, agent))
+}
+
+/// Whether `line` has the hook of `agent` in it.
+fn calls(line: &str, agent: Agent) -> bool {
+    line.contains("subline-terminal") && line.contains(&format!("hook {}", agent.name()))
+}
+
 /// Where in the hooks at `event` the settings call exactly the hook: the entry, the place in
 /// its list, and the command.
 fn ours(agent: Agent, settings: &Value, event: &str) -> Vec<(usize, usize, String)> {
@@ -96,7 +129,8 @@ fn ours(agent: Agent, settings: &Value, event: &str) -> Vec<(usize, usize, Strin
     found
 }
 
-/// Puts the hook in at the events without it, and its command right where its path is gone.
+/// Puts the hook in at the events without it, and its command right where its path leads to no
+/// program of this version.
 fn put_in(agent: Agent, text: &mut Text) -> std::result::Result<(), String> {
     let settings = text.value();
     if !settings.is_object() {
@@ -105,12 +139,13 @@ fn put_in(agent: Agent, text: &mut Text) -> std::result::Result<(), String> {
     if !matches!(settings["hooks"], Value::Null | Value::Object(_)) {
         return Err("`hooks` is no object".into());
     }
+    let strays = strays(agent, &settings);
     for (event, _) in events(agent) {
         if !matches!(settings["hooks"][event], Value::Null | Value::Array(_)) {
             return Err(format!("`hooks.{event}` is no list"));
         }
         for (i, j, line) in ours(agent, &settings, event) {
-            if gone(&line, agent) {
+            if program_of(&line, agent).is_some_and(|p| strays.iter().any(|s| s == p)) {
                 text.set(&[Step::Name("hooks"), Step::Name(event), Step::At(i), Step::Name("hooks"), Step::At(j), Step::Name("command")], &command(agent));
             }
         }
@@ -306,12 +341,12 @@ fn plugin_script() -> String {
 
 /// The events at which `settings` do not call `agent`'s hook.
 fn missing(agent: Agent, settings: &Value) -> Vec<&'static str> {
-    let calls = |entry: &Value| {
+    let called = |entry: &Value| {
         let hooks = entry["hooks"].as_array().into_iter().flatten();
-        let ours = |c: &str| c.contains("subline-terminal") && c.contains(&format!("hook {}", agent.name())) && !gone(c, agent);
+        let ours = |c: &str| calls(c, agent) && !gone(c, agent);
         hooks.filter_map(|h| h["command"].as_str()).any(ours)
     };
-    let set = |event: &str| settings["hooks"][event].as_array().is_some_and(|entries| entries.iter().any(calls));
+    let set = |event: &str| settings["hooks"][event].as_array().is_some_and(|entries| entries.iter().any(called));
     events(agent).iter().map(|(event, _)| *event).filter(|e| !set(e)).collect()
 }
 
@@ -329,14 +364,17 @@ pub fn check(agent: Agent) -> Result<i32> {
     if agent == Agent::OpenCode {
         let is = |file: &str, text: &str| std::fs::read_to_string(path.join(file)).is_ok_and(|t| t == text);
         let there = is("tui.js", opencode::PLUGIN) && is("package.json", opencode::PACKAGE);
-        println!(
-            "{at}: {}",
-            if there { "the plugin is there" } else { "the plugin is not there, or is another version's (subline-terminal hook opencode --install)" }
-        );
+        let what = match there {
+            true => "the plugin is there",
+            false if path.exists() => "the plugin is damaged or another version's (subline-terminal hook opencode --install corrects it)",
+            false => "the plugin is not set (subline-terminal hook opencode --install adds it)",
+        };
+        println!("{at}: {what}");
         return Ok(i32::from(!there));
     }
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{at}: {e}").into()),
         Err(e) => {
             println!("{at}: {e}: no hook is set (subline-terminal hook {name} --install sets it)");
             return Ok(1);
@@ -350,10 +388,18 @@ pub fn check(agent: Agent) -> Result<i32> {
     }
     if missing.is_empty() {
         println!("{at}: hook {name} is set for every event");
+    } else if !ever_set(agent, &settings) {
+        println!("{at}: hook {name} is not set (subline-terminal hook {name} --install adds it)");
+        return Ok(1);
     } else {
         println!("{at}: hook {name} is not set for {} (subline-terminal hook {name} --install adds it)", missing.join(", "));
     }
     let mut set = missing.is_empty();
+    for stray in strays(agent, &settings) {
+        let what = if stray.exists() { "is not this version's" } else { "is not there" };
+        println!("{at}: hook {name} calls {}, which {what} (subline-terminal hook {name} --install corrects it)", stray.display());
+        set = false;
+    }
     if agent == Agent::Codex {
         let config = path.with_file_name("config.toml");
         let text = std::fs::read_to_string(&config).unwrap_or_default();
@@ -429,6 +475,34 @@ mod tests {
         let mut text = Text::read(&old).unwrap();
         take_out(Agent::Claude, &mut text);
         assert_eq!(text.value(), json!({}));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_entry_by_the_path_of_another_version_is_named_and_made_right() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = subline_terminal_testkit::Scratch::new("hook-old");
+        let program = dir.join("subline-terminal");
+        let says = |version: &str| {
+            std::fs::write(&program, format!("#!/bin/sh\necho '{version}'\n")).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let set = hooks(Agent::Claude).to_string().replace("subline-terminal hook", &format!("{} hook", program.display()));
+        let settings: Value = serde_json::from_str(&set).unwrap();
+        says(&crate::cli::daemon::version());
+        assert_eq!(strays(Agent::Claude, &settings), Vec::<PathBuf>::new());
+        assert_eq!(with_hook(&set).value(), settings, "a path that works stays");
+        says("subline-terminal 0.0.1 (protocol 1, subline-terminald build 1)");
+        assert_eq!(strays(Agent::Claude, &settings), [program.clone()]);
+        assert_eq!(with_hook(&set).value(), hooks(Agent::Claude));
+    }
+
+    #[test]
+    fn a_hook_that_was_never_set_is_told_from_one_that_lost_an_event() {
+        let ever = |text: &str| ever_set(Agent::Claude, &serde_json::from_str(text).unwrap());
+        let with = |line: &str| format!(r#"{{"hooks":{{"Stop":[{{"hooks":[{{"type":"command","command":"{line}"}}]}}]}}}}"#);
+        assert!(!ever("{}") && !ever(&with("beep")) && !ever(&with("subline-terminal hook codex")));
+        assert!(ever(&with("subline-terminal hook claude")) && ever(&with("/gone/subline-terminal hook claude")));
     }
 
     #[test]
