@@ -24,6 +24,18 @@ fn push_sends_with_the_command_of_the_settings_and_says_when_there_is_none() {
 }
 
 #[test]
+fn push_with_no_daemon_running_starts_one() {
+    let daemon = start("push-starts");
+    let (program, started) = (daemon.dir.join("terminald"), daemon.dir.join("started"));
+    std::fs::write(&program, format!("#!/bin/sh\n: > '{}'\n", started.display())).unwrap();
+    std::fs::set_permissions(&program, PermissionsExt::from_mode(0o755)).unwrap();
+    let mut push = daemon.cli(&["push", "--test"]);
+    push.env("SUBLINE_TERMINAL_SOCKET", daemon.dir.join("nowhere")).env("SUBLINE_TERMINALD", &program);
+    assert!(!push.output().unwrap().status.success(), "what was started is no daemon");
+    assert!(started.exists());
+}
+
+#[test]
 fn push_without_a_text_is_a_wrong_use() {
     let daemon = start("push-usage");
     for words in [&["push"][..], &["push", "--title", "T"], &["push", "--test", "text"], &["push", "--titel", "x"]] {

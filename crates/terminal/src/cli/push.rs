@@ -3,7 +3,7 @@
 use subline_terminal_proto::{self as proto, Notice, Pushed, Request};
 
 use super::{
-    Result, connect,
+    Result,
     words::{Opt, options},
 };
 
@@ -17,11 +17,14 @@ pub fn words(words: &[&str]) -> Option<(String, String)> {
     (!text.trim().is_empty() && !o.rest[0].starts_with("--")).then(|| (o.value("--title").unwrap_or_default().to_owned(), text))
 }
 
-/// Sends `text`, once the command took it or it waits for its turn.
+/// Sends `text`, once the command took it or it waits for its turn. The daemon that sends it is
+/// started when none runs: the setting is often tried before any session is.
 pub fn push((title, text): (String, String)) -> Result<()> {
     let from = proto::env::own_session();
     let request = Request::Push { title, text, from };
-    match super::ask(&mut connect()?, &request, |notice| if let Notice::Pushed(how) = notice { Some(how) } else { None })? {
+    match super::ask(&mut proto::client::connect_or_start(&proto::env::SessionEnv::default())?, &request, |notice| {
+        if let Notice::Pushed(how) = notice { Some(how) } else { None }
+    })? {
         Pushed::Sent => println!("sent"),
         Pushed::Later => println!("waiting: too many messages at once, and it goes with the others within a minute"),
         Pushed::Failed(why) => return Err(why.into()),
