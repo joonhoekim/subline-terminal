@@ -108,7 +108,7 @@ What passes between two sessions is told to the windows, which show it ([Message
 
 ## The JSON programs outside read
 
-The protocol between the daemon and the terminal changes with every version. The JSON programs outside read keeps to the following, apart from it. It is what `ls --json`, `ls --watch`, `self`, `peers --json`, `layout --json` and `events` print.
+The protocol between the daemon and the terminal changes with every version. The JSON programs outside read keeps to the following, apart from it. It is what `ls --json`, `ls --watch`, `self`, `peers --json`, `layout --json`, `capture --json`, `config colors` and `events` print.
 
 - A reader ignores the fields it does not know, and the lines of an `event` it does not know.
 - Within a version fields are only added. A field there is is not renamed, changed in meaning or form, or removed.

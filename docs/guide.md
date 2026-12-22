@@ -69,8 +69,11 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Ending every session of a git work tree (those whose folder or folder told to work in is in the one PATH is in; prints the names ended) | `subline-terminal kill --tree PATH` |
 | Renaming a session (refused when another session has the name) | `subline-terminal rename NAME NEW` |
 | Getting names no session has (COUNT of them, one without it; each on a line) | `subline-terminal names [COUNT]` |
-| Sending text to a session (with `--file` a file's text, with `--enter` an Enter too, with `--mark` it prints the time `wait --since` takes) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter] [--mark]` |
+| Sending text to a session (with `--file` a file's text, with `--enter` an Enter too, with `--mark` it prints the time `wait --since` takes) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter] [--mark] [--no-wait]` |
+| Sending one key to a session | `subline-terminal send NAME --key KEY` |
 | Reading a session's text (the scrollback too, with `-n` that many of the last lines, with `--rows` the screen's rows as they are) | `subline-terminal capture NAME [-n LINES] [--rows]` |
+| Reading the screen with its colours as JSON (with `--watch` a line each time it changes) | `subline-terminal capture NAME --json [-n ROWS] [--watch]` |
+| Seeing the sessions in a phone's browser ([below](#seeing-the-sessions-from-a-phone-serve)) | `subline-terminal serve [--input]` |
 | The commands typed in a session (the exit code, the time taken, the command) | `subline-terminal history NAME` |
 | Running one line in a session and waiting for it to end | `subline-terminal exec NAME -- COMMAND...` |
 | Replacing the daemon with the new version on the disk | `subline-terminal daemon restart` |
@@ -464,6 +467,10 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 - Text you have typed into that session and not sent is not mixed with it. In Claude Code the text is put aside for a moment and brought back; with another program `send` waits until you send or clear it (a minute at most). With `--now`, or `agents.drafts = "ignore"` in the settings, it types at once ([What an agent is given](design/agents.md#text-the-user-is-typing)).
 - Once it has typed, it tells on stderr what it found in one line, `NAME<tab>WORD`: `typed` when the session was at rest, `typed-busy` when it was busy (the text may wait in its input), `waited-draft` when it waited for text the user was typing. When the same text already shows in the input (on the cursor's row) it says so in another line. stdout has only the time of `--mark`, so `mark=$(send … --mark)` stays as it is ([What an agent is given](design/agents.md#what-send-found)).
 
+When there is text the user was typing, `--enter` waits for it to go. With `--no-wait` too, it does not wait: it types nothing and ends with 3.
+
+`send NAME --key KEY` sends one key, in the way that program asked for. KEY is `enter`, `esc`, `tab`, `shift-tab`, `up`, `down`, `left`, `right` or `ctrl-c`.
+
 With `--mark`, it prints the time just before the text is typed (milliseconds since the Unix epoch). It is given to `wait --since` ([Session status](#session-status-and-the-other-sessions-of-the-same-tree)).
 
 When an agent that another agent started stops at a permission or a question, the one that started it reads the screen and answers with `send`. To answer yourself, set `agents.answers = "user"` in the settings. A `send` called from another session then types nothing into a session that told it waits, and ends with an error ([What an agent is given](design/agents.md#answering-a-session-that-waits)).
@@ -595,6 +602,8 @@ subline-terminal say                               # shows the end of the screen
   ```
 - `wait --next` counts only a status reached after `wait` was run. Use it to wait for the next `done` of a session that someone else gives work to.
 - The line of a session that ended has its program's exit code in the third field (`build<TAB>ended<TAB>3`). `wait NAME --for ended --exit-code` ends with that code, so it passes on whether a test run in the session failed. A session shown in a window [is removed when it ends with 0](design/sessions.md#a-session-that-ended-by-itself), so a `wait` called after that says there is no such session and ends with 1. Run what is read later with `run -d`. When a session's program is replaced with `respawn-pane`, `wait` takes that session as `ended` and does not end at the new program's status.
+- `row`, `depth` and `folded` in `ls --json` are the row in the sidebar, how deep it is indented and whether it is folded. Sorted by `row`, the sessions are in the sidebar's order.
+- `capture NAME --json` gives for each row of the screen its `runs` (text of one look, with its colours, weight and link). `-n` is a number of rows from the end, and counts the scrollback too. `--watch` prints a line each time it changes, and ends when the session is gone. It does not attach, so the session's size and its mark of new output stay as they are.
 - `ls --watch` prints one line of JSON each time the list changes, and goes on when the daemon is replaced by a new version.
 - `events` prints a line of JSON each time something happens. `event` says what: `made`, `renamed` (`from`), `respawned`, `ended` (`exit_code`), `gone`, `status` (`state`, `told`, `note`), `message` (`from`, `to`, `kind`: `typed` or `read`; the text is not in it). Each line has `ms` (milliseconds since the Unix epoch). What there was when it starts is not printed, so start `events` and then read what there is with `ls --json`. It goes on when the daemon is replaced by a new version.
 
@@ -839,9 +848,40 @@ subline-terminal remote myserver ls              # its sessions
 - New sessions start in that machine's home folder with its daemon's environment. This machine's variables and folder do not go along.
 - When the connection is lost, the window attaches again. The sessions stay on that machine.
 - On a slow line, `Compression yes` in the ssh settings makes much less pass.
+- In a phone's browser use [`serve`](#seeing-the-sessions-from-a-phone-serve).
 - From a phone, an ssh app runs `ssh -t HOST subline-terminal attach --here NAME` ([Attaching inside another terminal](#attaching-inside-another-terminal-vs-code-and-others)).
 
 How it attaches is in [Sessions on another machine](design/remote.md).
+
+### Seeing the sessions from a phone (`serve`)
+
+`serve` opens a page on which a phone's browser sees the sessions and answers an agent that waits. It runs only while you keep it running.
+
+```sh
+subline-terminal serve                 # reading alone
+subline-terminal serve --input         # text and keys too
+```
+
+It prints a link and a QR code. Opened once on the phone within 10 minutes, the link lets that browser in for 30 days. The list has the sidebar's order, and pressing a session shows its screen and scrollback. Looking from the phone leaves the size of the window on your desk and its mark of new output as they are.
+
+By default it listens on this machine's `127.0.0.1:7780` only. Two ways to reach it from the phone are recommended.
+
+- **An ssh tunnel**: keep `ssh -L 7780:127.0.0.1:7780 HOST` running in the phone's ssh app, and open the link as it is.
+- **A private network (a VPN)**: have that network's HTTPS proxy pass requests to `127.0.0.1:7780`, and start `serve --origin https://NAME`. The link then has that address.
+
+`--listen ADDRESS[:PORT]` listens on that address directly. There is no TLS, so use it only where the network itself encrypts, and not on the Wi-Fi of a home router or a café.
+
+| To do | The command |
+| --- | --- |
+| Let in one more device (with `--read-only` it only reads) | `subline-terminal serve pair [--read-only]` |
+| See the devices let in | `subline-terminal serve devices` |
+| Remove a device | `subline-terminal serve revoke (NUMBER \| --all)` |
+
+- A device let in with `--input` can type into every session. That is the same as handing over a shell, so when a phone is lost remove it with `serve revoke`.
+- When you send to a session that has text typed at the desk and not sent, the page asks first.
+- A hidden page closes its connection, and goes on when it is seen again. It sends no notifications.
+
+Who can do what, and what is not protected against, is in [The page in a phone's browser](design/web.md#threat-model).
 
 ### Shell integration
 
@@ -898,6 +938,7 @@ list-end = "Ctrl+X"       # the keys of each screen are here too
 
 - `subline-terminal config schema`: for each key its description, kind and default.
 - `subline-terminal config get KEY`: prints the value that key has now (the default when the file has none). It does not read the keys of `[keys]`.
+- `subline-terminal config colors`: the light and the dark colours of the settings (`background`, `foreground`, `selection` and the 256 colours of `palette`) as JSON.
 - `subline-terminal config check [FILE]`: prints the warnings one to a line as `file path: warning`. When there are warnings it ends with failure. A wrong value and an unknown key are only warnings, and that key keeps its default.
 - A warning says what is wrong, with the value: `size: "big" is not 6~72` when the kind differs, `size: 200 is outside 6~72` when it is out of range, `sessions.split: no such setting` for a key that is not there, `keys.pick-session: no such action` for an action that is not there. Names and values that are not in this document and in `config schema`, such as `start = "pick"`, are not read and print the same warning (`start: "pick" is not one of recent, new`).
 - When even one colour of `colors.palette` cannot be read, the whole list is not used (the 16 colours stay the theme's).

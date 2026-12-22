@@ -1,6 +1,8 @@
 //! `config check`: what is wrong in a settings file. `config get`: what a setting is.
+//! `config colors`: the colours the settings come to.
 
-use subline_terminal_core::config;
+use serde_json::{Value, json};
+use subline_terminal_core::config::{self, Appearance, hex_text};
 
 use super::Result;
 
@@ -25,4 +27,19 @@ pub fn check(file: Option<std::path::PathBuf>) -> Result<()> {
         println!("{}: {w}", path.display());
     }
     if warnings.is_empty() { Ok(()) } else { Err(format!("{} warnings", warnings.len()).into()) }
+}
+
+/// The colours a window has in the light and in the dark mode of the OS, as JSON.
+pub fn colors() {
+    let of = |appearance| {
+        let c = config::Config::colors_in(appearance);
+        json!({
+            "background": hex_text(c.background),
+            "foreground": hex_text(c.foreground),
+            "cursor": hex_text(c.cursor),
+            "selection": hex_text(c.selection),
+            "palette": (0..=255).map(|i| hex_text(c.indexed(i)).into()).collect::<Vec<Value>>(),
+        })
+    };
+    println!("{}", json!({ "light": of(Appearance::Light), "dark": of(Appearance::Dark) }));
 }

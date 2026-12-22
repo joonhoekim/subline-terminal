@@ -10,6 +10,7 @@ This document is about using sessions that run on another machine from this one:
 - **The remote shell's integration**: with `shell_integration.ssh` on, `ssh HOST` typed in a session starts a bash with the integration on the remote machine ([Shell integration](shell-integration.md#the-remote-shells-integration)).
 - **Keeping remote work**: what is done through an `ssh` typed in a session hangs on that ssh connection. Remote work that must live through a lost connection is kept by that machine's daemon (`remote`) or by tmux on the remote machine ([Guide](../guide.md#using-it-with-tmux)).
 - **Seeing it in another terminal**: with `ssh -t HOST subline-terminal attach --here NAME` another terminal (a phone's ssh app and the like) draws that machine's session ([passthrough attach](attach-here.md)). While attached that client is the `owner`, so the session takes the size of its screen, and a window that shows the same session draws it at that size. When it leaves, the session goes back to the window's size.
+- **In a phone's browser**: `serve` runs on that machine, and the page is opened through an ssh tunnel or a private network. It does not attach, so the session's size does not change ([The page in a phone's browser](web.md)).
 - **Reading another machine's status**: `ssh HOST subline-terminal events` or `ls --json` gives the remote daemon's sessions and status as JSON. Unlike the protocol, this JSON keeps a promise between versions ([The JSON programs outside read](protocol.md#the-json-programs-outside-read)).
 
 ## Attaching with `remote`

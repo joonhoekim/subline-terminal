@@ -26,7 +26,7 @@
 | `tools/test.py` | 커밋하지 않은 변경이 깨뜨릴 수 있는 테스트 |
 | `tools/test.py --since main` | 브랜치가 `main`에서 갈라진 뒤의 변경과 커밋하지 않은 변경이 깨뜨릴 수 있는 테스트 |
 | `tools/test.py quick` | 단위와 core. 데몬도 창도 띄우지 않는다 |
-| `tools/test.py sessions` | 데몬과 CLI |
+| `tools/test.py sessions` | 데몬과 CLI, 휴대폰의 페이지를 제공하는 서버 |
 | `tools/test.py window` | 창 |
 | `tools/test.py full` | 모두 |
 
@@ -67,6 +67,7 @@ nextest 없이 NixOS에서 돌릴 때는 `nix develop -c cargo test`다. 개발 
 | 그리기 | [스크린샷](#스크린샷) |
 | 큰 출력이 지나는 경로 | [처리량](#처리량) |
 | macOS에서 AppKit이 먼저 받는 키 | [macOS의 키](#macos의-키) |
+| 휴대폰의 페이지(`crates/gateway/src/page/`)와 그 서버 | [휴대폰의 페이지](#휴대폰의-페이지) |
 | 설치 스크립트 | `tools/install-test.sh`, [설치한 뒤 확인](#설치한-뒤-확인) |
 | Windows의 setup | `tools/windows-setup-test.ps1` |
 | 릴리스 스크립트, Linux 패키지, 릴리스 workflow | [릴리스](#릴리스) |
@@ -177,6 +178,17 @@ Linux에서는 `cargo test -p subline-terminal --bin subline-terminal chromium::
 같은 방법으로 실행하는 `browser_pick`은 로컬 서버의 페이지에서 요소를 고른다. 엄격한 Content-Security-Policy, shadow root와 프레임, 개발 빌드를 흉내 낸 페이지를 확인한다. 창 테스트의 `web.rs`는 컴포지터의 포인터와 키로 요소를 고르고 세션이 받은 내용을 확인한다. PATH에 Chromium이나 Chrome이 없으면 건너뛴다. 한 번 쓸 브라우저는 `nix shell nixpkgs#chromium`으로 얻는다. 이 테스트들은 `target/tmp/web-fonts`의 글꼴 목록을 함께 쓴다. 빈 홈에서 목록을 새로 만드는 브라우저는 뷰어가 기다리는 시간보다 늦게 시작할 수 있기 때문이다.
 
 macOS에는 요소 고르기의 자동 테스트가 없다. 별도 페이지와 인라인 페이지에서 요소를 고르고, 모드가 켜진 동안 스크롤한다. Esc와 **복사**를 확인하고, bracketed paste를 받는 프로그램과 받지 않는 프로그램에 붙여넣어 본다.
+
+## 휴대폰의 페이지
+
+```sh
+cargo build
+nix shell nixpkgs#chromium nixpkgs#nodejs -c node tools/web-check.mjs
+```
+
+`tools/web-check.mjs`는 따로 띄운 데몬과 세션, `serve`, 창 없는 Chromium으로 [휴대폰의 페이지](design/web.ko.md)를 확인한다. 기기 들이기, 목록과 화면, 두 칸 글자의 너비, 한글 조합과 키, 위를 읽는 동안의 자리, 가려진 페이지와 다시 연결하기, 내보내기를 실제 브라우저에서 해 보고 어긋나면 실패로 끝난다. 그림은 `target/web-check/`(인자로 폴더를 주면 거기)에 휴대폰과 태블릿 크기, 라이트와 다크로 남으므로 열어 본다. `$CHROMIUM`으로 다른 브라우저를 준다. CI는 돌리지 않는다.
+
+요청의 거절, 권한, 한도는 `crates/gateway/tests/serve.rs`가 요청을 직접 써서 확인한다. 화면 키보드와 휴대폰의 입력기는 실제 기기에서 본다.
 
 ## probe
 

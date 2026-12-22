@@ -59,7 +59,7 @@ An optional workspace window could reuse the terminal's themes, input and panes.
 
 Showing a session as busy as soon as another agent has answered its permission request. It stays `waiting` until that tool ends, as [the Claude Code hook](design/status.md#claude-code-hook) tells busy only after it.
 
-Seeing another machine's sessions from a phone. So that the app is not tied to the protocol's version, it gets the sessions and their status from the JSON that keeps a promise between versions (`ls --json`, `events`) and the screen from the bytes of `attach --here`. It is told of a session that waits for input and answers it there. What works now and the ways to attach are in [Sessions on another machine](design/remote.md).
+Notifying a phone when a session waits for input. [The phone's page](design/web.md) shows the states only while it is open, and does nothing while hidden. A browser's push notifications need HTTPS and the push server of the browser's maker, so what would be handed to that server has to be decided first.
 
 Starting another program (a browser and so on) inside subline-terminal and giving its inside (the DOM and so on) to an agent. The directions looked at:
 

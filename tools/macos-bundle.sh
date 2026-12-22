@@ -11,7 +11,7 @@ bundle() {
     version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
     rm -rf "$out"
     mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
-    cp "$bin/subline-terminal" "$bin/subline-terminald" "$out/Contents/MacOS/"
+    cp "$bin/subline-terminal" "$bin/subline-terminald" "$bin/subline-terminal-gateway" "$out/Contents/MacOS/"
     bundle_icon "$root/tools/io.github.joonhoekim.SublineTerminal.svg" "$out/Contents/Resources/subline-terminal.icns"
     cp "$root/LICENSE" "$out/Contents/Resources/LICENSE.txt"
     if [ -n "$notices" ]; then
@@ -46,6 +46,7 @@ EOF
     # signatures too; without --identifier a bare program signed ad hoc is named after its own
     # hash, a name no later build has.
     codesign --force --sign "$sign" --identifier subline-terminald "$out/Contents/MacOS/subline-terminald"
+    codesign --force --sign "$sign" --identifier subline-terminal-gateway "$out/Contents/MacOS/subline-terminal-gateway"
     codesign --force --sign "$sign" "$out"
 }
 

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1e1e2e">
+<meta name="robots" content="noindex">
+<title>Sessions</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<main id="app" data-view="start">
+  <section id="start">
+    <h1 id="start-title"></h1>
+    <p id="start-text"></p>
+    <code id="start-command">subline-terminal serve pair</code>
+  </section>
+
+  <nav id="list" aria-labelledby="list-title">
+    <header>
+      <h1 id="list-title"></h1>
+      <p id="may"></p>
+    </header>
+    <ul id="sessions"></ul>
+    <p id="none"></p>
+    <button id="leave" type="button"></button>
+  </nav>
+
+  <section id="session" aria-labelledby="name">
+    <header>
+      <button id="back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
+      <div id="about">
+        <h2 id="name"></h2>
+        <p id="doing"></p>
+      </div>
+      <button id="text" type="button" aria-expanded="false" aria-controls="text-options">Aa</button>
+      <div id="text-options" hidden>
+        <div id="sizes">
+          <button id="smaller" type="button">A</button>
+          <output id="size"></output>
+          <button id="larger" type="button">A</button>
+        </div>
+        <label><input id="wrap" type="checkbox"><span id="wrap-words"></span></label>
+      </div>
+    </header>
+    <div id="view">
+      <div id="screen" tabindex="0" role="log" aria-live="off"></div>
+      <button id="newest" type="button" hidden></button>
+    </div>
+    <form id="reply" hidden>
+      <p id="trouble" role="alert" hidden><span id="trouble-text"></span><button id="anyway" type="button" hidden></button></p>
+      <div id="keys" role="group"></div>
+      <div id="write">
+        <textarea id="words" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter"></textarea>
+        <button id="with-enter" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v7a2 2 0 0 1-2 2H6m4-4-4 4 4 4"/></svg></button>
+        <button id="send" type="submit"></button>
+      </div>
+    </form>
+    <p id="reads" hidden></p>
+  </section>
+
+  <section id="unchosen"><p id="unchosen-text"></p></section>
+</main>
+<p id="link" role="status" hidden></p>
+</body>
+</html>

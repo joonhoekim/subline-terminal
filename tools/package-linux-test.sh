@@ -54,10 +54,10 @@ tar -C "$scratch/package" -xzf "$package"
 from=$scratch/package/$name
 check "the package is one folder of its own name" "$(ls "$scratch/package" | tr '\n' ' ')" "$name "
 check "it holds what a package holds" "$(ls "$from" | LC_ALL=C sort | tr '\n' ' ')" \
-    "LICENSE.txt THIRD-PARTY-NOTICES.txt install-daemon.sh install-names.sh install.sh io.github.joonhoekim.SublineTerminal.desktop io.github.joonhoekim.SublineTerminal.svg subline-terminal subline-terminald 읽어보기.txt "
+    "LICENSE.txt THIRD-PARTY-NOTICES.txt install-daemon.sh install-names.sh install.sh io.github.joonhoekim.SublineTerminal.desktop io.github.joonhoekim.SublineTerminal.svg subline-terminal subline-terminal-gateway subline-terminald 읽어보기.txt "
 
 echo "the programs"
-for program in subline-terminal subline-terminald; do
+for program in subline-terminal subline-terminald subline-terminal-gateway; do
     needs=$(ldd -r "$from/$program" 2>&1)
     printf '%s\n' "$needs" | sed 's/^/      | /'
     check "$program: every library it needs is here" "$(printf '%s\n' "$needs" | grep -c 'not found' || true)" 0

@@ -12,15 +12,18 @@ graph LR
   surface["subline-terminal-surface (crates/surface)"]
   core["subline-terminal-core (crates/core)"]
   daemon["subline-terminald (crates/daemon)"]
+  gateway["subline-terminal-gateway (crates/gateway)"]
   proto["subline-terminal-proto (crates/proto)"]
   terminal --> core --> proto
   core --> surface --> proto
   terminal --> proto
   daemon --> proto
+  gateway --> proto
 ```
 
 - `crates/proto`는 데몬과 클라이언트가 맞춰야 하는 것만 가진다. 데몬과 창은 서로를 모르고 이 크레이트만 함께 쓴다.
 - `crates/daemon`은 세션을 소유하는 프로그램이다. core에 의존하지 않는다: 창이 없어도 돌고, 창의 코드가 바뀌어도 다시 빌드되지 않는다.
+- `crates/gateway`는 휴대폰 브라우저의 페이지를 제공하는 프로그램이다. `crates/proto`에서는 소켓 경로와 환경 변수의 이름만 쓰고, 세션에는 `subline-terminal`의 명령으로 닿는다([휴대폰 브라우저의 페이지](design/web.ko.md)).
 - `crates/surface`는 한 터미널 화면에서 프로그램에 보내는 입력과 선택·복사, 스크롤과 새 출력에 따른 뷰의 위치, 그림 셀의 위치를 정한다. 텍스트를 조판하고 여러 셀에 걸친 컬러 이모지의 픽셀을 제공한다. 셀 색상과 선택 영역의 대비를 계산하고 상자 그리기 문자와 블록 문자, Powerline, 텍스트 장식의 도형도 제공한다. 호스트는 창 이벤트를 키와 셀 좌표로 바꾸고 포커스, 소켓, 클립보드와 그리기를 맡는다. 다른 호스트도 창 전체를 만들지 않고 같은 규칙을 쓴다.
 - `crates/core`는 창 하나의 상태와 그 프레임이다. 창 시스템과 OS의 크레이트를 쓰지 않아서, 창 없이 테스트하고 세 플랫폼이 같은 동작을 가진다. 창을 열지 않는 명령도 설정, 내장 프롬프트, 세션의 상태를 짐작하는 규칙, 창이 무엇으로 열리는지의 규칙을 여기서 가져다 쓴다.
 - `crates/terminal`은 바이너리다. 명령 줄을 읽어 창을 열지 않는 명령(`cli/`)이나 그 플랫폼의 창(`platform/`)으로 넘긴다.
@@ -90,6 +93,7 @@ macOS의 `crates/terminal`은 같은 `TermView`와 Metal 렌더러를 `Embedded`
 | 창이 할 일을 더한다 | `crates/core/src/view/effect.rs`의 `Effect`, 그리고 세 플랫폼의 창이 `Effect`를 받는 자리 |
 | 세션이 끝나도 남는 인계 메모 | `crates/terminal/src/cli/msg.rs`. 데몬을 거치지 않고 작업별 로컬 디렉터리를 쓴다 |
 | 요청이나 알림을 더한다 | `crates/proto`의 메시지(enum의 끝에 붙이고 `VERSION`을 올린다), 데몬의 `daemon/requests/`, 보내는 쪽(`crates/core/src/view/`나 `crates/terminal/src/cli/`) |
+| 휴대폰의 페이지를 바꾼다 | `crates/gateway/src/page/`의 HTML, CSS, JavaScript. 페이지에 보내는 것은 `changes.rs`(바뀐 것만 고른다)와 `server.rs`, 명령이 찍는 것은 `crates/terminal/src/cli/`(`screen.rs`, `list.rs`) |
 | 프로그램의 출력에서 무언가를 알아본다 | `crates/daemon/src/scan.rs`(해석기가 버리는 것)와 `answers.rs`(질의의 답), 그것이 `Daemon`에 하는 일은 `daemon/events.rs` |
 | 화면에 무언가를 그린다 | `crates/core/src/view/draw.rs`(프레임의 단계)와 `crates/core/src/scene/` |
 | 창의 동작을 테스트한다 | `crates/core/src/view/tests/`([테스트](testing.ko.md#층)) |

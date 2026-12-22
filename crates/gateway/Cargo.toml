@@ -1,0 +1,27 @@
+[package]
+name = "subline-terminal-gateway"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "subline-terminal's sessions on a page for a phone's browser: a server that runs only when it is started"
+
+[dependencies]
+base64 = "0.22.1"
+bytes = "1.12"
+getrandom = "0.4.3"
+http-body-util = { version = "0.1.5", features = ["channel"] }
+hyper = { version = "1.13", features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
+qrcodegen = "1.8"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11"
+subline-terminal-proto = { path = "../proto" }
+subtle = "2.6"
+tokio = { version = "1.54", features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
+
+[dev-dependencies]
+subline-terminal-testkit = { path = "../testkit" }

@@ -109,6 +109,41 @@ pub struct SessionInfo {
     pub taken_ms: Option<u64>,
 }
 
+impl SessionInfo {
+    /// A session nothing is known of but its number and name. A client's tests fill in what they
+    /// are about, and go on compiling when a field is added.
+    pub fn named(id: SessionId, name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            title: String::new(),
+            attached: 0,
+            ended: None,
+            active_ms: 0,
+            used_ms: 0,
+            unseen: false,
+            bell: false,
+            cwd: None,
+            program: None,
+            id,
+            status: None,
+            notified_ms: 0,
+            progress: None,
+            parent: None,
+            tail: Vec::new(),
+            folded: false,
+            pid: None,
+            dir: None,
+            said_ms: None,
+            told: None,
+            hook_ms: None,
+            agents: Vec::new(),
+            locks: Vec::new(),
+            permissions: Vec::new(),
+            taken_ms: None,
+        }
+    }
+}
+
 /// How many agent conversations a session keeps ([`SessionInfo::agents`]).
 pub const AGENTS: usize = 5;
 

@@ -24,7 +24,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$exes = "subline-terminal", "subline-terminalw", "subline-terminald"
+$exes = "subline-terminal", "subline-terminalw", "subline-terminald", "subline-terminal-gateway"
 foreach ($exe in $exes) {
     if (-not (Test-Path (Join-Path $From "$exe.exe"))) { throw "no $exe.exe in $From" }
 }

@@ -26,7 +26,7 @@ The tests run with [cargo-nextest](https://nexte.st). Each test is a process, an
 | `tools/test.py` | The tests that what is uncommitted can break |
 | `tools/test.py --since main` | The tests that the changes since the branch left `main`, and what is uncommitted, can break |
 | `tools/test.py quick` | Unit and core. They start no daemon and no window |
-| `tools/test.py sessions` | Daemon and CLI |
+| `tools/test.py sessions` | The daemon and the CLI, and the server of the phone's page |
 | `tools/test.py window` | Window |
 | `tools/test.py full` | All of them |
 
@@ -67,6 +67,7 @@ Without nextest they are run on NixOS with `nix develop -c cargo test`. The deve
 | Drawing | [Screenshots](#screenshots) |
 | The path large output takes | [Throughput](#throughput) |
 | Keys that AppKit takes first on macOS | [Keys on macOS](#keys-on-macos) |
+| The phone's page (`crates/gateway/src/page/`) and its server | [The phone's page](#the-phones-page) |
 | The install scripts | `tools/install-test.sh`, [Checking an installation](#checking-an-installation) |
 | The Windows setup | `tools/windows-setup-test.ps1` |
 | The release scripts, the Linux package, the release workflow | [Releases](#releases) |
@@ -177,6 +178,17 @@ On Linux, `cargo test -p subline-terminal --bin subline-terminal chromium::tests
 `browser_pick`, run the same way, picks elements on pages from a local server: under a strict Content-Security-Policy, in shadow roots and frames, and in pages that mimic a development build. The window tests in `web.rs` pick with the compositor's pointer and keys and check what the session receives. They are skipped when no Chromium or Chrome is on PATH. A browser for one run comes from `nix shell nixpkgs#chromium`. They share a font list in `target/tmp/web-fonts`, because a browser that builds one in an empty home can start too late for the viewer.
 
 macOS has no automatic test for picking. Pick in a separate page and in an inline one, scroll while the mode is on, and check Esc, **Copy** and pasting into a program with and without bracketed paste.
+
+## The phone's page
+
+```sh
+cargo build
+nix shell nixpkgs#chromium nixpkgs#nodejs -c node tools/web-check.mjs
+```
+
+`tools/web-check.mjs` checks [the phone's page](design/web.md) with a daemon, sessions, a `serve` and a headless Chromium of its own. In the real browser it lets a device in, reads the list and a screen, measures wide characters, composes Korean and presses the keys, reads earlier rows while new ones arrive, hides the page, connects again and revokes the device, and fails when something is not as it should be. The pictures are left in `target/web-check/` (or in the folder given as an argument) at a phone's and a tablet's size, in light and dark: open them. `$CHROMIUM` names another browser. CI does not run it.
+
+`crates/gateway/tests/serve.rs` checks what is refused, the permissions and the limits, with requests it writes itself. The on-screen keyboard and a phone's input method are looked at on a real device.
 
 ## probe
 

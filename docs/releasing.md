@@ -6,7 +6,7 @@ How versions are numbered, and the order in which a release is made. How to inst
 
 ## Versions
 
-The version is the `MAJOR.MINOR.PATCH` of semantic versioning. There is one, in the workspace's `Cargo.toml`, and both programs and the packages have that version.
+The version is the `MAJOR.MINOR.PATCH` of semantic versioning. There is one, in the workspace's `Cargo.toml`, and all the programs and the packages have that version.
 
 | Part | When it is raised |
 | --- | --- |

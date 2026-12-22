@@ -108,7 +108,7 @@
 
 ## 바깥 프로그램이 읽는 JSON
 
-데몬과 터미널 사이의 프로토콜은 버전마다 바뀐다. 바깥 프로그램이 읽는 JSON은 그와 따로 다음을 지킨다. `ls --json`, `ls --watch`, `self`, `peers --json`, `layout --json`, `events`가 찍는 것이다.
+데몬과 터미널 사이의 프로토콜은 버전마다 바뀐다. 바깥 프로그램이 읽는 JSON은 그와 따로 다음을 지킨다. `ls --json`, `ls --watch`, `self`, `peers --json`, `layout --json`, `capture --json`, `config colors`, `events`가 찍는 것이다.
 
 - 읽는 쪽은 모르는 필드를 무시한다. 모르는 `event`의 줄도 무시한다.
 - 한 버전 안에서 필드는 더하기만 한다. 있는 필드의 이름과 뜻과 꼴을 바꾸거나 빼지 않는다.
