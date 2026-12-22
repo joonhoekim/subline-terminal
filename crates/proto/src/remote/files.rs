@@ -93,9 +93,10 @@ pub enum Miss {
 /// Looks on `host` for the first of `tries` that is there, a relative one from the folder
 /// `cwd`; with a `limit`, a file no larger than that many bytes is copied here, to be read only.
 pub fn find(host: &str, cwd: Option<String>, tries: Vec<String>, limit: Option<u64>, progress: &Progress) -> Result<Found, Miss> {
-    let count = tries.len();
+    let names: Vec<Option<String>> = tries.iter().map(|t| last_name(t).map(str::to_owned)).collect();
     ask(host, &Ask::Find { cwd, tries, limit }, progress, |answer, from| match answer {
-        Answer::File { at, path, size } if at < count && shown_whole(&path) => {
+        // Another name than the one asked for would be another kind of file.
+        Answer::File { at, path, size } if shown_whole(&path) && names.get(at).is_some_and(|n| n.is_some() && n.as_deref() == last_name(&path)) => {
             let copy = match limit {
                 Some(limit) if size > limit => return Err(Miss::Large(path)),
                 Some(_) => Some(keep(&path, size, from, progress).map_err(|e| Miss::Failed(e.to_string()))?),
@@ -113,6 +114,8 @@ pub fn folders(host: Option<&str>, path: String) -> Result<Folders, Miss> {
     let taken = |answer| match answer {
         Answer::Folders(mut folders) if shown_whole(&folders.path) => {
             folders.names.retain(|n| nameable(n));
+            folders.more |= folders.names.len() > MOST;
+            folders.names.truncate(MOST);
             Ok(folders)
         }
         answer => Err(missed(answer)),
@@ -150,9 +153,14 @@ fn shown_whole(path: &str) -> bool {
     full && path.len() <= 4096 && !path.chars().any(char::is_control)
 }
 
-/// Whether a folder's name can be shown and typed.
+/// Whether a folder's name can be shown and typed, and is one name.
 fn nameable(name: &str) -> bool {
-    !name.is_empty() && !name.chars().any(char::is_control)
+    !name.is_empty() && !name.contains('/') && !name.chars().any(char::is_control)
+}
+
+/// What a path ends in, when that is a name.
+fn last_name(path: &str) -> Option<&str> {
+    path.rsplit(['/', '\\']).next().filter(|n| !matches!(*n, "" | "." | ".." | "~"))
 }
 
 fn ask<T>(host: &str, question: &Ask, progress: &Progress, take: impl FnOnce(Answer, &mut dyn Read) -> Result<T, Miss>) -> Result<T, Miss> {
@@ -177,6 +185,10 @@ fn ask<T>(host: &str, question: &Ask, progress: &Progress, take: impl FnOnce(Ans
         None => Err(failed(String::new())),
     };
     drop(from);
+    // There is nothing more to come: a machine that does not end its side is not waited for.
+    if !matches!(&came, Err(Miss::Failed(reason)) if reason.is_empty()) {
+        progress.end();
+    }
     progress.ended();
     match came {
         _ if progress.cancelled() => Err(Miss::Cancelled),
@@ -381,6 +393,12 @@ mod tests {
         std::fs::remove_dir_all(copy.parent().unwrap()).unwrap();
         assert!(keep_in(&base, "/a", 9, &mut &b"data"[..], &Progress::default()).is_err());
         assert_eq!(std::fs::read_dir(&*base).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn the_name_of_a_path_is_what_it_ends_in() {
+        assert_eq!(["/a/b.md", "b.md", "~/b.md", "C:\\a\\b.md"].map(last_name), [Some("b.md"); 4]);
+        assert_eq!(["/a/", "..", "a/..", "~", "."].map(last_name), [None; 5]);
     }
 
     #[test]

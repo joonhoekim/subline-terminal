@@ -365,6 +365,7 @@ pub struct Words {
     pub(crate) far_ask_file: fn(&str, &str) -> String,
     pub(crate) far_ask_port: fn(&str, u16, &str) -> String,
     pub(crate) far_open: &'static str,
+    pub(crate) far_press: &'static str,
     pub(crate) far_missing: fn(&str) -> String,
     pub(crate) far_large: fn(&str, u64) -> String,
     pub(crate) far_folder: fn(&str) -> String,

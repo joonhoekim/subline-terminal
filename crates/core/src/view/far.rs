@@ -25,6 +25,9 @@ use crate::{command_palette::Item, links::Link, opener};
 const OFFERED_FOR: Duration = Duration::from_secs(20);
 /// The most ports remembered as seen.
 const MOST_KNOWN: usize = 4096;
+/// Offers nobody took after which no more come: a program that starts servers without end would
+/// have the line up without end.
+const MOST_PASSED: u8 = 3;
 
 #[derive(Default)]
 pub(super) struct Far {
@@ -39,6 +42,8 @@ pub(super) struct Far {
     mine: BTreeMap<u16, u16>,
     was_away: bool,
     offer: Option<Offer>,
+    /// The offers in a row that went by.
+    passed: u8,
 }
 
 struct Offer {
@@ -54,12 +59,21 @@ struct Work {
     then: Then,
 }
 
+/// Which files are opened though they may run.
+enum Allowed {
+    None,
+    /// The one the user was asked about, by its path as written.
+    Named(String),
+    /// Any: `open.file` names what opens them.
+    Any,
+}
+
 enum Then {
     /// A file, the first of `names` that is there, opened at the place written after its name;
-    /// `allowed` when the user said so of one that may run.
+    /// one that may run only when that is `allowed`.
     File {
         names: Vec<links::Try>,
-        allowed: bool,
+        allowed: Allowed,
     },
     /// The folder opened in the editor of `open.remote_folder`.
     Folder,
@@ -75,7 +89,9 @@ enum Then {
     Again,
 }
 
-/// What the window asks before it does it: Enter does, another key does not.
+/// What the window asks before it does it: Enter does, another key does not. [`Self::Fetched`]
+/// comes when the machine is done sending, while the user may be typing: only a press on the
+/// line opens that file, and a key lets it go and goes where it was typed.
 #[derive(Clone)]
 enum Question {
     /// Opening a file whose kind may be a program's.
@@ -202,6 +218,34 @@ fn only_shown(name: &str) -> bool {
     }
 }
 
+/// How much of a file is looked at for what it is.
+const LOOKED_AT: u64 = 4096;
+
+/// Whether the file `copy`, named as one that is only shown, is inside what its name says: a
+/// desktop may choose the program by the contents.
+fn as_named(copy: &str) -> bool {
+    use std::io::Read;
+    let mut start = Vec::new();
+    if std::fs::File::open(copy).and_then(|f| f.take(LOOKED_AT).read_to_end(&mut start)).is_err() {
+        return false;
+    }
+    let programs: [&[u8]; 3] = [b"MZ", b"\x7fELF", b"PK\x03\x04"];
+    if programs.iter().any(|p| start.starts_with(p)) {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&start).to_ascii_lowercase();
+    !["[desktop entry]", "<!doctype", "<html", "<head", "<body", "<script", "<svg", "<iframe"].iter().any(|mark| text.contains(mark))
+}
+
+/// The last part of `path` as it can be said within the line, what may run by its end.
+fn brief(path: &str) -> String {
+    let name: Vec<char> = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(path).chars().filter(|c| !c.is_control()).collect();
+    match name.len() {
+        0..=32 => name.into_iter().collect(),
+        n => name[..12].iter().chain(['…'].iter()).chain(&name[n - 19..]).collect(),
+    }
+}
+
 impl View {
     /// `ask` put to the machine the window is on, or to this one, on a thread of its own.
     fn ask_far(&mut self, ask: FarAsk, then: Then) {
@@ -266,10 +310,12 @@ impl View {
         let names = if link.tries.is_empty() { vec![links::Try { path: name, place: link.place }] } else { link.tries.clone() };
         let limit = (!editor).then_some((self.shared.config.fetch_limit as u64) << 20);
         let tries = names.iter().map(|t| t.path.clone()).collect();
-        self.ask_far(FarAsk::Find { cwd, tries, limit }, Then::File { names, allowed: !asks });
+        let allowed = if allowed { Allowed::Named(link.target.clone()) } else { Allowed::None };
+        let allowed = if self.shared.config.open_file.trim().is_empty() { allowed } else { Allowed::Any };
+        self.ask_far(FarAsk::Find { cwd, tries, limit }, Then::File { names, allowed });
     }
 
-    fn file_found(&mut self, names: Vec<links::Try>, allowed: bool, found: Result<Found, Miss>) {
+    fn file_found(&mut self, names: Vec<links::Try>, allowed: Allowed, found: Result<Found, Miss>) {
         let first = names.first().map(|t| t.path.clone()).unwrap_or_default();
         match found {
             Ok(Found::File { at, path, copy }) => {
@@ -280,7 +326,12 @@ impl View {
                     return self.shared.out.push(Effect::Run { setting: "open.remote_file", words });
                 };
                 let copy = copy.to_string_lossy().into_owned();
-                if allowed || only_shown(&path) {
+                let allowed = match allowed {
+                    Allowed::Any => true,
+                    Allowed::Named(asked) => names.get(at).is_some_and(|t| t.path == asked),
+                    Allowed::None => only_shown(&path) && as_named(&copy),
+                };
+                if allowed {
                     self.shared.open_at(&copy, place);
                 } else {
                     self.far.question = Some(Question::Fetched { copy, name: path, place });
@@ -334,7 +385,18 @@ impl View {
             return self.untyped();
         }
         self.far.offer.take_if(|o| o.port == port);
+        self.far.passed = 0;
         self.ask_far(FarAsk::Forward { port, local: port }, Then::Forward { port, url });
+    }
+
+    /// Port `local` of this machine opened in the browser, while it is the other machine's.
+    pub(super) fn visit_port(&mut self, local: u16) {
+        // While it is not, another program here may have taken the number.
+        match self.far.ports.forwards.iter().find(|f| f.local == local) {
+            Some(f) if f.up => {}
+            f => return self.failed((lang::t().port_failed)(f.map_or(local, |f| f.port), lang::t().remote_lost)),
+        }
+        self.shared.open(&format!("http://localhost:{local}/"));
     }
 
     pub(super) fn stop_port(&mut self, port: u16) {
@@ -364,6 +426,7 @@ impl View {
             self.changed();
         }
         if self.far.offer.take_if(|o| o.until <= Instant::now()).is_some() {
+            self.far.passed = self.far.passed.saturating_add(1);
             self.changed();
         }
         let away = self.away();
@@ -395,11 +458,15 @@ impl View {
                     let forwarded = ports.forwards.iter().any(|f| f.port == l.port);
                     !l.picked && !forwarded && !known.contains(&(l.port, l.session.clone())) && self.shows(&l.session)
                 });
-                if let Some(new) = new.filter(|_| self.shared.config.offer_ports) {
+                // One that is up is not changed for another: the press would be for the one read.
+                let offers = self.shared.config.offer_ports && self.far.offer.is_none() && self.far.passed < MOST_PASSED;
+                if let Some(new) = new.filter(|_| offers) {
                     self.far.offer = Some(Offer { port: new.port, session: new.session.clone(), until: Instant::now() + OFFERED_FOR });
                 }
             }
-            self.far.offer.take_if(|o| !ports.listening.iter().any(|l| l.port == o.port));
+            if self.far.offer.take_if(|o| !ports.listening.iter().any(|l| l.port == o.port)).is_some() {
+                self.far.passed = self.far.passed.saturating_add(1);
+            }
             let known = self.far.known.get_or_insert_default();
             // The machine names the sessions: what it says is not kept without end.
             if known.len() > MOST_KNOWN {
@@ -428,6 +495,22 @@ impl View {
 
     pub(super) fn far_asks(&self) -> bool {
         self.far.question.is_some() && self.page.is_none() && self.palette.is_none()
+    }
+
+    /// Whether the keys answer what is asked.
+    pub(super) fn far_asks_keys(&self) -> bool {
+        self.far_asks() && !self.far_pressed_only()
+    }
+
+    fn far_pressed_only(&self) -> bool {
+        matches!(self.far.question, Some(Question::Fetched { .. }))
+    }
+
+    /// A key goes to the session: a question it does not answer is let go.
+    pub(super) fn far_typed_past(&mut self) {
+        if self.far_asks() && self.far_pressed_only() {
+            self.far_answered(false);
+        }
     }
 
     /// Whether a file is on its way here, which Esc stops.
@@ -471,11 +554,12 @@ impl View {
         match line {
             context::Line::FarAsk => {
                 let words = match &self.far.question {
-                    Some(Question::File { name, .. } | Question::Fetched { name, .. }) => (t.far_ask_file)(host, name),
+                    Some(Question::File { name, .. } | Question::Fetched { name, .. }) => (t.far_ask_file)(host, &brief(name)),
                     Some(Question::Forward { port, url }) => (t.far_ask_port)(host, *port, url),
                     None => String::new(),
                 };
-                (words, lang::hints(&[(Some("⏎"), t.far_open), (Some("Esc"), t.cancel)]), Tone::Alarm)
+                let keys = if self.far_pressed_only() { t.far_press.to_owned() } else { lang::hints(&[(Some("⏎"), t.far_open), (Some("Esc"), t.cancel)]) };
+                (words, keys, Tone::Alarm)
             }
             context::Line::Offer => {
                 let words = self.far.offer.as_ref().map(|o| (t.port_offer)(host, o.port, &o.session)).unwrap_or_default();
@@ -503,7 +587,28 @@ fn miss_words(name: &str, miss: Miss, limit: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::only_shown;
+    use super::{as_named, brief, only_shown};
+
+    #[test]
+    fn a_file_that_is_not_what_its_name_says_is_not_only_shown() {
+        let dir = subline_terminal_testkit::Scratch::new("as-named");
+        let is = |start: &[u8]| {
+            std::fs::write(dir.join("f"), start).unwrap();
+            as_named(dir.join("f").to_str().unwrap())
+        };
+        assert!(is(b"# a < b\n#!/bin/sh\n") && is(b"") && is(b"\x89PNG\r\n"));
+        for start in [&b"MZ\x90"[..], b"\x7fELF", b"PK\x03\x04", b"\n[Desktop Entry]\nExec=x", b"hello <SCRIPT>x</script>", b"<!DOCTYPE html>"] {
+            assert!(!is(start), "{start:?}");
+        }
+        assert!(!as_named("/no/such/file"));
+    }
+
+    #[test]
+    fn a_long_name_keeps_its_kind_in_sight() {
+        assert_eq!(brief("/a/b/run\x1b.desktop"), "run.desktop");
+        let long = brief(&format!("/r/{}.desktop", "a".repeat(200)));
+        assert!(long.chars().count() == 32 && long.ends_with(".desktop"), "{long}");
+    }
 
     #[test]
     fn what_a_desktop_could_run_is_not_only_shown() {

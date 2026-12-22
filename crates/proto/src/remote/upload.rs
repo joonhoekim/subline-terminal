@@ -88,6 +88,11 @@ impl Progress {
     /// Ends the copy: the machine drops what it has of the file.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
+        self.end();
+    }
+
+    /// Ends its ssh, if that has not ended.
+    pub(super) fn end(&self) {
         if let Some(ssh) = &mut *self.ssh.lock().unwrap_or_else(|e| e.into_inner()) {
             let _ = ssh.kill();
         }

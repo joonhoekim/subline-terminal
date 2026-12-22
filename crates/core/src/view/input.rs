@@ -65,7 +65,7 @@ impl View {
         if self.asked() {
             return KeysTo::Ask;
         }
-        if self.far_asks() {
+        if self.far_asks_keys() {
             return KeysTo::FarAsk;
         }
         let pane = self.pane();
@@ -142,6 +142,9 @@ impl View {
             KeysTo::Resize => self.resize_key(event),
             KeysTo::Ended if action.is_none() && !self.away() => {}
             KeysTo::Ended | KeysTo::Find | KeysTo::Session => {
+                if !event.keysym.is_modifier_key() {
+                    self.far_typed_past();
+                }
                 let to = if to == KeysTo::Ended { self.keys_past_ended() } else { to };
                 if let Some(action) = action
                     && self.perform(action)
@@ -386,6 +389,7 @@ impl View {
             self.asked_text(&String::from_utf8_lossy(&bytes));
             return self.changed();
         }
+        self.far_typed_past();
         if let Some(pane) = self.panes.all.get_mut(&id) {
             pane.selection = None;
         }

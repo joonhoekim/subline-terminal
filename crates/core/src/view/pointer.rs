@@ -415,6 +415,11 @@ impl View {
         if !self.slc_pane(id) || !links::paths_taken(screen) {
             return self.link_at(id, at);
         }
+        if self.machine.is_some() {
+            // Which pictures are there is not known here.
+            let picture = |link: &links::Link| link.target.starts_with('/') && proto::is_image_path(std::path::Path::new(&link.target));
+            return links::at(screen, self.cell_at(id, at)?, &self.ground(id), &|_| false).filter(|link| link.tries.is_empty() || picture(link));
+        }
         links::at(screen, self.cell_at(id, at)?, &links::Ground::default(), &|path| proto::is_image_path(path) && path.is_file())
     }
 
@@ -483,14 +488,11 @@ impl View {
             if !link.tries.is_empty() {
                 return self.open_far_file(link, false);
             }
-            if link.target.to_ascii_lowercase().starts_with("file:") || link.target.starts_with('/') {
-                // A `file:` link of a program there is a path there.
-                let path = link.target.get("file://".len()..).filter(|_| !link.target.starts_with('/')).map(crate::opener::file_path);
-                return match path {
-                    Some(None) => self.failed((lang::t().far_missing)(&link.target)),
-                    Some(Some(path)) => self.open_far_file(&links::Link { target: path.to_string_lossy().into_owned(), ..link.clone() }, false),
-                    None => self.open_far_file(link, false),
-                };
+            // A full path or a `file:` link of a program there names a file there, never one here.
+            match crate::opener::far_file(&link.target) {
+                Some(Some(target)) => return self.open_far_file(&links::Link { target, ..link.clone() }, false),
+                Some(None) => return self.failed((lang::t().far_missing)(&link.target)),
+                None => {}
             }
             if self.open_far_url(link) {
                 return;

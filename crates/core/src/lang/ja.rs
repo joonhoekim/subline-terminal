@@ -255,6 +255,7 @@ pub(crate) static JA: Words = Words {
     far_ask_file: |host, name| format!("{host} の {name} を開く? この種類はここでプログラムを実行することがある"),
     far_ask_port: |host, port, url| format!("{url} を開くために {host} のポート {port} をここで開く"),
     far_open: "開く",
+    far_press: "ここを押すと開く",
     far_missing: |name| format!("{name} はそこにない"),
     far_large: |name, mb| format!("{name} は {mb} MB より大きい (remote.fetch_limit)"),
     far_folder: |path| format!("{path} はフォルダー (フォルダーは open.remote_folder で開く)"),

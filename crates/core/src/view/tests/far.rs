@@ -41,6 +41,15 @@ fn file(path: &str, copy: Option<&str>) -> FarCame {
     FarCame::Found(Ok(Found::File { at: 0, path: path.into(), copy: copy.map(Into::into) }))
 }
 
+/// A file fetched, holding `text`: the folder it goes with, and its path.
+fn fetched(name: &str, text: &str) -> (subline_terminal_testkit::Scratch, String) {
+    let dir = subline_terminal_testkit::Scratch::new("fetched");
+    let copy = dir.join(name);
+    std::fs::write(&copy, text).unwrap();
+    let copy = copy.to_str().unwrap().to_owned();
+    (dir, copy)
+}
+
 /// The next work's end heard, its effects left for `then` to look at.
 fn work_ends_and(rig: &mut Rig, then: impl FnOnce(&mut Rig)) {
     work_ends(rig);
@@ -87,9 +96,10 @@ fn a_file_fetched_is_opened_as_the_settings_say() {
     set(&mut rig, |c| c.open_file = "edit {}:{line}".into());
     open_at(&mut rig, 5);
     work_ends_and(&mut rig, |rig| assert_eq!(opened(rig), ["open.file: edit /tmp/x/a.rs:3"]));
-    let mut rig = on_box(&["src/a.rs:3 bad"], [file("/r/src/a.rs", Some("/tmp/x/a.rs"))]);
+    let (_dir, copy) = fetched("a.rs", "fn a() {}");
+    let mut rig = on_box(&["src/a.rs:3 bad"], [file("/r/src/a.rs", Some(&copy))]);
     open_at(&mut rig, 5);
-    work_ends_and(&mut rig, |rig| assert_eq!(opened(rig), ["/tmp/x/a.rs"], "the desktop's"));
+    work_ends_and(&mut rig, |rig| assert_eq!(opened(rig), [copy], "the desktop's"));
 }
 
 #[test]
@@ -106,13 +116,64 @@ fn a_file_that_may_run_is_asked_about_before_it_is_fetched() {
 }
 
 #[test]
-fn a_file_that_turns_out_to_be_of_another_kind_is_asked_about_then() {
-    let mut rig = on_box(&["src/a.rs"], [file("/r/src/a.jar", Some("/tmp/x/a.jar"))]);
-    open_at(&mut rig, 5);
+fn a_file_that_turns_out_to_be_of_another_kind_opens_by_a_press_and_by_no_key() {
+    let (_dir, copy) = fetched("a.md", "<html><script>1</script>");
+    for typed in [true, false] {
+        let mut rig = on_box(&["src/a.md"], [file("/r/src/a.md", Some(&copy))]);
+        open_at(&mut rig, 5);
+        work_ends_and(&mut rig, |rig| assert!(opened(rig).is_empty()));
+        assert_eq!(rig.view.window_line(), Some(Line::FarAsk));
+        if typed {
+            // The machine chose the moment: this Enter was meant for the session.
+            press_key(&mut rig, Keysym::Return);
+            assert_eq!((rig.inputs().len(), rig.view.window_line()), (1, None));
+            assert!(opened(&mut rig).is_empty());
+        } else {
+            rig.view.far_answered(true);
+            assert_eq!(opened(&mut rig), [copy.clone()]);
+        }
+    }
+}
+
+#[test]
+fn yes_to_one_file_is_not_yes_to_another() {
+    let mut rig = on_box(&["x/app.desktop에"], [FarCame::Found(Ok(Found::File { at: 0, path: "/r/x/app.desktop에".into(), copy: Some("/tmp/x/b".into()) }))]);
+    open_at(&mut rig, 3);
+    assert!(line(&rig).contains("app.desktop"), "{}", line(&rig));
+    press_key(&mut rig, Keysym::Return);
     work_ends_and(&mut rig, |rig| assert!(opened(rig).is_empty()));
-    assert_eq!(rig.view.window_line(), Some(Line::FarAsk));
-    press_key(&mut rig, Keysym::Escape);
-    assert!(opened(&mut rig).is_empty());
+    assert_eq!(rig.view.window_line(), Some(Line::FarAsk), "the word with the particle is what was there");
+}
+
+#[test]
+fn an_offer_is_not_changed_under_the_press_and_servers_without_end_are_offered_no_more() {
+    let mut rig = on_box(&["$ "], []);
+    ports(&mut rig, &[], &[]);
+    ports(&mut rig, &[listening(5001, "s")], &[]);
+    ports(&mut rig, &[listening(5001, "s"), listening(5002, "s")], &[]);
+    assert!(line(&rig).contains("5001"), "{}", line(&rig));
+    let mut offered = 0;
+    for port in 5003..5010 {
+        ports(&mut rig, &[], &[]);
+        assert_eq!(rig.view.window_line(), None, "it listens no more");
+        ports(&mut rig, &[listening(port, "s")], &[]);
+        offered += u32::from(rig.view.window_line() == Some(Line::Offer));
+    }
+    assert_eq!(offered, 2, "three with the first");
+    rig.view.forward_port(5009, None);
+    ports(&mut rig, &[listening(6000, "s")], &[]);
+    assert_eq!(rig.view.window_line(), Some(Line::Offer), "the user does open ports");
+}
+
+#[test]
+fn a_port_whose_forward_is_down_is_not_visited() {
+    let mut rig = on_box(&["$ "], []);
+    ports(&mut rig, &[], &[(5173, 5174)]);
+    rig.view.visit_port(5174);
+    assert_eq!(opened(&mut rig), ["http://localhost:5174/"]);
+    rig.view.far.ports.forwards[0].up = false;
+    rig.view.visit_port(5174);
+    assert!(opened(&mut rig).is_empty(), "another program may have the number now");
 }
 
 #[test]

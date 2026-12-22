@@ -24,7 +24,7 @@ pub fn target(link: &str) -> Target {
 
 /// A `file:` link's path past `file://`: its host is this machine's unless it is another's on
 /// Windows' network (`\\host\path`).
-pub(crate) fn file_path(rest: &str) -> Option<PathBuf> {
+fn file_path(rest: &str) -> Option<PathBuf> {
     let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
     let path = percent_decoded(path)?;
     if cfg!(windows) {
@@ -35,6 +35,18 @@ pub(crate) fn file_path(rest: &str) -> Option<PathBuf> {
         return Some(path.replace('/', "\\").into());
     }
     Some(path.into()).filter(|p: &PathBuf| p.is_absolute())
+}
+
+/// The path `link` names on another machine, on which a program wrote it, when it names a file:
+/// a `file:` link's, or a full path of that machine's or of this one's kind. The inner None is a
+/// `file:` link that names none.
+pub(crate) fn far_file(link: &str) -> Option<Option<String>> {
+    let link = link.trim();
+    if link.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:")) {
+        let path = link[5..].strip_prefix("//").and_then(|rest| percent_decoded(&rest[rest.find('/')?..]));
+        return Some(path.filter(|p| !p.chars().any(char::is_control)));
+    }
+    (link.starts_with('/') || std::path::Path::new(link).is_absolute()).then(|| Some(link.to_owned()))
 }
 
 fn percent_decoded(s: &str) -> Option<String> {
@@ -121,6 +133,16 @@ mod tests {
         );
         assert_eq!(remote_command("zed ssh://{host}{}", "box", "/r", None), ["zed", "ssh://box/r"]);
         assert_eq!(remote_command("edit", "box", "/a b", None), ["edit", "/a b"]);
+    }
+
+    #[test]
+    fn a_file_link_of_another_machine_is_never_one_of_this() {
+        assert_eq!(far_file("file://box/a%20b.rs"), Some(Some("/a b.rs".into())));
+        assert_eq!(far_file("/r/a.rs"), Some(Some("/r/a.rs".into())));
+        for none in ["file:/etc/passwd", "FILE:x", "file://box", "file:", "file:///a%0Ab", "file:///a%zz"] {
+            assert_eq!(far_file(none), Some(None), "{none}");
+        }
+        assert_eq!((far_file("https://x.org/a"), far_file("한글")), (None, None));
     }
 
     #[test]

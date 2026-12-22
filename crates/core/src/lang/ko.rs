@@ -255,6 +255,7 @@ pub(crate) static KO: Words = Words {
     far_ask_file: |host, name| format!("{host}의 {name}을(를) 열까? 이 종류는 여기서 프로그램을 실행할 수 있다"),
     far_ask_port: |host, port, url| format!("{url}을(를) 열려면 {host}의 포트 {port}을(를) 여기에 연다"),
     far_open: "열기",
+    far_press: "여기를 누르면 연다",
     far_missing: |name| format!("{name}이(가) 그곳에 없다"),
     far_large: |name, mb| format!("{name}이(가) {mb} MB보다 크다 (remote.fetch_limit)"),
     far_folder: |path| format!("{path}은(는) 폴더다 (폴더는 open.remote_folder로 연다)"),

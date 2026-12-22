@@ -274,12 +274,7 @@ fn written<T>(text: &[char], at: usize, mut look: impl FnMut(&str, Option<Place>
 }
 
 /// What `look` gives for `text[span]`, let go of from its end as [`path_in`] says, never past `at`.
-fn trimmed<T>(
-    text: &[char],
-    span: Range<usize>,
-    at: usize,
-    look: &mut impl FnMut(&str, Option<Place>, Range<usize>) -> Option<T>,
-) -> Option<T> {
+fn trimmed<T>(text: &[char], span: Range<usize>, at: usize, look: &mut impl FnMut(&str, Option<Place>, Range<usize>) -> Option<T>) -> Option<T> {
     let (from, mut to) = (span.start, span.end);
     while to > at {
         let word: String = text[from..to].iter().collect();
@@ -356,7 +351,12 @@ pub fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, exists: 
     let cells = screen.cells.get(row * cols..(row + 1) * cols)?;
     if let Some(i) = cells.get(col)?.link {
         let on = (0..cols).filter(|&c| cells[c].link == Some(i)).map(|c| (row, c)).collect();
-        return screen.links.get(i as usize).filter(|target| *target != PATHS_TAKEN).map(|target| Link { target: target.clone(), cells: on, marked: true, ..Link::default() });
+        return screen.links.get(i as usize).filter(|target| *target != PATHS_TAKEN).map(|target| Link {
+            target: target.clone(),
+            cells: on,
+            marked: true,
+            ..Link::default()
+        });
     }
     let line = line_through(screen, row)?;
     // A wide character's second cell is its first.

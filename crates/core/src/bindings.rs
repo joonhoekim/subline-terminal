@@ -241,8 +241,7 @@ impl Action {
         use Action::*;
         match self {
             NewWindow | NewSessionIn | SelectMode | SendSelection | ToggleWrap | ClearHistory | Find | OpenScrollback | EndSession | RenameSession
-            | MoveSessionUp
-            | MoveSessionDown | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow => true,
+            | MoveSessionUp | MoveSessionDown | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow => true,
             _ => matches!(self.category(), Category::History | Category::Line),
         }
     }

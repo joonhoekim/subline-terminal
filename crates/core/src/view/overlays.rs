@@ -600,7 +600,7 @@ impl View {
                     Entry::CloseRemote => self.close_remote(),
                     Entry::Forward(port) => self.forward_port(port, None),
                     Entry::Unforward(port) => self.stop_port(port),
-                    Entry::OpenPort(local) => self.shared.open(&format!("http://localhost:{local}/")),
+                    Entry::OpenPort(local) => self.visit_port(local),
                     Entry::Editor => self.open_in_editor(),
                     Entry::NewIn(folder) => self.new_view_in(None, Some(folder.into())),
                     Entry::Into(_) => {}

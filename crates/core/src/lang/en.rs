@@ -258,6 +258,7 @@ pub(crate) static EN: Words = Words {
     far_ask_file: |host, name| format!("Open {name} of {host}? Its kind may run a program here"),
     far_ask_port: |host, port, url| format!("Open port {port} of {host} here, for {url}?"),
     far_open: "open",
+    far_press: "press here to open it",
     far_missing: |name| format!("{name} is not there"),
     far_large: |name, mb| format!("{name} is larger than {mb} MB (remote.fetch_limit)"),
     far_folder: |path| format!("{path} is a folder (open.remote_folder opens one)"),
