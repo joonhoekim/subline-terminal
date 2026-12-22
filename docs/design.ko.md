@@ -69,6 +69,7 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다: 세션이 
 - [데몬과 터미널 사이](design/protocol.ko.md): 해석한 상태를 넘기는 통로, 버전, 화면 보내기, 붙지 않고 읽기
 - [passthrough attach](design/attach-here.ko.md): 다른 터미널 안에서 붙기(`attach --here`)
 - [공유 자원의 잠금](design/locks.ko.md): `lock`과 `locks`, 쥔 쪽과 기다리는 쪽, 잠금이 놓이는 때, 핫 리스타트를 지나며
+- [에이전트의 권한 요청에 밖에서 답하기](design/permissions.ko.md): `permissions`와 `answer`, 요청을 맡기는 에이전트, 요청이 닫힐 때, 누가 답할 수 있나
 
 **창**
 

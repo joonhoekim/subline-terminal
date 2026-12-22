@@ -922,6 +922,7 @@ mod tests {
             hook_ms: None,
             agents: Vec::new(),
             locks: Vec::new(),
+            permissions: Vec::new(),
         }
     }
 

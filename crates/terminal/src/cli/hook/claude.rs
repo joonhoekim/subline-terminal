@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
-use serde_json::Value;
-use subline_terminal_proto::Activity;
+use serde_json::{Value, json};
+use subline_terminal_proto::{Activity, Choice, Decision, Question};
 
-use super::{Hook, asked, beside, text};
+use super::{Asks, Hook, Over, asked, beside, does, text};
 use crate::cli::status::{Beside, Note};
 
 /// The events the guide sets the hook for, each with the tools it is for when not all.
@@ -13,6 +13,7 @@ pub const EVENTS: &[(&str, Option<&str>)] = &[
     ("SessionStart", None),
     ("UserPromptSubmit", None),
     ("PreToolUse", Some("AskUserQuestion|ExitPlanMode")),
+    ("PermissionRequest", None),
     ("PostToolUse", None),
     ("PostToolUseFailure", Some("AskUserQuestion|ExitPlanMode")),
     ("Notification", None),
@@ -39,6 +40,7 @@ pub fn event(input: &Value, here: &Path) -> Hook {
         "SessionStart" => (status(Activity::Idle, Note::Set(String::new())), Some(false)),
         "UserPromptSubmit" => (status(Activity::Busy, Note::Set(String::new())), Some(true)),
         "PreToolUse" if input["tool_name"].as_str().is_some_and(|t| ASKING.contains(&t)) => (status(Activity::Waiting, Note::Keep), None),
+        "PermissionRequest" => (status(Activity::Waiting, Note::Keep), None),
         // The question or the plan failed: it works on, unless the person stopped it (no Stop
         // comes then).
         "PostToolUseFailure" if input["is_interrupt"].as_bool() == Some(true) => (status(Activity::Idle, Note::Keep), None),
@@ -66,10 +68,88 @@ pub fn event(input: &Value, here: &Path) -> Hook {
         "SessionStart" | "SessionEnd" => Some(String::new()),
         "UserPromptSubmit" => asked(input),
         "Stop" => text(input, "last_assistant_message"),
+        "PermissionRequest" => Some(wants(input)),
         "Notification" if matches!(status, Some(Some((Activity::Waiting, _)))) => text(input, "message"),
         _ => None,
     };
     Hook { status, peers, say }
+}
+
+/// What it waits for, in a few lines: the questions, else what the tool is to do.
+fn wants(input: &Value) -> String {
+    let questions: Vec<String> = questions(input).into_iter().map(|q| q.text).collect();
+    if questions.is_empty() { does(input["tool_name"].as_str().unwrap_or("a tool"), &input["tool_input"]) } else { questions.join("\n") }
+}
+
+/// The questions of AskUserQuestion; none of another tool.
+fn questions(input: &Value) -> Vec<Question> {
+    let word = |v: &Value, key: &str| v[key].as_str().unwrap_or_default().to_owned();
+    let option = |o: &Value| Choice { label: word(o, "label"), description: word(o, "description") };
+    let question = |q: &Value| Question {
+        text: word(q, "question"),
+        header: word(q, "header"),
+        options: q["options"].as_array().into_iter().flatten().map(option).collect(),
+        several: q["multiSelect"] == true,
+    };
+    let asked = input["tool_input"]["questions"].as_array().filter(|_| input["tool_name"] == "AskUserQuestion");
+    asked.into_iter().flatten().map(question).collect()
+}
+
+/// What a PermissionRequest asks for.
+pub fn asks(input: &Value) -> Option<Asks> {
+    let tool = input["tool_name"].as_str().filter(|_| input["hook_event_name"] == "PermissionRequest")?;
+    let always = input["permission_suggestions"].as_array().into_iter().flatten().map(lasting).collect();
+    Some(Asks { tool: tool.to_owned(), input: input["tool_input"].to_string(), always, questions: questions(input) })
+}
+
+/// A permission Claude Code suggests to keep, in words; as its JSON when it is of a kind not
+/// known here.
+fn lasting(s: &Value) -> String {
+    let list =
+        |key: &str, of: &dyn Fn(&Value) -> Option<String>| s[key].as_array().and_then(|l| l.iter().map(of).collect::<Option<Vec<_>>>()).map(|l| l.join(", "));
+    let rule = |r: &Value| {
+        let tool = r["toolName"].as_str()?;
+        Some(r["ruleContent"].as_str().map_or(tool.to_owned(), |c| format!("{tool}({c})")))
+    };
+    let words = match s["type"].as_str().unwrap_or_default() {
+        "addRules" => list("rules", &rule).zip(s["behavior"].as_str()).map(|(rules, behavior)| format!("always {behavior} {rules}")),
+        "addDirectories" => list("directories", &|d| d.as_str().map(str::to_owned)).map(|d| format!("allow the folders {d}")),
+        "setMode" => s["mode"].as_str().map(|m| format!("change the permission mode to {m}")),
+        _ => None,
+    };
+    match (words, s["destination"].as_str()) {
+        (Some(words), Some(kept)) => format!("{words} (kept in {kept})"),
+        _ => s.to_string(),
+    }
+}
+
+/// `decision` on what `input` asks, as a PermissionRequest hook returns it.
+pub fn decided(input: &Value, decision: &Decision) -> Value {
+    let asked = &input["tool_input"];
+    let mut out = json!({ "behavior": "allow" });
+    match decision {
+        // A tool that asks the person takes a yes only with its input handed back.
+        Decision::Allow if input["tool_name"].as_str().is_some_and(|t| ASKING.contains(&t)) => out["updatedInput"] = asked.clone(),
+        Decision::Allow => {}
+        Decision::Always(at) => out["updatedPermissions"] = json!([input["permission_suggestions"][*at as usize]]),
+        Decision::Deny(why) => out = json!({ "behavior": "deny", "message": if why.is_empty() { "Denied." } else { why } }),
+        Decision::Choose(answers) => {
+            let answers = questions(input).into_iter().zip(answers).map(|(q, a)| (q.text, json!(a.join(", ")))).collect();
+            out["updatedInput"] = asked.clone();
+            out["updatedInput"]["answers"] = Value::Object(answers);
+        }
+    }
+    json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": out } })
+}
+
+/// The requests that are over by an event: the turn went on or ended without an answer to them
+/// from here.
+pub fn over(input: &Value) -> Option<Over> {
+    match input["hook_event_name"].as_str()? {
+        "PostToolUse" | "PostToolUseFailure" => Some(Over::Tool(input["tool_name"].as_str()?.to_owned(), input["tool_input"].to_string())),
+        "SessionStart" | "UserPromptSubmit" | "Stop" | "StopFailure" | "SessionEnd" => Some(Over::All),
+        _ => None,
+    }
 }
 
 /// What an event tells beside the status.
@@ -124,6 +204,55 @@ mod tests {
             event(json!({ "hook_event_name": "Notification", "notification_type": "worker_permission_prompt" })).status,
             status(Activity::Waiting, Note::Keep)
         );
+    }
+
+    #[test]
+    fn a_permission_is_asked_for_with_its_input_and_its_lasting_choices() {
+        let suggestions = json!([
+            { "type": "addRules", "rules": [{ "toolName": "Bash", "ruleContent": "make:*" }, { "toolName": "Read" }], "behavior": "allow", "destination": "localSettings" },
+            { "type": "addDirectories", "directories": ["/x"], "destination": "session" },
+            { "type": "setMode", "mode": "acceptEdits", "destination": "session" },
+            { "type": "new", "x": 1 },
+        ]);
+        let input =
+            json!({ "hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": { "command": "make" }, "permission_suggestions": suggestions });
+        let told = event(&input, Path::new("/r"));
+        assert_eq!(told, Hook { status: Some(Some((Activity::Waiting, Note::Keep))), peers: None, say: Some("Bash: make".into()) });
+        let asks = asks(&input).unwrap();
+        assert_eq!((asks.tool.as_str(), asks.input.as_str()), ("Bash", r#"{"command":"make"}"#));
+        let words = ["always allow Bash(make:*), Read (kept in localSettings)", "allow the folders /x (kept in session)"];
+        assert_eq!(asks.always[..2], words);
+        assert_eq!(asks.always[2..], ["change the permission mode to acceptEdits (kept in session)", r#"{"type":"new","x":1}"#]);
+        let decision = |d| decided(&input, &d)["hookSpecificOutput"]["decision"].clone();
+        assert_eq!(decision(Decision::Allow), json!({ "behavior": "allow" }));
+        assert_eq!(decision(Decision::Always(1)), json!({ "behavior": "allow", "updatedPermissions": [suggestions[1]] }), "the one chosen, not all");
+        assert_eq!(decision(Decision::Deny("no".into())), json!({ "behavior": "deny", "message": "no" }));
+        assert!(super::asks(&json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash" })).is_none());
+    }
+
+    #[test]
+    fn a_question_is_answered_in_the_tools_input() {
+        let questions = json!([
+            { "question": "Which colour?", "header": "Colour", "options": [{ "label": "Red", "description": "warm" }] },
+            { "question": "Sizes?", "multiSelect": true, "options": [] },
+        ]);
+        let input = json!({ "hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion", "tool_input": { "questions": questions } });
+        assert_eq!(event(&input, Path::new("/r")).say.as_deref(), Some("Which colour?\nSizes?"));
+        let asked = asks(&input).unwrap().questions;
+        assert_eq!((asked[0].options[0].label.as_str(), asked[0].several, asked[1].several), ("Red", false, true));
+        let chosen = Decision::Choose(vec![vec!["Red".into()], vec!["S".into(), "M".into()]]);
+        let updated = &decided(&input, &chosen)["hookSpecificOutput"]["decision"]["updatedInput"];
+        assert_eq!(updated, &json!({ "questions": questions, "answers": { "Which colour?": "Red", "Sizes?": "S, M" } }));
+        let plan = json!({ "tool_name": "ExitPlanMode", "tool_input": { "plan": "p" } });
+        assert_eq!(decided(&plan, &Decision::Allow)["hookSpecificOutput"]["decision"]["updatedInput"], json!({ "plan": "p" }));
+    }
+
+    #[test]
+    fn a_request_is_over_when_its_tool_ran_or_the_turn_ended() {
+        let ran = json!({ "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": { "command": "make" } });
+        assert_eq!(over(&ran), Some(Over::Tool("Bash".into(), r#"{"command":"make"}"#.into())), "that request, not one beside it");
+        assert_eq!(over(&json!({ "hook_event_name": "Stop" })), Some(Over::All));
+        assert_eq!(over(&json!({ "hook_event_name": "Notification" })), None);
     }
 
     #[test]

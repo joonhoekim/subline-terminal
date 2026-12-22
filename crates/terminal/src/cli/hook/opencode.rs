@@ -4,10 +4,10 @@
 
 use std::path::Path;
 
-use serde_json::Value;
-use subline_terminal_proto::Activity;
+use serde_json::{Map, Value, json};
+use subline_terminal_proto::{Activity, Choice, Decision, Question};
 
-use super::{Hook, does, text};
+use super::{Asks, Hook, does, text};
 
 /// The plugin, which runs in OpenCode's window: its server is shared by the windows, and does
 /// not know which session shows a conversation.
@@ -39,6 +39,62 @@ pub fn event(input: &Value, here: &Path) -> Hook {
         "session.execution.interrupted" => Hook::at(Activity::Idle),
         "end" => Hook::ends(),
         _ => Hook::default(),
+    }
+}
+
+/// What the plugin holds a hook open for: a permission, or a form of questions. A form with a
+/// field of another kind than words is left to its own prompt.
+pub fn asks(input: &Value) -> Option<Asks> {
+    match input["hook_event_name"].as_str()? {
+        "permission.hold" => {
+            let kept: Vec<&str> = input["save"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            let always = if kept.is_empty() { Vec::new() } else { vec![format!("always allow {}", kept.join(", "))] };
+            Some(Asks { tool: text(input, "tool_name")?, input: input["tool_input"].to_string(), always, questions: Vec::new() })
+        }
+        "form.hold" => {
+            let questions: Vec<Question> = input["fields"].as_array()?.iter().map(question).collect::<Option<_>>()?;
+            let tool_input = json!({ "title": input["title"], "fields": input["fields"] }).to_string();
+            Some(Asks { tool: "question".into(), input: tool_input, always: Vec::new(), questions }).filter(|a| !a.questions.is_empty())
+        }
+        _ => None,
+    }
+}
+
+fn question(field: &Value) -> Option<Question> {
+    let word = |v: &Value, key: &str| v[key].as_str().unwrap_or_default().to_owned();
+    let several = match field["type"].as_str()? {
+        "string" => false,
+        "multiselect" => true,
+        _ => return None,
+    };
+    field["key"].as_str()?;
+    let option = |o: &Value| Choice { label: word(o, "label"), description: word(o, "description") };
+    let asks = text(field, "description").or_else(|| text(field, "title"))?;
+    Some(Question { text: asks, header: word(field, "title"), options: field["options"].as_array().into_iter().flatten().map(option).collect(), several })
+}
+
+/// `decision` as the plugin takes it: the members of OpenCode's own reply.
+pub fn decided(input: &Value, decision: &Decision) -> Value {
+    let form = input["hook_event_name"] == "form.hold";
+    match decision {
+        Decision::Allow => json!({ "decision": "once" }),
+        Decision::Always(_) => json!({ "decision": "always" }),
+        Decision::Deny(why) if form => json!({ "cancel": true, "message": why }),
+        Decision::Deny(why) => json!({ "decision": "reject", "message": why }),
+        Decision::Choose(answers) => {
+            let fields = input["fields"].as_array().into_iter().flatten();
+            // An option goes by its value, other words as they are.
+            let value = |field: &Value, said: &String| {
+                let option = field["options"].as_array().into_iter().flatten().find(|o| o["label"] == said.as_str());
+                option.map_or_else(|| json!(said), |o| o["value"].clone())
+            };
+            let answer = fields.zip(answers).filter_map(|(field, said)| {
+                let values: Vec<Value> = said.iter().map(|s| value(field, s)).collect();
+                let one = field["type"] == "string";
+                Some((field["key"].as_str()?.to_owned(), if one { values.into_iter().next()? } else { Value::Array(values) }))
+            });
+            json!({ "answer": answer.collect::<Map<_, _>>() })
+        }
     }
 }
 
@@ -74,6 +130,35 @@ mod tests {
         let wrote = at(json!({ "hook_event_name": "session.tool.success", "tool_name": "edit", "tool_input": { "path": "a.rs" } }));
         assert_eq!(wrote.status, Some(Some((Activity::Busy, Note::Edited(vec!["a.rs".into()], "/r".into())))));
         assert_eq!(at(json!({ "hook_event_name": "session.tool.success" })), Hook::at(Activity::Busy));
+    }
+
+    #[test]
+    fn a_permission_is_answered_in_opencodes_own_words() {
+        let input = json!({ "hook_event_name": "permission.hold", "tool_name": "shell", "tool_input": { "resources": ["make x"] }, "save": ["make *"] });
+        let asked = asks(&input).unwrap();
+        assert_eq!((asked.tool.as_str(), asked.always), ("shell", vec!["always allow make *".to_owned()]));
+        assert_eq!(event(&input, Path::new("/r")), Hook::default(), "its status was told apart");
+        assert_eq!(decided(&input, &Decision::Allow), json!({ "decision": "once" }));
+        assert_eq!(decided(&input, &Decision::Always(0)), json!({ "decision": "always" }));
+        assert_eq!(decided(&input, &Decision::Deny("no".into())), json!({ "decision": "reject", "message": "no" }));
+        assert!(asks(&json!({ "hook_event_name": "permission.asked", "tool_name": "shell" })).is_none(), "only what tells");
+    }
+
+    #[test]
+    fn a_form_is_answered_by_its_fields_keys_and_its_options_values() {
+        let options = json!([{ "value": "r", "label": "Red" }, { "value": "b", "label": "Blue" }]);
+        let fields = json!([
+            { "key": "q0", "title": "Colour", "description": "Which?", "type": "string", "options": options },
+            { "key": "q1", "title": "Sizes", "type": "multiselect", "options": options },
+        ]);
+        let form = json!({ "hook_event_name": "form.hold", "title": "t", "fields": fields });
+        let asked = asks(&form).unwrap().questions;
+        assert_eq!((asked[0].text.as_str(), asked[1].text.as_str(), asked[1].several), ("Which?", "Sizes", true));
+        let chosen = Decision::Choose(vec![vec!["Red".into()], vec!["Blue".into(), "other".into()]]);
+        assert_eq!(decided(&form, &chosen), json!({ "answer": { "q0": "r", "q1": ["b", "other"] } }));
+        assert_eq!(decided(&form, &Decision::Deny(String::new())), json!({ "cancel": true, "message": "" }));
+        let number = json!({ "hook_event_name": "form.hold", "fields": [{ "key": "n", "title": "How many", "type": "number" }] });
+        assert!(asks(&number).is_none(), "left to its own prompt");
     }
 
     #[test]

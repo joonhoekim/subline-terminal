@@ -40,6 +40,7 @@ fn session(name: &str, attached: u32, ended: Option<Exit>) -> SessionInfo {
         hook_ms: None,
         agents: Vec::new(),
         locks: Vec::new(),
+        permissions: Vec::new(),
     }
 }
 

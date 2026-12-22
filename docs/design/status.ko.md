@@ -225,6 +225,7 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
   | UserPromptSubmit | busy, 메모를 비운다 |
   | PostToolUse | busy. Edit·MultiEdit·Write·NotebookEdit가 받은 파일은 메모에 둔다(최근 셋) |
   | PreToolUse(AskUserQuestion·ExitPlanMode) | waiting |
+  | PermissionRequest | waiting. 도구와 하려는 일, 또는 질문을 마지막 줄로 보인다 |
   | Notification(`permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `worker_permission_prompt`, 종류 없음) | waiting |
   | Notification(`idle_prompt`) | idle |
   | 그 밖의 Notification | 바꾸지 않는다 |
@@ -241,7 +242,7 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 - SessionStart에서는 `peers`를, UserPromptSubmit에서는 `peers --changed`를 찍는다.
 - 상태를 바꾸는 이벤트는 hook 입력의 `cwd`를 [일하는 폴더](#일하는-폴더)로, `transcript_path`와 `claude --resume <session_id>`를 [에이전트 대화](#에이전트-대화)로 함께 알린다.
 - hook이 상태를 알린 마지막 시각을 세션에 둔다(`self`와 `ls --json`의 `hook_ms`, 알린 적이 없으면 `null`). 에이전트는 이것이 `null`이면 hook이 없다고 보고 상태를 직접 알린다.
-- `hook claude --check`는 Claude Code의 사용자 설정(`$CLAUDE_CONFIG_DIR/settings.json`, 없으면 `~/.claude/settings.json`)을 읽고, [사용 안내](../guide.ko.md)의 이벤트 가운데 `subline-terminal hook claude`를 부르지 않는 것을 찍는다. 모두 부르면 0, 아니면 1로 끝난다. 프로젝트의 설정 파일은 읽지 않는다.
+- `hook claude --check`는 Claude Code의 사용자 설정(`$CLAUDE_CONFIG_DIR/settings.json`, 없으면 `~/.claude/settings.json`)을 읽고, [사용 안내](../guide.ko.md)의 이벤트 가운데 `subline-terminal hook claude`를 부르지 않는 것을 찍는다. 모두 부르면 0, 아니면 1로 끝난다. PermissionRequest는 [요청을 맡길](permissions.ko.md) 때만 꼭 있어야 하므로 설정 `agents.hold_permissions`가 켜져 있을 때만 본다. 프로젝트의 설정 파일은 읽지 않는다.
 - 세션의 터미널에 있는 Claude Code만 알린다(환경의 `CLAUDE_CODE_ENTRYPOINT`가 없거나 `cli`). 그 안에서 돈 `claude -p`나 편집기가 띄운 Claude Code는 알리지 않는다.
 - hook이 알린 상태와 마지막 줄들도 [앞의 프로세스 그룹](#알린-상태가-지워질-때)과 함께 적힌다. Claude Code가 끝나 셸이 앞에 오면 SessionEnd가 오지 않았어도 지워진다.
 - 세션 밖이거나 데몬이 없으면 아무것도 하지 않는다. 실패하지 않는다(실패하면 에이전트가 멈춘다).

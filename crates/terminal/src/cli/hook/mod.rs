@@ -14,7 +14,8 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use subline_terminal_proto::{self as proto, Activity, Teller};
+use subline_terminal_core::config::Config;
+use subline_terminal_proto::{self as proto, Activity, Decision, Permission, Question, Request, SessionId, Teller};
 
 use super::list::{all, own_in};
 use super::peers::peers_told;
@@ -72,6 +73,32 @@ impl Agent {
             Self::Claude => claude::at_terminal(std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref()),
             Self::Codex => !started_by_agent() && !codex::in_shared_server(),
             Self::Gemini | Self::OpenCode => !started_by_agent(),
+        }
+    }
+
+    /// What it asks to be allowed or answered at `input`, of one whose hook can return that:
+    /// Codex shows its own prompt only after the hook, and Gemini CLI takes no decision.
+    fn asks(self, input: &Value) -> Option<Asks> {
+        match self {
+            Self::Claude => claude::asks(input),
+            Self::OpenCode => opencode::asks(input),
+            Self::Codex | Self::Gemini => None,
+        }
+    }
+
+    /// `decision` as its hook prints it.
+    fn decided(self, input: &Value, decision: &Decision) -> Value {
+        match self {
+            Self::OpenCode => opencode::decided(input, decision),
+            _ => claude::decided(input, decision),
+        }
+    }
+
+    /// The requests over by the event `input`. OpenCode's plugin ends the hook that holds one.
+    fn over(self, input: &Value) -> Option<Over> {
+        match self {
+            Self::Claude => claude::over(input),
+            _ => None,
         }
     }
 
@@ -133,6 +160,23 @@ impl Hook {
     }
 }
 
+/// A permission or a question an event asks for: [`Permission`]'s members of the agent's.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Asks {
+    pub tool: String,
+    pub input: String,
+    pub always: Vec<String>,
+    pub questions: Vec<Question>,
+}
+
+/// Which of a session's requests an event shows to be over.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Over {
+    All,
+    /// Those for this tool with this input.
+    Tool(String, String),
+}
+
 /// The member `key` of `input` when it is text with anything in it.
 fn text(input: &Value, key: &str) -> Option<String> {
     input[key].as_str().filter(|t| !t.trim().is_empty()).map(str::to_owned)
@@ -189,6 +233,26 @@ pub fn run(agent: Agent) {
     if let (Some(changed), Ok(list)) = (hook.peers, all()) {
         print!("{}", agent.context(&input, peers_told(&list, &here, changed)));
     }
+    let Some(own) = own_in(&list) else { return };
+    if let Some(over) = agent.over(&input).filter(|_| list.iter().any(|s| s.id == own && !s.permissions.is_empty())) {
+        let only = match over {
+            Over::All => None,
+            Over::Tool(tool, input) => Some((tool, input)),
+        };
+        let _ = super::connect().map(|mut daemon| super::acted(&mut daemon, &Request::PermissionsOver { session: own, only }));
+    }
+    if let Some(asks) = agent.asks(&input).filter(|_| Config::load().0.holds_permissions())
+        && let Some(decision) = hold(agent, own, asks)
+    {
+        println!("{}", agent.decided(&input, &decision));
+    }
+}
+
+/// What was decided on `asks` of session `session` from elsewhere; none when nothing was, and
+/// the agent asks as it would without a hook.
+fn hold(agent: Agent, session: SessionId, asks: Asks) -> Option<Decision> {
+    let Asks { tool, input, always, questions } = asks;
+    super::permissions::hold(&Permission { session, agent: agent.name().into(), tool, input, always, questions })
 }
 
 #[cfg(test)]

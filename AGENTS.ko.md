@@ -34,7 +34,7 @@
 | PTY, PTY를 읽어 `alacritty_terminal::Term`에 넣는 루프 | `pty.rs`, Windows는 `pty_windows.rs`, `event_loop.rs` |
 | 해석기가 버리는 것을 출력에서 알아보기(알림, 상태, 프롬프트), 질의의 답, 그림 | `output.rs`, `scan.rs`, `answers.rs`, `pictures/` |
 | 화면 자르기, 줄을 글로 읽기(프롬프트, 명령 이력, 마지막 줄들), 바이트로 붙은 클라이언트 | `screen.rs`, `text.rs`, `tap.rs` |
-| 클라이언트와 세션, 요청과 이벤트가 그것들에 하는 일, 옆에 띄우기와 창에 배치 묻기, 닫힌 창의 배치 | `daemon/`, `server.rs`, `layouts.rs` |
+| 클라이언트와 세션, 요청과 이벤트가 그것들에 하는 일, 옆에 띄우기와 창에 배치 묻기, 닫힌 창의 배치, 클라이언트가 쥔 잠금과 권한 요청 | `daemon/`, `server.rs`, `layouts.rs`, `locks.rs`, `permissions.rs` |
 | 핫 리스타트: 넘기는 상태의 형식과 exec, 터미널을 다시 그리는 바이트 | `hot_restart/`, `daemon/hot_restart.rs`, `dump.rs` |
 | 데몬 테스트(주제마다 파일 하나, 함께 쓰는 것은 `helpers.rs`) | `tests/sessions/` |
 
@@ -56,7 +56,7 @@
 
 | 맡는 일 | 자리 |
 | --- | --- |
-| 창을 열지 않는 명령: 세션을 만들고 읽고 끝내기, 상태(`ls --json`, `status`, `say`, `peers`, `wait`), 에이전트 인계 메모(`msg`), `hook`, `skill`, `config`, `prompt`, tmux 호환, `attach --here`, 옆에 띄우기, `layout`, `remote`(다른 기계의 데몬에 ssh로) | `cli/` |
+| 창을 열지 않는 명령: 세션을 만들고 읽고 끝내기, 상태(`ls --json`, `status`, `say`, `peers`, `wait`), 에이전트의 권한 요청에 답하기(`permissions`, `answer`), 에이전트 인계 메모(`msg`), `hook`, `skill`, `config`, `prompt`, tmux 호환, `attach --here`, 옆에 띄우기, `layout`, `remote`(다른 기계의 데몬에 ssh로) | `cli/` |
 | Wayland의 창(smithay-client-toolkit), GLES, text-input-v3, 클립보드, 포인터 모양, 터치패드 핀치, 분수 배율, 데스크톱의 앱으로 링크 열기 | `platform/linux/` |
 | AppKit의 창(objc2, 한 프로세스에 창 여럿), Metal, 입력기 클라이언트, 메뉴 막대, 알림 | `platform/macos/` |
 | macOS 호스트에 내장하는 터미널 뷰와 로컬 데몬 연결 | `lib.rs`, `platform/macos/{embedded,local}.rs` |

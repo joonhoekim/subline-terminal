@@ -441,6 +441,24 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 
 에이전트가 띄운 에이전트가 권한이나 질문에서 멈추면, 띄운 에이전트가 화면을 읽고 `send`로 대신 답한다. 직접 답하려면 설정에서 `agents.answers = "user"`로 한다. 그러면 다른 세션에서 부른 `send`는 waiting이라고 알린 세션에 입력하지 않고 오류로 끝난다([에이전트에게 제공하는 것](design/agents.ko.md#기다리는-세션에-답하기)).
 
+#### 권한 요청에 밖에서 답하기
+
+에이전트가 권한이나 질문에서 멈췄을 때, 그 세션을 열지 않고 다른 곳에서 답할 수 있다. 설정에서 `agents.hold_permissions = true`로 켜고(설정 화면에도 있다), [hook](#세션의-상태와-같은-트리의-다른-세션)을 연결한다. Claude Code와 OpenCode 2에서 된다.
+
+```sh
+subline-terminal permissions                          # 답을 기다리는 요청과 그 내용
+subline-terminal permissions --json
+subline-terminal answer 12 allow                      # 이번 한 번 허락
+subline-terminal answer 12 always 1                   # 에이전트가 주는 "항상" 선택 가운데 1번
+subline-terminal answer 12 deny "make를 써라"          # 거절하고 까닭을 알린다
+subline-terminal answer 14 choose Blue                # 질문에 답한다. 질문이 여럿이면 답도 그만큼
+subline-terminal permissions --watch                  # 요청이 오고 닫힐 때마다 JSON 한 줄
+```
+
+- 에이전트의 화면에서도 그대로 답할 수 있다. 먼저 온 답이 쓰이고, 그 뒤의 `answer`는 오류로 끝난다.
+- 9분 30초 동안 아무도 답하지 않으면 요청은 닫히고, 에이전트의 화면만 기다린다.
+- **내 계정으로 도는 프로그램은 무엇이든 답할 수 있다.** 에이전트가 띄운 세션도 그렇다. 요청한 세션 자신의 `answer`는 거절하고 `agents.answers = "user"`이면 모든 세션에서 거절하지만, 이것은 실수를 막을 뿐이다([누가 답할 수 있나](design/permissions.ko.md#누가-답할-수-있나)).
+
 `send`와 `ls`, `kill`은 데몬을 띄우지 않는다. 데몬이 없으면 `send`·`kill`은 오류로 끝나고 `ls --reports NAME`은 대상이 없어 오류로 끝난다. `ls`는 아무것도 찍지 않는다(`ls --json`은 `[]`). 데몬이 돌고 있는데 말이 통하지 않으면 `ls`도 오류로 끝난다(빈 목록이 아니다).
 
 ### 세션 사이에 오가는 것 보기
@@ -524,6 +542,7 @@ subline-terminal say                               # 다시 화면의 끝을 보
 - `dir`은 프로그램이 `status --dir`(Claude Code hook은 hook의 `cwd`)로 알린 일하는 폴더다. 세션의 폴더 `cwd`와 따로이고, 알린 상태와 함께 지워진다.
 - `agents`는 프로그램이 `status --transcript PATH --resume CMD`(Claude Code hook은 transcript와 `claude --resume <session_id>`)로 알린 에이전트 대화다: 서로 다른 것 최근 5개, 새 것부터 `[{ transcript, resume, cwd, at_ms }]`. 프로그램을 바꿔도, 핫 리스타트를 해도 남는다. 끝난 세션의 대화를 다른 곳에서 다시 열 때 쓴다.
 - `hook_ms`는 hook이 마지막으로 상태를 알린 시각이다(없으면 `null`).
+- `permissions`는 그 세션의 에이전트가 답을 기다리며 맡겨 둔 요청의 번호다([권한 요청에 밖에서 답하기](#권한-요청에-밖에서-답하기)).
 - `progress`는 앞의 프로그램이 알린 진행률(OSC 9;4: `cargo`, `systemd` 등)이다: `{"state": "normal"|"error"|"indeterminate"|"paused", "percent": 0~100}`, 알리지 않으면 `null`. 창에서는 상단바 아래 가장자리의 막대와 사이드바의 `40%`로 보인다.
 - `program`은 앞에 있는 프로그램의 이름이다(셸이 앞에 있으면 `null`). `run`으로 프로그램을 띄운 세션에서는 그 프로그램이다. 사이드바와 상단바에도 보인다. 세션에 출력이 올 때마다 다시 읽으므로, 프로그램이 `exec`로 다른 프로그램이 되면 이름도 따라 바뀐다.
 - `tree`는 세션 폴더(`dir`이 있으면 그 폴더)의 git 작업 트리, `repo`는 그 레포의 git 폴더, `branch`는 그 트리의 브랜치다. 같은 레포의 다른 worktree는 `tree`가 다르고 `repo`가 같다.
@@ -569,6 +588,7 @@ Claude Code용 `subline-terminal hook claude`는 표준 입력으로 hook의 JSO
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "PreToolUse": [{ "matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "PostToolUse": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "PostToolUseFailure": [{ "matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "Notification": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],

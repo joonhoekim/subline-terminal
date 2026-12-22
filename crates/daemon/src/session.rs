@@ -179,6 +179,7 @@ impl Session {
             hook_ms: self.hook_ms,
             agents: self.agents.clone(),
             locks: Vec::new(),
+            permissions: Vec::new(),
         }
     }
 

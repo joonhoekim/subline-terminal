@@ -139,6 +139,13 @@ subline-terminal capture NAME1 -n 40         # what it asks, and the answers it 
 mark=$(subline-terminal send NAME1 $'\r' --mark)   # the key its screen asks for: here Enter
 ```
 
+When `subline-terminal permissions` lists the member's request, answer by its number instead of typing keys:
+
+```sh
+subline-terminal permissions                   # each request's number, its whole input, its choices
+subline-terminal answer 12 allow               # or: deny "use make", choose Blue
+```
+
 - Read what is asked before every answer: the next one may be another. Answer only members you started.
 - Accept what the work you gave it needs, this once rather than from now on.
 - Refuse what goes against your instructions or the brief, and say what to do instead.

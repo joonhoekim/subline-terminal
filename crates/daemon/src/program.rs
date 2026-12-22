@@ -50,6 +50,9 @@ pub(crate) enum Ev {
 /// What the thread that reads the programs' events is sent.
 pub(crate) enum Message {
     Event(Source, Ev),
+    /// What a client asked for has a time of its own (`server::due`), sooner maybe than what
+    /// the thread sleeps for.
+    Due,
     /// A hot restart was asked for: nothing of a program's, it only wakes the thread.
     #[cfg(unix)]
     HotRestart,
@@ -102,6 +105,8 @@ pub(crate) struct Program {
     pub(crate) status: Option<(Status, i32)>,
     /// What told the status, and when its state became what it is.
     pub(crate) told_by: (proto::Teller, u64),
+    /// Its own last report (OSC 7501) was that it waits, whatever a hook told since.
+    pub(crate) reports_waiting: bool,
     /// The folder it said it works in, and the process group in front when it said it.
     pub(crate) dir: Option<(String, i32)>,
     notes: Notes,
@@ -227,6 +232,7 @@ impl Program {
             front: Front::default(),
             status: None,
             told_by: (proto::Teller::Command, 0),
+            reports_waiting: false,
             dir: None,
             notes: Notes::default(),
             progress: None,
@@ -440,6 +446,7 @@ impl Program {
             if std::mem::replace(&mut self.front.group, group) != 0 {
                 self.draft = Draft::default();
             }
+            self.reports_waiting = false;
             let status_gone = self.status.take_if(|(_, g)| *g != group).is_some();
             if self.status.is_none() {
                 self.notes = Notes::default();
@@ -469,6 +476,7 @@ impl Program {
     /// What it reports by itself that it is doing (OSC 7501); `None` clears it.
     pub(crate) fn report(&mut self, status: Option<(proto::Activity, String)>) {
         self.look_in_front();
+        self.reports_waiting = matches!(status, Some((proto::Activity::Waiting, _)));
         if status.is_none() {
             self.notes = Notes::default();
         }

@@ -69,6 +69,7 @@ What is not there for each topic is in that topic's document.
 - [Between the daemon and the terminal](design/protocol.md): the channel that hands interpreted state over, versions, sending the screen, reading without attaching
 - [passthrough attach](design/attach-here.md): attaching inside another terminal (`attach --here`)
 - [Locks on shared resources](design/locks.md): `lock` and `locks`, who holds and who waits, when a lock is let go, through a hot restart
+- [Answering an agent's permission requests from elsewhere](design/permissions.md): `permissions` and `answer`, which agents hold a request, when it is over, who can answer
 
 **The window**
 

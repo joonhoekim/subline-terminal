@@ -225,6 +225,7 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
   | UserPromptSubmit | busy, the note emptied |
   | PostToolUse | busy. The files that Edit, MultiEdit, Write and NotebookEdit were given are put in the note (the last three) |
   | PreToolUse (AskUserQuestion, ExitPlanMode) | waiting |
+  | PermissionRequest | waiting, with the tool and what it is to do, or the question, as the last lines |
   | Notification (`permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `worker_permission_prompt`, no kind) | waiting |
   | Notification (`idle_prompt`) | idle |
   | Any other Notification | Not changed |
@@ -241,7 +242,7 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 - At SessionStart it prints `peers`, at UserPromptSubmit `peers --changed`.
 - An event that changes the status also tells the `cwd` of the hook's input as [the folder it works in](#the-folder-it-works-in), and `transcript_path` and `claude --resume <session_id>` as [the agent conversation](#the-agent-conversations).
 - The session keeps the last time a hook told its status (`hook_ms` in `self` and `ls --json`, `null` when never). When it is `null`, an agent takes it that there is no hook and tells its status itself.
-- `hook claude --check` reads Claude Code's user settings (`$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`) and prints the events of the [Guide](../guide.md) that do not call `subline-terminal hook claude`. It ends with 0 when all do, else with 1. A project's settings files are not read.
+- `hook claude --check` reads Claude Code's user settings (`$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`) and prints the events of the [Guide](../guide.md) that do not call `subline-terminal hook claude`. It ends with 0 when all do, else with 1. A project's settings files are not read. PermissionRequest is looked for only with the setting `agents.hold_permissions` on, as only [holding a request](permissions.md) needs it.
 - Only a Claude Code that is in the session's terminal tells anything (`CLAUDE_CODE_ENTRYPOINT` in the environment is missing or is `cli`). A `claude -p` run inside it, or a Claude Code started by an editor, tells nothing.
 - The status and the last lines that the hook told are also written down with [the process group in front](#when-the-told-status-is-cleared). When Claude Code ends and the shell comes to the front, they are cleared even when no SessionEnd came.
 - Outside a session or without a daemon it does nothing. It does not fail (a failure would stop the agent).

@@ -101,6 +101,8 @@ pub struct SessionInfo {
     /// The locks its programs hold or wait for (`subline-terminal lock`), in the order they
     /// asked.
     pub locks: Vec<SessionLock>,
+    /// The requests its agent holds for an answer ([`Pending::id`]), the oldest first.
+    pub permissions: Vec<u64>,
 }
 
 /// How many agent conversations a session keeps ([`SessionInfo::agents`]).
@@ -258,9 +260,10 @@ mod tests {
             hook_ms: None,
             agents: Vec::new(),
             locks: Vec::new(),
+            permissions: vec![9],
         };
         let bytes = postcard::to_stdvec(&info).unwrap();
-        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1, 1, 7, 0, 0, 0, 0, 0, 0]), "{bytes:?}");
+        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1, 1, 7, 0, 0, 0, 0, 0, 0, 1, 9]), "{bytes:?}");
         assert_eq!(postcard::from_bytes::<SessionInfo>(&bytes).unwrap(), info);
     }
 }

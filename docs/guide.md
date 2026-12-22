@@ -441,6 +441,24 @@ With `--mark`, it prints the time just before the text is typed (milliseconds si
 
 When an agent that another agent started stops at a permission or a question, the one that started it reads the screen and answers with `send`. To answer yourself, set `agents.answers = "user"` in the settings. A `send` called from another session then types nothing into a session that told it waits, and ends with an error ([What an agent is given](design/agents.md#answering-a-session-that-waits)).
 
+#### Answering a permission request from elsewhere
+
+When an agent stops at a permission or a question, it can be answered from elsewhere, without opening its session. Turn it on with `agents.hold_permissions = true` in the settings (the settings page has it too), and connect the [hook](#session-status-and-the-other-sessions-of-the-same-tree). It works with Claude Code and OpenCode 2.
+
+```sh
+subline-terminal permissions                          # the requests that wait for an answer, and what they ask
+subline-terminal permissions --json
+subline-terminal answer 12 allow                      # allows it this once
+subline-terminal answer 12 always 1                   # the first of the "always" choices the agent gives
+subline-terminal answer 12 deny "use make"            # refuses it and says why
+subline-terminal answer 14 choose Blue                # answers a question; as many answers as questions
+subline-terminal permissions --watch                  # a line of JSON as each request comes and goes
+```
+
+- The agent's own screen can still be answered. The first answer counts, and an `answer` after it is an error.
+- When nobody answers for 9 minutes 30 seconds the request is over, and only the agent's screen waits.
+- **Any program running as you can answer**, a session an agent started among them. `answer` is refused in the session that asks, and in every session with `agents.answers = "user"`, but that only guards against mistakes ([Who can answer](design/permissions.md#who-can-answer)).
+
 `send`, `ls` and `kill` do not start the daemon. Without a daemon `send` and `kill` end with an error and `ls --reports NAME` fails because the session is missing. Plain `ls` prints nothing (`ls --json` prints `[]`). When a daemon is running but cannot be talked to, `ls` ends with an error too (not an empty list).
 
 ### Seeing what passes between sessions
@@ -524,6 +542,7 @@ subline-terminal say                               # shows the end of the screen
 - `dir` is the folder the program told it works in with `status --dir` (the Claude Code hook: the hook's `cwd`). It is apart from the session's folder `cwd`, and is cleared with the told status.
 - `agents` are the agent conversations the program told with `status --transcript PATH --resume CMD` (the Claude Code hook: the transcript and `claude --resume <session_id>`): the last 5 distinct ones, the newest first, `[{ transcript, resume, cwd, at_ms }]`. They stay when the program is changed and through a hot restart. Use them to open an ended session's conversation again elsewhere.
 - `hook_ms` is the last time a hook told the status (`null` when never).
+- `permissions` has the numbers of the requests its agent holds for an answer ([below](#answering-a-permission-request-from-elsewhere)).
 - `progress` is the progress the program in front told (OSC 9;4: `cargo`, `systemd` and others): `{"state": "normal"|"error"|"indeterminate"|"paused", "percent": 0–100}`, or `null` when it tells none. In a window it shows as the bar at the topbar's bottom edge and as `40%` in the sidebar.
 - `program` is the name of the program in front (`null` when the shell is in front). In a session whose program was started with `run`, it is that program. It shows in the sidebar and the topbar too. It is read again every time output comes to the session, so when a program becomes another program with `exec`, the name follows.
 - `tree` is the git work tree of the session's folder (of `dir` when there is one), `repo` that repository's git folder, and `branch` that tree's branch. Another worktree of the same repository has a different `tree` and the same `repo`.
@@ -569,6 +588,7 @@ Only an interactive Claude Code in the session's terminal tells its status throu
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "PreToolUse": [{ "matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "PostToolUse": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "PostToolUseFailure": [{ "matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "Notification": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],

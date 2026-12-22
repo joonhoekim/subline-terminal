@@ -111,6 +111,14 @@ The session a command runs in
   status clear                                takes that back
   say [TEXT...]                               the session's last line in the sidebar
   peers [--changed | --json]                  the other sessions in the same git work tree
+  permissions [--json]                        what agents wait for that `answer` can answer
+                                              (with agents.hold_permissions on)
+  permissions --watch                         a line of JSON for each now, and as they come and go
+  answer ID allow                             answers request ID of `permissions`, once
+  answer ID always [N]                        allows it with the agent's own lasting choice N
+  answer ID deny [REASON]                     refuses it, telling the agent why
+  answer ID choose ANSWER...                  answers its questions, one ANSWER each: an option,
+                                              other words, or a JSON array of several options
   hook claude|codex|gemini|opencode           the agent's hook: tells the session's status
   hook claude|codex|gemini|opencode --config  prints what connects it, and where that goes
   hook claude|codex|gemini|opencode --check   whether the agent's settings have that
@@ -332,6 +340,12 @@ fn main() {
             Some(o) => cli::lock::locks(o.has("--json")).map(done),
             None => usage(&words),
         },
+        ["permissions", rest @ ..] => match options(rest, &[Opt::flag(&["--json"]), Opt::flag(&["--watch"])]).filter(|o| o.rest.is_empty()) {
+            Some(o) if o.has("--watch") => cli::permissions::watch(),
+            Some(o) => cli::permissions::list(o.has("--json")).map(done),
+            None => usage(&words),
+        },
+        ["answer", id, rest @ ..] => cli::permissions::answer(id, rest).map(done),
         #[cfg(unix)]
         ["claude", args @ ..] => cli::tmux::claude(args).map(done),
         #[cfg(not(unix))]

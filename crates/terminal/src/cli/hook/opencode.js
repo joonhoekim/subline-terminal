@@ -15,12 +15,36 @@ function hook(input) {
   })
 }
 
+// The hook held open for what `input` asks: `then` is given what was decided elsewhere, if
+// anything was. Returns what ends it, for when OpenCode has its answer.
+function hold(input, then) {
+  let out = ""
+  const child = spawn("subline-terminal", ["hook", "opencode"], { stdio: ["pipe", "pipe", "ignore"] })
+  child.on("error", () => {})
+  child.stdin.on("error", () => {})
+  child.stdout.on("data", (data) => (out += data))
+  child.on("close", () => {
+    if (!out) return
+    // Answered in OpenCode at the same moment, its answer is refused here and stands there.
+    try {
+      Promise.resolve(then(JSON.parse(out))).catch(() => {})
+    } catch {}
+  })
+  child.stdin.end(JSON.stringify(input))
+  return () => child.kill()
+}
+
 export default {
   id: "subline-terminal",
   setup(ctx) {
     if (!process.env.SUBLINE_TERMINAL_ID) return
     const cwd = process.cwd()
     const calls = new Map()
+    const held = new Map()
+    const release = (id) => {
+      held.get(id)?.()
+      held.delete(id)
+    }
     let answer = ""
     // One at a time, so that the session is told in the order things happened.
     let last = Promise.resolve()
@@ -36,6 +60,8 @@ export default {
     }
 
     const heard = ({ type, data }) => {
+      // Whatever this window shows by now.
+      if (["permission.replied", "form.replied", "form.cancelled"].includes(type)) release(data.requestID ?? data.id)
       const of = shown(data?.sessionID ?? data?.form?.sessionID)
       if (!of) return
       switch (type) {
@@ -67,6 +93,8 @@ export default {
           break
         case "session.execution.failed":
         case "session.execution.interrupted":
+          tell(type, of)
+          break
         case "permission.replied":
         case "form.replied":
         case "form.cancelled":
@@ -74,9 +102,26 @@ export default {
           break
         case "permission.asked":
           tell(type, { ...of, tool_name: data.action, tool_input: { command: (data.resources ?? []).join(" ") } })
+          held.set(
+            data.id,
+            hold(
+              { hook_event_name: "permission.hold", cwd, tool_name: data.action, tool_input: { resources: data.resources }, save: data.save },
+              ({ decision, message }) =>
+                ctx.client.permission.reply({ sessionID: data.sessionID, requestID: data.id, decision, ...(message ? { message } : {}) }),
+            ),
+          )
           break
         case "form.created":
           tell(type, { ...of, message: data.form.fields?.map((f) => f.description ?? f.title ?? "").join("\n") || data.form.title })
+          held.set(
+            data.form.id,
+            hold({ hook_event_name: "form.hold", cwd, title: data.form.title, fields: data.form.fields }, ({ answer, message }) => {
+              const form = { sessionID: data.form.sessionID, formID: data.form.id }
+              return answer
+                ? ctx.data.session.form.reply({ ...form, answer })
+                : ctx.data.session.form.cancel({ ...form, ...(message ? { message } : {}) })
+            }),
+          )
           break
       }
     }
@@ -84,6 +129,7 @@ export default {
     const stop = ctx.data.listen(({ details }) => heard(details))
     return async () => {
       stop()
+      for (const id of [...held.keys()]) release(id)
       await tell("end")
     }
   },

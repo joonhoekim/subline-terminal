@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
+use subline_terminal_core::config::Config;
 
 use super::{Agent, claude, codex, gemini, opencode};
 use crate::cli::Result;
@@ -120,7 +121,11 @@ pub fn check(agent: Agent) -> Result<i32> {
         }
     };
     let settings: Value = serde_json::from_str(&text).map_err(|e| format!("{at}: {e}"))?;
-    let missing = missing(agent, &settings);
+    let mut missing = missing(agent, &settings);
+    // Only holding a request needs it; the status is told without.
+    if agent == Agent::Claude && !Config::load().0.holds_permissions() {
+        missing.retain(|event| *event != "PermissionRequest");
+    }
     if missing.is_empty() {
         println!("{at}: hook {name} is set for every event");
     } else {
