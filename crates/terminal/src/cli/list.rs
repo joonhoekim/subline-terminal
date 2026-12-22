@@ -79,6 +79,8 @@ pub fn to_json(s: &SessionInfo) -> Value {
         "locks": super::lock::session_locks_json(&s.locks),
         "permissions": s.permissions,
         "taken_ms": s.taken_ms,
+        "muted": s.muted,
+        "out_of_memory": s.out_of_memory,
     })
 }
 

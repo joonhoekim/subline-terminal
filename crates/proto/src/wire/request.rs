@@ -9,7 +9,7 @@ use super::{
     layout::{Place, WindowLayout},
 };
 #[cfg(doc)]
-use super::{ImageRef, Notice, SessionInfo};
+use super::{ImageRef, Notice, SessionInfo, WindowInfo};
 
 /// A client's request. The first two are the same in every version ([`crate::compat`]); the
 /// rest are, in this order, about the connection and the daemon as a whole, about the session
@@ -75,9 +75,9 @@ pub enum Request {
     Focus(bool),
     /// The window's colours, which the session answers programs' questions with.
     Colors(Colors),
-    /// Where `query` is in the session's lines, history and screen; small letters alone match
-    /// either case. Answered with [`Notice::Found`].
-    Find { query: String },
+    /// Where `query` is in the session's lines, history and screen, looked for as `by` says.
+    /// Answered with [`Notice::Found`].
+    Find { query: String, by: FindBy },
     /// The lines the shell marked as prompts (OSC 133), answered with [`Notice::Prompts`].
     Prompts,
     /// The commands typed at the prompts, their lines counted as this client's view counts
@@ -148,6 +148,16 @@ pub enum Request {
     /// As [`Request::New`], shown by nobody: the connection that asks does not either.
     /// Answered with [`Notice::Made`].
     Make { name: Option<String>, size: Size, cwd: Option<PathBuf>, command: Vec<String> },
+    /// This connection is of the window that calls itself `0` on each of its connections, a
+    /// number no other window has.
+    Window(u64),
+    /// The windows open, answered with [`Notice::Windows`].
+    Windows,
+    /// Window `number` ([`WindowInfo::number`]) is to come to the front, as with
+    /// [`Request::Raise`]. Refused with [`Notice::Error`] when there is no such window.
+    RaiseWindow { number: u64, token: Option<String> },
+    /// Whether the daemon still sees to what it is asked: answered with [`Notice::Alive`].
+    Alive,
 }
 
 impl Request {
@@ -258,6 +268,22 @@ pub enum Act {
     /// what their sessions are: the daemon tells one window's pane ([`Notice::Arrange`]) and hands
     /// its answer on ([`Notice::Layout`]).
     Arrange,
+    /// Its terminal's modes put back to what a shell expects, for a full-screen program that
+    /// ended without doing so: the main screen, no mouse or focus reports, the usual keys, the
+    /// cursor shown, plain text. What it shows, its history and its colours stay.
+    Reset,
+    /// Its bells, notifications and states, and those of the sessions listed under it, are no
+    /// longer told to the user (true) or are again. The list goes on showing them.
+    Mute(bool),
+}
+
+/// How [`Request::Find`] reads what it looks for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindBy {
+    /// A regular expression, matched within each line, rather than the words as they are.
+    pub regex: bool,
+    /// The case as typed. Otherwise small letters alone match either case.
+    pub case: bool,
 }
 
 #[cfg(test)]

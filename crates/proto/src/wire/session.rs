@@ -107,6 +107,10 @@ pub struct SessionInfo {
     /// prompt ([`Told::taken`]); 0 when it told of that program and of no prompt yet, none
     /// while no hook has told of it: then what it took is not known.
     pub taken_ms: Option<u64>,
+    /// Nothing of it is told to the user but in the list ([`Act::Mute`]).
+    pub muted: bool,
+    /// Its program ended as the kernel killed it for lack of memory. Known on Linux only.
+    pub out_of_memory: bool,
 }
 
 impl SessionInfo {
@@ -140,6 +144,8 @@ impl SessionInfo {
             locks: Vec::new(),
             permissions: Vec::new(),
             taken_ms: None,
+            muted: false,
+            out_of_memory: false,
         }
     }
 }
@@ -303,9 +309,11 @@ mod tests {
             locks: Vec::new(),
             permissions: vec![9],
             taken_ms: Some(5),
+            muted: true,
+            out_of_memory: true,
         };
         let bytes = postcard::to_stdvec(&info).unwrap();
-        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1, 1, 7, 0, 0, 0, 0, 0, 0, 1, 9, 1, 5]), "{bytes:?}");
+        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1, 1, 7, 0, 0, 0, 0, 0, 0, 1, 9, 1, 5, 1, 1]), "{bytes:?}");
         assert_eq!(postcard::from_bytes::<SessionInfo>(&bytes).unwrap(), info);
     }
 }

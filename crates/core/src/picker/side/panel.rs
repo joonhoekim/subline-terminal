@@ -567,6 +567,8 @@ impl Picker {
             Some("✓")
         } else if alert {
             Some("!")
+        } else if s.muted && s.ended.is_none() {
+            Some(super::MUTED)
         } else if unseen {
             Some("•")
         } else if s.ended.is_some() {

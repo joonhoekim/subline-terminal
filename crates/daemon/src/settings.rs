@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use subline_terminal_proto::settings::{AWAY_AFTER, AWAY_AFTER_RANGE, DONE_AFTER, States, When, path};
+use subline_terminal_proto::settings::{AWAY_AFTER, AWAY_AFTER_RANGE, DONE_AFTER, HISTORY, HISTORY_RANGE, States, When, path};
 use toml::Value;
 
 /// How long what was read is taken without looking at the file again.
@@ -15,11 +15,19 @@ const FRESH: Duration = Duration::from_secs(1);
 /// The most a settings file has in it.
 const MOST: u64 = 1 << 20;
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Settings {
     /// `power.keep_awake`
     pub(crate) keep_awake: bool,
     pub(crate) push: PushSettings,
+    /// `scroll.history`: rows.
+    pub(crate) history: usize,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { keep_awake: false, push: PushSettings::default(), history: HISTORY }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -123,7 +131,9 @@ fn parse(text: &str) -> Option<Settings> {
         done_after_ms: of("notify", "done_after").and_then(float).filter(|s| (0.0..=3600.0).contains(s)).map_or(default.done_after_ms, ms),
         workers: on("notify", "workers"),
     };
-    Some(Settings { keep_awake: on("power", "keep_awake"), push })
+    let history = of("scroll", "history").and_then(Value::as_integer).and_then(|n| usize::try_from(n).ok());
+    let history = history.filter(|n| (HISTORY_RANGE.0..=HISTORY_RANGE.1).contains(n)).unwrap_or(HISTORY);
+    Some(Settings { keep_awake: on("power", "keep_awake"), push, history })
 }
 
 #[cfg(test)]
@@ -138,6 +148,13 @@ mod tests {
         assert_eq!(parse("power.keep_awake = \"yes\""), Some(Settings::default()));
         assert_eq!(parse("power = 3"), Some(Settings::default()));
         assert_eq!(parse("[power\n"), None);
+    }
+
+    #[test]
+    fn the_history_is_read_within_its_bounds() {
+        let rows = |value: &str| parse(&format!("scroll.history = {value}")).unwrap().history;
+        assert_eq!([rows("500"), rows("100000")], [500, 100_000]);
+        assert_eq!([rows("99"), rows("100001"), rows("-1"), rows("\"many\"")], [HISTORY; 4]);
     }
 
     #[test]

@@ -359,6 +359,25 @@ fn the_colours_follow_the_os_mode_at_once_and_a_theme_from_the_palette_goes_to_t
 }
 
 #[test]
+fn a_mode_that_changes_while_a_theme_is_looked_at_shows_once_that_ends() {
+    std::fs::write(config::path(), "[colors]\ntheme = \"paper\"\ntheme_dark = \"golden-tree-dark\"\n").unwrap();
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.set_appearance(config::Appearance::Light);
+    rig.view.open_settings();
+    rig.view.input_method(String::new(), Some("colors.theme_light".into()));
+    press_key(&mut rig, Keysym::Return);
+    press_key(&mut rig, Keysym::Down);
+    rig.key(&key('p'));
+    let looked_at = rig.view.shared.palette.background;
+    assert_ne!(looked_at, config::hex("#fbfaf7").unwrap(), "the theme chosen shows");
+    rig.view.set_appearance(config::Appearance::Dark);
+    assert_eq!(rig.view.shared.palette.background, looked_at, "still what is looked at");
+    rig.key(&Key { keysym: Keysym::Escape, utf8: Some("\x1b".into()) });
+    assert_eq!(rig.view.shared.palette.background, config::hex("#13271b").unwrap(), "then the mode's");
+}
+
+#[test]
 fn a_state_a_session_came_to_is_told_as_the_settings_say() {
     let state = |state, ran_ms, worker| Notice::State { id: SessionId(4), name: "api".into(), state, note: "a note".into(), ran_ms, worker };
     let told = |rig: &mut Rig| {

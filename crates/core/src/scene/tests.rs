@@ -38,6 +38,7 @@ fn shown<'a>(screen: Option<&'a Screen>, grid: CellGrid, pictures: &'a Pictures)
         box_color: Color::Indexed(3),
         pictures,
         pictured: false,
+        look: Look::default(),
     }
 }
 
@@ -504,4 +505,54 @@ fn inline_words_use_the_shaped_advance_and_stop_at_the_edge() {
     assert_eq!(note.x, title.right() + 9.0);
     assert_eq!(note.right(), clip.right());
     assert_eq!(inline.advance(clip, 42.0, 9.0).w, 0.0);
+}
+
+/// The quads after the cells' backgrounds of `s` drawn with `look`, 10 × 20 cells.
+fn quads_of(s: &Screen, look: Look, focused: bool) -> (Vec<Vec<f32>>, Vec<Vec<f32>>) {
+    let mut fonts = Fonts::new(None, 18.0, 1.2);
+    let grid = CellGrid { origin: (0.0, 0.0), pad: 0.0, top: 0.0, cell: (10.0, 20.0), scale: 1.0, shift: 0.0 };
+    let none = Pictures::default();
+    let content = window(vec![PaneContent { look, focused, ..shown(Some(s), grid, &none) }], &[]);
+    let frame = build(&mut Atlas::default(), &mut Counted::default(), &mut fonts, &Palette::default(), &content);
+    let quads = |v: &[f32]| v.chunks(6 * FLOATS).map(<[f32]>::to_vec).collect::<Vec<_>>();
+    let pane = &frame.panes[0];
+    (quads(&pane.vertices[..pane.under]), quads(&pane.vertices[pane.under..]))
+}
+
+#[test]
+fn the_settings_shape_and_opacity_are_the_cursors_where_the_program_chose_no_shape() {
+    let mut s = screen("");
+    s.cells.iter_mut().for_each(|c| c.bg = Color::Background);
+    let look = Look { cursor: CursorShape::Beam, opacity: 0.5, ..Look::default() };
+    s.cursor.shape = CursorShape::Default;
+    let (_, front) = quads_of(&s, look, true);
+    assert_eq!(front.len(), 1, "the beam alone");
+    assert_eq!((front[0][0], front[0][FLOATS], front[0][7]), (30.0, 32.0, 0.5), "a beam two pixels wide, half opaque");
+    s.cursor.shape = CursorShape::Block;
+    let (back, front) = quads_of(&s, look, true);
+    let block = back.last().unwrap();
+    assert_eq!((front.len(), block[0], block[FLOATS], block[7]), (0, 30.0, 40.0, 0.5), "the program's own block, as opaque as the settings say");
+}
+
+#[test]
+fn text_too_close_to_what_is_behind_it_is_corrected_and_shapes_are_not() {
+    let palette = Palette::default();
+    let ink = |c: char, attrs: u16, least: f32| {
+        let mut s = screen("");
+        s.cursor.visible = false;
+        s.cells.iter_mut().for_each(|c| c.bg = Color::Background);
+        (s.cells[0].c, s.cells[0].fg, s.cells[0].bg, s.cells[0].flags) = (c, Color::Rgb(40, 40, 60), Color::Rgb(30, 30, 46), attrs);
+        let (_, front) = quads_of(&s, Look { contrast: least, ..Look::default() }, true);
+        <[f32; 3]>::try_from(&front[0][4..7]).unwrap()
+    };
+    let own = palette.rgb(Color::Rgb(40, 40, 60));
+    let behind = palette.rgb(Color::Rgb(30, 30, 46));
+    let ratio = |c| crate::palette::contrast(c, behind);
+    assert_eq!(ink('a', 0, 1.0), own, "off, as the program chose it");
+    assert!(ratio(ink('a', 0, 4.5)) >= 4.5);
+    let faint = ratio(ink('a', flags::DIM, 4.5));
+    assert!((2.25..3.0).contains(&faint), "faint text is still fainter: {faint}");
+    for shape in ['█', '▄', '│', '\u{e0b0}'] {
+        assert_eq!(ink(shape, 0, 4.5), own, "{shape}");
+    }
 }

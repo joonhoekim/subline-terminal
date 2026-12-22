@@ -150,9 +150,3 @@
 - **지금**: 스크롤의 관성과 스프링은 터미널이 직접 계산한다.
 - **아는 것**: subline의 `subline-motion`, `subline-gesture` 크레이트를 쓰는 것이 후보였다.
 - **문서**: [그리기](design/drawing.ko.md)
-
-### Linux의 밝기 모드
-
-- **지금**: Linux의 창은 OS의 밝기 모드를 읽지 않는다. `colors.theme_light`·`colors.theme_dark`를 적어도 `colors.theme`의 테마를 쓴다.
-- **아는 것**: 데스크톱은 XDG desktop portal(`org.freedesktop.portal.Settings`)의 `org.freedesktop.appearance` `color-scheme`(0 정하지 않음, 1 어두움, 2 밝음)으로 모드를 알리고, 바뀌면 `SettingChanged` 신호를 보낸다. Linux의 창에는 D-Bus 클라이언트(`zbus`)가 있고, 첫 알림 때에만 연결한다. core와 데몬, 프로토콜은 의존하지 않는다. 테마를 미리 보는 중에 모드가 바뀌면 어떻게 할지가 남았다. `gdbus`·`busctl` 같은 명령은 배포판마다 있는 것이 달라 쓰지 않는다.
-- **문서**: [그리기](design/drawing.ko.md#색-테마와-os의-밝기-모드)

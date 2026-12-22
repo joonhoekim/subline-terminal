@@ -18,9 +18,9 @@ use alacritty_terminal::{
     grid::{Dimensions, Scroll},
     sync::FairMutex,
     term::{Config, test::TermSize},
-    vte::ansi::{Processor, StdSyncHandler},
+    vte::ansi::{CursorStyle, Processor, StdSyncHandler},
 };
-use subline_terminal_proto::{self as proto, Size, Status};
+use subline_terminal_proto::{self as proto, Size, Status, settings::HISTORY};
 
 #[cfg(unix)]
 use crate::hot_restart::{SavedLife, SavedPictures, SavedProgram};
@@ -32,12 +32,22 @@ use crate::{
     ids::Source,
     pictures::Pictures,
     pty, scan,
+    screen::UNCHOSEN,
     session::now_ms,
     sync::locked,
     tap::Tap,
 };
 
-const HISTORY: usize = 10_000;
+/// How the daemon's terminals are set, with a history of `rows`.
+pub(crate) fn configured(rows: usize) -> Config {
+    let default_cursor_style = CursorStyle { shape: UNCHOSEN, blinking: false };
+    Config { scrolling_history: rows, kitty_keyboard: true, default_cursor_style, ..Config::default() }
+}
+
+/// The main screen, no mouse, focus, colour scheme or size reports, no keys but the usual ones,
+/// the cursor shown and as the settings have it, plain text, wrapped and not inserted, ASCII,
+/// scrolling the whole screen with the cursor where it is.
+const RESET_MODES: &[u8] = b"\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1016l\x1b[?1004l\x1b[?2031l\x1b[?2048l\x1b[<99u\x1b[=0;1u\x1b[?1l\x1b>\x1b[?25h\x1b[0 q\x1b[?12l\x1b[0m\x1b[?7h\x1b[4l\x1b[20l\x1b(B\x1b)B\x1b*B\x1b+B\x0f\x1b[?6l\x1b7\x1b[r\x1b8";
 
 /// What a program tells the daemon: its terminal's events, and what was found in its output.
 pub(crate) enum Ev {
@@ -101,6 +111,8 @@ pub(crate) struct Program {
     pub(crate) kept: answers::Kept,
     /// The title it set, without a spinner ([`crate::session::listed_title`]).
     pub(crate) title: String,
+    /// Rows its history holds at most ([`Program::keep_history`]).
+    history: usize,
     /// Lines scrolled into the history so far (see [`scrolled`]).
     pub(crate) scrolled: u64,
     /// The name of the command it was started with ([`named`]); none when it is the shell a
@@ -129,6 +141,8 @@ pub(crate) struct Program {
     /// What the user typed into it and has not sent.
     pub(crate) draft: Draft,
     pub(crate) redraw: Redraw,
+    /// The kernel ended it for lack of memory.
+    pub(crate) out_of_memory: bool,
     pub(crate) life: Life,
 }
 
@@ -228,8 +242,7 @@ impl Program {
     /// A program that is not read: an empty terminal of `size`, and how it ended.
     pub(crate) fn ended_with(source: Source, size: Size, events: &Events, code: Option<i32>) -> Self {
         let proxy = Proxy { source, events: events.clone() };
-        let config = Config { scrolling_history: HISTORY, kitty_keyboard: true, ..Config::default() };
-        let term = Term::new(config, &TermSize::new(size.cols as usize, size.rows as usize), proxy);
+        let term = Term::new(configured(HISTORY), &TermSize::new(size.cols as usize, size.rows as usize), proxy);
         Self {
             source,
             term: Arc::new(FairMutex::new(term)),
@@ -237,6 +250,7 @@ impl Program {
             pictures: Arc::new(Mutex::new(Pictures::of_cells((size.cell_width, size.cell_height)))),
             kept: answers::Kept::default(),
             title: String::new(),
+            history: HISTORY,
             scrolled: 0,
             started_with: None,
             front: Front::default(),
@@ -251,7 +265,35 @@ impl Program {
             said_ms: 0,
             draft: Draft::default(),
             redraw: Redraw::No,
+            out_of_memory: false,
             life: Life::Ended(code),
+        }
+    }
+
+    /// Its history holds `rows` from now on. The rows it has stay when they are more, until they
+    /// are cleared: then it holds no more than those meanwhile. A full-screen program's screen
+    /// has no history, and hides how much there is: the next look after it is in time.
+    pub(crate) fn keep_history(&mut self, rows: usize) {
+        if rows == self.history {
+            return;
+        }
+        let mut term = self.term.lock();
+        let holds = rows.max(term.grid().history_size());
+        if holds != self.history && !alt_screen(&term) {
+            term.set_options(configured(holds));
+            self.history = holds;
+        }
+    }
+
+    /// The terminal's modes as a shell expects them, whatever a program left. Bracketed paste
+    /// stays: the shell at its prompt has asked for it.
+    pub(crate) fn reset_modes(&mut self) {
+        let mut term = self.term.lock();
+        feed(&mut term, RESET_MODES);
+        self.kept = answers::Kept::default();
+        let mut tap = locked(&self.tap);
+        if tap.any() {
+            tap.again(&self.dump(&term, dump::For::Client));
         }
     }
 
@@ -577,6 +619,8 @@ impl Program {
             SavedLife::Running { .. } => None,
         };
         let mut program = Self::ended_with(source, size, events, ended);
+        // As much as may come: the settings are gone by once it is all there.
+        program.keep_history(proto::settings::HISTORY_RANGE.1);
         feed(&mut program.term.lock(), &dump);
         program.kept = answers::Kept::in_dump(&dump);
         let cell = std::mem::replace(&mut *locked(&program.pictures), pictures.restored()).cell;
