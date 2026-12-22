@@ -128,6 +128,8 @@ pub(super) struct Pane {
     pub(super) select: Option<select::Select>,
     /// A selection was copied and its rows are on their way.
     pub(super) select_cut: Option<select::Cut>,
+    /// The text selected with the keys to be sent to a session, for the view to take.
+    pub(super) to_send: Option<String>,
     /// The screen's links, paths and hashes labelled, waiting for a label to be typed.
     pub(super) hints: Option<crate::hints::Hints>,
     /// The find bar, while it is up.
@@ -195,6 +197,7 @@ impl Pane {
             selection: None,
             select: None,
             select_cut: None,
+            to_send: None,
             hints: None,
             find: None,
             command_history: None,

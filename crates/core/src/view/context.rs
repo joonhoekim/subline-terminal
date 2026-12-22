@@ -17,6 +17,8 @@ pub(super) enum Line {
     Upload,
     /// The list's refusals, questions and a name being typed.
     List,
+    /// The list has the keys to choose the session that text goes to.
+    Send,
     /// What the window says for a while (`Shared::told`).
     Told,
     /// The machine the window is on is not attached to (`View::lost_line`).
@@ -104,6 +106,7 @@ impl View {
         let say = self.list_has_keys().then(|| self.sidebar.list.say());
         match say {
             Some(picker::Say::Alarm(_) | picker::Say::Typing { .. }) => Some(Line::List),
+            Some(_) if self.sending.asks().is_some() => Some(Line::Send),
             _ if self.shared.told.is_some() => Some(Line::Told),
             _ if self.away() => Some(Line::Lost),
             _ if self.health.silent => Some(Line::Silent),
@@ -243,6 +246,10 @@ impl View {
                 }
                 picker::Say::Keys(keys) => plain(keys, String::new()),
             },
+            Line::Send => {
+                let words = (t.send_ask)(self.sending.asks().unwrap_or_default());
+                Context { words, right: lang::hints(&[(Some("⏎"), t.send_there), (Some("Esc"), t.cancel)]), tone: Tone::Look, caret: None }
+            }
             Line::Told => match &self.shared.told {
                 Some(told) => Context { words: told.words.clone(), right: String::new(), tone: told.tone, caret: None },
                 None => plain(String::new(), String::new()),

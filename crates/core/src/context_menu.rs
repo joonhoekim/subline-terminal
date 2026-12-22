@@ -14,6 +14,8 @@ pub(crate) enum Item {
     Copy,
     /// Without the indentation the selected lines share, when they share any.
     CopyWithoutIndent,
+    /// The selection to a session that is chosen in the list.
+    SendSelection,
     Paste,
     NewWindow,
     Split,
@@ -58,6 +60,7 @@ impl Item {
             Item::Reply(_) => "Reply",
             Item::Copy => crate::lang::t().copy,
             Item::CopyWithoutIndent => crate::lang::t().copy_without_indent,
+            Item::SendSelection => crate::lang::t().send_selection,
             Item::Paste => crate::lang::t().paste,
             Item::NewWindow => crate::lang::t().new_window,
             Item::Split => crate::lang::t().split,

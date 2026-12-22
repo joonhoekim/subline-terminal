@@ -35,7 +35,12 @@ impl View {
             || self.pointer.pressed.is_some()
             || self.touch.finger.is_some()
             || self.touch.pinch.is_some();
-        let pending = self.reaching.is_some() || !pane.cwd_for.is_empty() || pane.text_for.is_some() || pane.select_cut.is_some() || pane.pending_jump != 0;
+        let pending = self.reaching.is_some()
+            || self.sending.under_way()
+            || !pane.cwd_for.is_empty()
+            || pane.text_for.is_some()
+            || pane.select_cut.is_some()
+            || pane.pending_jump != 0;
         let reading = pane.selection.is_some()
             || pane.screen.as_ref().is_none_or(|s| s.offset != 0)
             || pane.history.offset() != 0

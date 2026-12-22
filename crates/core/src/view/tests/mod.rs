@@ -42,6 +42,7 @@ mod presence;
 mod probing;
 mod raise;
 mod roles;
+mod sending;
 mod session_actions;
 mod session_list;
 mod sessions;

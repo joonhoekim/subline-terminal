@@ -206,6 +206,9 @@ impl View {
             if sel.text_without_indent(screen) != text {
                 items.push(context_menu::Item::CopyWithoutIndent);
             }
+            if !text.trim().is_empty() && self.takes(bindings::Action::SendSelection) {
+                items.push(context_menu::Item::SendSelection);
+            }
         }
         items.extend([context_menu::Item::Paste, context_menu::Item::NewWindow]);
         if !self.slc_mode() {
@@ -292,6 +295,7 @@ impl View {
                 let (pane, shared) = self.parts();
                 pane.copy_without_indent(shared);
             }
+            Some(context_menu::Item::SendSelection) => self.send_selection(),
             Some(context_menu::Item::Paste) => self.paste_clipboard(),
             Some(context_menu::Item::NewWindow) => self.pane_mut().ask_cwd(CwdFor::NewWindow),
             Some(context_menu::Item::Split) => self.split(Placement::Mode),

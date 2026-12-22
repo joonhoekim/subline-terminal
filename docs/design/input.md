@@ -238,7 +238,7 @@ It is done in this order.
 ### Selection and copying
 
 - `v` starts selecting by the character, `V` by the row. While selecting, the same key ends the selection and the other key changes the unit. `o` goes to the other end of the selection.
-- `y` or Enter copies and leaves. `Y` copies without the indentation the lines share. When nothing is selected, it copies the character at the cursor.
+- `y` or Enter copies and leaves. `Y` copies without the indentation the lines share, and `s` [sends to a session](#sending-to-a-session). When nothing is selected, it copies the character at the cursor.
 - Esc ends the selection. Pressed once more, it ends the mode.
 - A place is remembered as a row counted upward from the bottom row of the screen, and a column. So a selection can be longer than the screen.
 - On copying, the daemon is asked for the text of those rows (`Request::TextRows`). The window cuts it at the columns, and the lines the terminal wrapped are joined again.
@@ -252,6 +252,16 @@ Code and answers of agents are often shown indented as a whole, and pasted elsew
 - When the selection begins inside the first line's indentation, that line counts from its own first column. When it begins after words, or in a row that carries on a wrapped line, the first line stays as it is and does not count.
 - Indentation is counted in columns, a tab as the columns it takes. When the lines move by whole tab stops (8 columns), the tabs left over stay tabs. Otherwise they become spaces.
 - The primary selection is what was selected, indentation included.
+
+### Sending to a session
+
+The right-click menu's [Send to session…], the action `send-selection` and `s` while selecting with the keyboard paste the selection into another session. An agent is often asked about what another session shows, and copying by hand loses which session that was.
+
+- The session is chosen in the sidebar's list, which already searches, shows what each session does and shows the one chosen beside it. While a selection waits, the list makes no new session and opens no window. Giving the keys back to the terminal gives the selection up.
+- The text goes as one bracketed paste: a row with the name of the session it is from, then the lines with `> ` before them. Enter is not typed, since what to do with it is still to be written. The window shows the session afterwards.
+- The daemon holds the session meanwhile, so nothing typed by others gets in between. Nothing is pasted into a session that waits for an answer, that another program types into, that has not turned bracketed paste on (each line would be run), that runs slc or that ended after it was chosen (a daemon that starts anew gives numbers again, so the process is compared too). The line says why.
+- At most 128 KiB is sent. An agent reads a longer text itself with `capture`.
+- It has no default key, and one can be given in `[keys]`. In a window on slc it is off, as slc sends its own selections.
 
 ### What it does not have
 

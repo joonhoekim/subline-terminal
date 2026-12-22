@@ -83,7 +83,7 @@ impl Browser {
             drop(child);
             let Some(mut browser) = browser else { return };
             if let Err(error) = run(&socket, page, requested, commands, events, updates, asked) {
-                eprintln!("Web viewer: {error}");
+                subline_terminal_core::window::error(&format!("web viewer: {error}"));
             }
             let _ = ends.send(None);
             let _ = socket.shutdown(Shutdown::Both);

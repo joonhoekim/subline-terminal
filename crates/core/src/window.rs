@@ -78,15 +78,39 @@ pub fn machine_window(program: &Path, host: Option<&str>) -> Command {
     new
 }
 
-/// `terminal.log` beside the socket, to append to: where a client says what no terminal shows
-/// it saying. Moved to `terminal.log.old` once it passed a megabyte.
+/// `terminal.log` beside the socket, to append to: the stderr of a window that macOS or Windows
+/// opened without a terminal. Moved to `terminal.log.old` once it passed a megabyte.
+#[cfg(any(windows, target_os = "macos"))]
 pub fn terminal_log() -> io::Result<std::fs::File> {
-    let dir = proto::paths::socket_dir()?;
-    let path = dir.join("terminal.log");
-    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
-        let _ = std::fs::rename(&path, dir.join("terminal.log.old"));
+    proto::paths::socket_dir()?;
+    let path = proto::paths::window_log();
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > proto::log::LIMIT) {
+        let _ = std::fs::rename(&path, proto::log::older(&path));
     }
     std::fs::OpenOptions::new().create(true).append(true).open(path)
+}
+
+/// A window's errors and panics are kept from here on. On Linux they go to `terminal.log` as
+/// well as to stderr, which a window opened from a launcher has nobody reading. On macOS and
+/// Windows the stderr of such a window is that file.
+pub fn start_log() {
+    #[cfg(not(any(windows, target_os = "macos")))]
+    proto::log::start(proto::paths::window_log());
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        use std::io::IsTerminal;
+        if !std::io::stderr().is_terminal() {
+            // The usual message may quote what a session shows.
+            std::panic::set_hook(Box::new(|info| {
+                eprintln!("subline-terminal: {}\n{}", proto::log::panicked(info), std::backtrace::Backtrace::force_capture());
+            }));
+        }
+    }
+}
+
+/// What went wrong in a window, on stderr and in its log.
+pub fn error(words: &str) {
+    proto::log::error("subline-terminal", words);
 }
 
 #[cfg(test)]

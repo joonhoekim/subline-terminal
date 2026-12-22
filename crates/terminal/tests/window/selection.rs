@@ -19,7 +19,7 @@ fn holding_then_dragging_selects_and_the_menu_copies() {
     win.until("the word held", |s| s["selection"] == "alpha");
     rig.touch_more(&[&[Win::cell(&s, row, 8), Win::cell(&s, row, 14)]], 30, true);
     let m = win.until("the menu", |s| !s["menu"].is_null());
-    assert_eq!(menu_words(&m), ["복사", "붙여넣기", "새 창", "새 pane", "오른쪽에 나누기", "아래에 나누기"]);
+    assert_eq!(menu_words(&m), ["복사", "세션에 보내기…", "붙여넣기", "새 창", "새 pane", "오른쪽에 나누기", "아래에 나누기"]);
     assert!(m["copied"].is_null(), "nothing copied before it is asked");
     rig.shot("menu");
     rig.tap(menu_item(&m, "복사"));
@@ -171,4 +171,33 @@ fn a_link_opens_in_a_new_window_of_a_browser_that_takes_one_without_the_windows_
 
 fn menu_words(s: &serde_json::Value) -> Vec<String> {
     s["menu"].as_array().map(|m| m.iter().map(|i| i[0].as_str().unwrap().to_owned()).collect()).unwrap_or_default()
+}
+
+#[test]
+fn a_selection_goes_to_the_session_pressed_in_the_list_and_waits_there_without_enter() {
+    let Some(mut rig) = Rig::anywhere("quote") else { return };
+    rig.configure("size = 9\n[sessions]\nsidebar = true");
+    rig.cli(&["new", "-d", "other"]);
+    let win = rig.open(&["new", "quote"]);
+    win.until("the prompt, the other listed", |s| Win::at_prompt(s) && side_row(s, "other").is_some());
+    rig.type_text("clear; echo alpha beta\n");
+    let s = win.until("the echo", |s| Win::has_line(s, "alpha beta"));
+    let row = row_of(&s, "alpha beta");
+    rig.point(Win::cell(&s, row, 0));
+    rig.button(true);
+    rig.point(Win::cell(&s, row, 5));
+    rig.point(Win::cell(&s, row, 12));
+    rig.button(false);
+    win.until("the line selected", |s| s["selection"] == "alpha beta");
+    rig.right_click(Win::cell(&s, row, 3));
+    let m = win.until("the menu", |s| !s["menu"].is_null());
+    rig.shot("send-menu");
+    rig.click(menu_item(&m, "세션에 보내기…"));
+    let s = win.until("a session asked for", |s| s["context"].to_string().contains("1행을 보낼 세션을 고른다"));
+    rig.shot("send-asks");
+    rig.click(side_row(&s, "other").unwrap());
+    let s = win.until("other shown with the text in its input", |s| s["name"] == "other" && Win::lines(s).iter().any(|l| l.contains("> alpha beta")));
+    rig.shot("sent");
+    assert!(Win::lines(&s).iter().any(|l| l.contains("session quote:")), "{:?}", Win::lines(&s));
+    assert!(!Win::lines(&s).iter().any(|l| l.contains("not found")), "nothing was run");
 }

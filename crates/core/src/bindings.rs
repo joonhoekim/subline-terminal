@@ -9,6 +9,7 @@ use crate::keys::{Keysym, Modifiers};
 pub enum Action {
     Copy,
     CopyWithoutIndent,
+    SendSelection,
     Paste,
     FontBigger,
     FontSmaller,
@@ -250,8 +251,10 @@ impl Action {
     pub(crate) fn of_daemon(self) -> bool {
         use Action::*;
         match self {
-            NewWindow | SelectMode | ToggleWrap | ClearHistory | Find | OpenScrollback | EndSession | RenameSession | MoveSessionUp | MoveSessionDown
-            | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow | ResetTerminal | MuteSession | CopyContext => true,
+            NewWindow | SelectMode | SendSelection | ToggleWrap | ClearHistory | Find | OpenScrollback | EndSession | RenameSession | MoveSessionUp
+            | MoveSessionDown | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow | ResetTerminal | MuteSession | CopyContext => {
+                true
+            }
             _ => matches!(self.category(), Category::History | Category::Line),
         }
     }
@@ -266,7 +269,7 @@ impl Action {
             | ZoomPane | FoldPane | FoldPanes | ViewPanes | ClosePane | PaneToWindow => Category::Panes,
             ScrollPageUp | ScrollPageDown | ScrollTop | ScrollBottom | ToggleWrap | ClearHistory | Find | Hints | OpenScrollback | NewOutput
             | ResetTerminal => Category::Screen,
-            Copy | CopyWithoutIndent | CopyContext | Paste | SelectAll | SelectMode => Category::Selection,
+            Copy | CopyWithoutIndent | CopyContext | SendSelection | Paste | SelectAll | SelectMode => Category::Selection,
             History | PreviousCommand | NextCommand | CopyOutput | OpenOutput => Category::History,
             LineStart | LineEnd | WordBack | WordForward | DeleteToLineStart | DeleteToLineEnd | DeleteWordForward => Category::Line,
             NewWindow | CloseWindow | FontBigger | FontSmaller | FontReset | Palette | Remote | OpenConfig | Help => Category::Window,
@@ -487,6 +490,7 @@ pub(crate) const ACTIONS: &[Binding<Action>] = ROWS;
 const ROWS: &[Binding<Action>] = &[
     Binding::new(Action::Copy, "copy", "Copies the selection", &["Ctrl+Shift+C", "Ctrl+Insert"]).cmd(&["Cmd+C"]),
     Binding::new(Action::CopyWithoutIndent, "copy-without-indent", "Copies the selection without the indentation all its lines share", &[]),
+    Binding::new(Action::SendSelection, "send-selection", "Sends the selection to a session chosen in the list: pasted there with the name of the session it is from, without Enter", &[]),
     Binding::new(Action::Paste, "paste", "Pastes the clipboard", &["Ctrl+Shift+V", "Shift+Insert"]).cmd(&["Cmd+V"]),
     Binding::new(Action::FontBigger, "font-bigger", "Makes the text bigger", &["Ctrl+=", "Ctrl++", "Ctrl+Shift+="]).cmd(&["Cmd+=", "Cmd++", "Cmd+Shift+="]),
     Binding::new(Action::FontSmaller, "font-smaller", "Makes the text smaller", &["Ctrl+-", "Ctrl+Shift+-"]).cmd(&["Cmd+-"]),

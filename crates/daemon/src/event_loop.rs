@@ -209,7 +209,7 @@ where
 
             // Safety: the PTY's sources live as long as the loop, which deregisters them last.
             if let Err(err) = unsafe { self.pty.register(&self.poll, interest, poll_opts) } {
-                eprintln!("subline-terminald: event loop registration: {err}");
+                crate::error(&format!("event loop registration: {err}"));
                 return (self, state);
             }
 
@@ -239,7 +239,7 @@ where
                     match err.kind() {
                         ErrorKind::Interrupted => continue,
                         _ => {
-                            eprintln!("subline-terminald: event loop polling: {err}");
+                            crate::error(&format!("event loop polling: {err}"));
                             break 'event_loop;
                         }
                     }
@@ -303,7 +303,7 @@ where
                                     continue;
                                 }
 
-                                eprintln!("subline-terminald: reading the PTY: {err}");
+                                crate::error(&format!("reading the PTY: {err}"));
                                 break 'event_loop;
                             }
 
@@ -313,7 +313,7 @@ where
                                 // Nobody is left to write to. When the program's side hung up,
                                 // its end is still to come and tells of it.
                                 if !hung_up(&err) {
-                                    eprintln!("subline-terminald: writing the PTY: {err}");
+                                    crate::error(&format!("writing the PTY: {err}"));
                                 }
                                 state.writing = None;
                                 state.write_list.clear();
