@@ -18,7 +18,7 @@ pub struct Ime {
     active: bool,
     pending_preedit: Option<String>,
     pending_commit: Option<String>,
-    cursor: Option<(i32, i32, i32, i32)>,
+    pub cursor: Option<(i32, i32, i32, i32)>,
 }
 
 impl Ime {
@@ -82,8 +82,10 @@ impl Dispatch2<ZwpTextInputV3, App> for TextInputData {
             Event::Done { .. } => {
                 let preedit = app.ime.pending_preedit.take().unwrap_or_default();
                 let commit = app.ime.pending_commit.take();
-                if let Some(web) = app.web.as_ref().filter(|web| web.keys) {
-                    if let Some(text) = commit {
+                if let Some(web) = app.web.as_mut().filter(|web| web.keys) {
+                    if web.picking.compose(&preedit, commit.as_deref()) {
+                        app.draw_web_soon();
+                    } else if let Some(text) = commit {
                         web.commit(text);
                     }
                 } else {

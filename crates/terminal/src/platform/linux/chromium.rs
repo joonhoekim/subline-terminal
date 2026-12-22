@@ -16,19 +16,25 @@ use std::{
     thread,
     time::Duration,
 };
-use subline_terminal::web::Page;
+use subline_terminal::web::{Page, grab::Ask};
+
+use super::picker::{self, Found, Picker};
 
 pub enum Update {
     Frame(image::RgbaImage),
     Address(String),
     Loading(bool),
+    /// What the page has where the user picks.
+    Found(Found),
 }
 
-type Request = (&'static str, Value);
+/// A method, its parameters, and the id its reply is awaited by, when it is.
+pub type Request = (&'static str, Value, Option<u32>);
 
 pub struct Browser {
     pipe: UnixStream,
     input: mpsc::SyncSender<Option<Request>>,
+    asks: mpsc::Sender<Option<Ask>>,
     viewport: Arc<Mutex<(u32, u32)>>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -43,6 +49,8 @@ impl Browser {
     pub fn start(page: Page, size: (u32, u32), updates: channel::SyncSender<Update>) -> io::Result<Self> {
         let (pipe, child) = UnixStream::pair()?;
         let (input, commands) = mpsc::sync_channel(256);
+        let (asks, asked) = mpsc::channel();
+        let ends = asks.clone();
         let socket = pipe.try_clone()?;
         let events = input.clone();
         let viewport = Arc::new(Mutex::new(size));
@@ -74,9 +82,10 @@ impl Browser {
             });
             drop(child);
             let Some(mut browser) = browser else { return };
-            if let Err(error) = run(&socket, page, requested, commands, events, updates) {
+            if let Err(error) = run(&socket, page, requested, commands, events, updates, asked) {
                 eprintln!("Web viewer: {error}");
             }
+            let _ = ends.send(None);
             let _ = socket.shutdown(Shutdown::Both);
             for _ in 0..20 {
                 if matches!(browser.try_wait(), Ok(Some(_))) {
@@ -87,7 +96,7 @@ impl Browser {
             let _ = browser.kill();
             let _ = browser.wait();
         })?;
-        Ok(Self { pipe, input, viewport, worker: Some(worker) })
+        Ok(Self { pipe, input, asks, viewport, worker: Some(worker) })
     }
 
     /// On process exit, allow the worker to reap Chrome and remove the temporary profile.
@@ -99,7 +108,12 @@ impl Browser {
     }
 
     pub fn send(&self, method: &'static str, params: Value) {
-        let _ = self.input.try_send(Some((method, params)));
+        let _ = self.input.try_send(Some((method, params, None)));
+    }
+
+    /// Asks for the element at a point. The answer is an [`Update::Found`].
+    pub fn ask(&self, ask: Ask) {
+        let _ = self.asks.send(Some(ask));
     }
 
     /// The writer checks the latest size on every wake, even when input fills the queue.
@@ -155,21 +169,21 @@ fn write_commands(
     mut size: (u32, u32),
 ) -> io::Result<()> {
     let mut id = 13u32;
-    let mut issue = |method, params| {
-        let result = send(socket, id, Some(session), method, params);
-        id = id.wrapping_add(1);
+    let mut issue = |method, params, awaited: Option<u32>| {
+        let result = send(socket, awaited.unwrap_or(id), Some(session), method, params);
+        id = (id + 1) % picker::FIRST_ID;
         result
     };
     for command in commands {
         let next = *viewport.lock().unwrap();
         if size != next {
-            issue("Page.stopScreencast", json!({}))?;
-            issue("Emulation.setDeviceMetricsOverride", metrics(next))?;
-            issue("Page.startScreencast", screencast())?;
+            issue("Page.stopScreencast", json!({}), None)?;
+            issue("Emulation.setDeviceMetricsOverride", metrics(next), None)?;
+            issue("Page.startScreencast", screencast(), None)?;
             size = next;
         }
-        if let Some((method, params)) = command {
-            issue(method, params)?;
+        if let Some((method, params, id)) = command {
+            issue(method, params, id)?;
         }
     }
     Ok(())
@@ -182,6 +196,7 @@ fn run(
     commands: mpsc::Receiver<Option<Request>>,
     events: mpsc::SyncSender<Option<Request>>,
     updates: channel::SyncSender<Update>,
+    asks: mpsc::Receiver<Option<Ask>>,
 ) -> io::Result<()> {
     let mut reader = BufReader::new(socket);
     send(socket, 1, None, "Target.createTarget", json!({"url":"about:blank"}))?;
@@ -229,9 +244,21 @@ fn run(
         let _ = writer.shutdown(Shutdown::Both);
     })?;
 
-    let enqueue = |request| events.send(Some(request)).map_err(|_| io::Error::other("closed"));
+    // A question's answer goes to the command that asks. Nothing of it is picked.
+    let (replies, awaited) = mpsc::channel();
+    if !matches!(&page, Page::Question(_)) {
+        let picker = Picker { calls: events.clone(), replies: awaited, frame: target.clone(), world: None, id: picker::FIRST_ID };
+        let updates = updates.clone();
+        thread::Builder::new().spawn(move || picker.serve(asks, updates))?;
+    }
+
+    let enqueue = |(method, params)| events.send(Some((method, params, None))).map_err(|_| io::Error::other("closed"));
     loop {
         let message = receive(&mut reader)?;
+        if message["id"].as_u64().is_some_and(|id| id > picker::FIRST_ID.into()) {
+            let _ = replies.send(message);
+            continue;
+        }
         let params = &message["params"];
         match message["method"].as_str() {
             Some("Fetch.requestPaused") => {
@@ -293,7 +320,7 @@ mod tests {
         let (input, commands) = mpsc::sync_channel(1);
         let size = (320, 240);
         let viewport = Arc::new(Mutex::new(size));
-        let browser = Browser { pipe: UnixStream::pair().unwrap().0, viewport: viewport.clone(), input, worker: None };
+        let browser = Browser { pipe: UnixStream::pair().unwrap().0, viewport: viewport.clone(), input, asks: mpsc::channel().0, worker: None };
         browser.resize((480, 320));
         browser.resize((640, 480));
         drop(browser);

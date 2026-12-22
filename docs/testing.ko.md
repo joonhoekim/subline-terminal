@@ -175,6 +175,10 @@ subline이 없는 macOS에서는:
 
 Linux에서는 `cargo test -p subline-terminal --bin subline-terminal chromium::tests::browser_click -- --ignored`로 설치된 브라우저가 클릭에 따라 픽셀을 바꾸는지 확인한다. 임시 프로필과 메모리의 페이지를 쓴다. 창의 입력 경로 전체를 테스트하려면 컴포지터에서 입력한다. probe는 터미널 코어에 직접 입력한다.
 
+같은 방법으로 실행하는 `browser_pick`은 로컬 서버의 페이지에서 요소를 고른다. 엄격한 Content-Security-Policy, shadow root와 프레임, 개발 빌드를 흉내 낸 페이지를 확인한다. 창 테스트의 `web.rs`는 컴포지터의 포인터와 키로 요소를 고르고 세션이 받은 내용을 확인한다. PATH에 Chromium이나 Chrome이 없으면 건너뛴다. 한 번 쓸 브라우저는 `nix shell nixpkgs#chromium`으로 얻는다. 이 테스트들은 `target/tmp/web-fonts`의 글꼴 목록을 함께 쓴다. 빈 홈에서 목록을 새로 만드는 브라우저는 뷰어가 기다리는 시간보다 늦게 시작할 수 있기 때문이다.
+
+macOS에는 요소 고르기의 자동 테스트가 없다. 별도 페이지와 인라인 페이지에서 요소를 고르고, 모드가 켜진 동안 스크롤한다. Esc와 **복사**를 확인하고, bracketed paste를 받는 프로그램과 받지 않는 프로그램에 붙여넣어 본다.
+
 ## 휴대폰의 페이지
 
 ```sh
@@ -188,7 +192,7 @@ nix shell nixpkgs#chromium nixpkgs#nodejs -c node tools/web-check.mjs
 
 ## probe
 
-`$SUBLINE_TERMINAL_PROBE`에 소켓 경로를 주고 창을 열면 창이 그 소켓에서 듣는다. 연결마다 한 줄로 답하고 닫는다. 연결에 `state` 한 줄을 쓰면 창의 상태를 JSON 한 줄로 바로 답한다. 아무것도 쓰지 않은 연결에는 0.1초를 기다린 뒤 상태를 답한다. 상태에는 pane마다의 세션·사각형·행과 열·스크롤, 포커스, 배치의 트리, 사이드바의 상태가 들어 있다.
+`$SUBLINE_TERMINAL_PROBE`에 소켓 경로를 주고 창을 열면 창이 그 소켓에서 듣는다. 연결마다 한 줄로 답하고 닫는다. 연결에 `state` 한 줄을 쓰면 창의 상태를 JSON 한 줄로 바로 답한다. 아무것도 쓰지 않은 연결에는 0.1초를 기다린 뒤 상태를 답한다. 상태에는 pane마다의 세션·사각형·행과 열·스크롤, 포커스, 배치의 트리, 사이드바의 상태가 들어 있다. Linux에서 `page`는 불러온 페이지 위에서 웹 뷰어의 막대가 보이는 말이다. 말이 없으면 비어 있고 페이지가 없으면 `null`이다.
 
 입력은 모든 플랫폼에서 한 줄로 넣는다. 입력은 창 시스템을 거치지 않고 view로 가고, `ok`로 답한다. 줄이 틀렸으면 무엇이 틀렸는지 답한다:
 

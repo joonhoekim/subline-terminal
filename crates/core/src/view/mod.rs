@@ -46,6 +46,7 @@ mod link_previews;
 mod list;
 mod opening;
 mod overlays;
+mod page_pick;
 mod pane;
 mod pointer;
 mod press;
@@ -81,6 +82,7 @@ use ime::Ime;
 use input::KeysTo;
 use list::ListChange;
 use opening::Opening;
+pub use page_pick::{PageOrigin, PageText};
 use pane::{CommandHistory, CwdFor, Follow, OutputTo, Pane, PaneId, Place};
 use pointer::{By, Grab, PointerState, Target};
 use resize::Resizing;
@@ -280,6 +282,8 @@ pub struct View {
     /// The pane the paste asked for goes to once the text comes, and where it comes from.
     paste_to: Option<(PaneId, PasteSource)>,
     inline: web::Inline,
+    /// What the web viewer says, for the probe.
+    page_says: Option<String>,
     attachments: attachments::Recent,
     link_previews: link_previews::Previews,
     viewer: Option<viewer::Viewer>,
@@ -369,6 +373,7 @@ impl View {
             holds: 0,
             paste_to: None,
             inline: Default::default(),
+            page_says: None,
             attachments: Default::default(),
             link_previews: Default::default(),
             viewer: None,
