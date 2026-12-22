@@ -107,8 +107,14 @@ fn reached(host: &str, talk: Option<&ask::Talk>) -> Result<(), String> {
     ssh.arg(format!("{PROGRAM} --version")).stdout(Stdio::piped());
     let (code, out, said) = match talk {
         None => {
-            let out = ssh.stdin(Stdio::inherit()).stderr(Stdio::inherit()).output().map_err(|e| format!("ssh: {e}"))?;
-            (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::new())
+            let mut child = ssh.stdin(Stdio::inherit()).stderr(Stdio::inherit()).spawn().map_err(|e| format!("ssh: {e}"))?;
+            let mut out = Vec::new();
+            if let Some(from) = child.stdout.take() {
+                // A machine may write without end.
+                let _ = from.take(64 * 1024).read_to_end(&mut out);
+            }
+            let status = child.wait().map_err(|e| format!("ssh: {e}"))?;
+            (status.code(), String::from_utf8_lossy(&out).into_owned(), String::new())
         }
         Some(talk) => {
             ssh.stdin(Stdio::null()).stderr(Stdio::piped());
@@ -206,10 +212,12 @@ pub fn relay(host: &str) -> io::Result<()> {
                 std::thread::sleep(Duration::from_millis(200));
                 let let_go = dir.join(LET_GO).exists();
                 if live.load(Ordering::SeqCst) == 0 && (let_go || last.lock().is_ok_and(|t| t.elapsed() > IDLE)) {
-                    let _ = std::fs::remove_file(&path);
-                    let _ = std::fs::remove_file(dir.join(LET_GO));
-                    end_master(&dir, &host);
+                    // Before the socket: once that is gone another relay may start here, whose
+                    // files have the same names.
                     ports.end();
+                    let _ = std::fs::remove_file(dir.join(LET_GO));
+                    let _ = std::fs::remove_file(&path);
+                    end_master(&dir, &host);
                     std::process::exit(0);
                 }
             }

@@ -238,14 +238,13 @@ impl Keeper {
                         while asker.read(&mut [0]).is_err_and(waits) && locked(&self.ports).forwards.iter().any(|f| f.port == port) {}
                     }
                     if stands && !before {
-                        self.close(port);
+                        let _ = self.close(port);
                     }
                     self.live.fetch_sub(1, Ordering::SeqCst);
                 }
             }
             Some(Asked::Stop { port }) => {
-                self.close(port);
-                let _ = say(&mut asker, &Answered::Ok(port));
+                let _ = say(&mut asker, &self.close(port).map(|()| port));
             }
             Some(Asked::Look) => {
                 self.live.fetch_add(1, Ordering::SeqCst);
@@ -263,6 +262,7 @@ impl Keeper {
         if let Some(there) = locked(&self.ports).forwards.iter().find(|f| f.port == port && f.up) {
             return Ok(there.local);
         }
+        self.cancel(port)?;
         let local = self.forwarded(port, wanted)?;
         {
             let mut ports = locked(&self.ports);
@@ -287,15 +287,24 @@ impl Keeper {
         Err(why)
     }
 
-    fn close(&self, port: u16) {
+    fn close(&self, port: u16) -> Result<(), String> {
         let _changing = locked(&self.changing);
-        let there = locked(&self.ports).forwards.iter().find(|f| f.port == port).copied();
-        let Some(there) = there else { return };
-        if there.up {
-            let _ = self.ssh("cancel", port, there.local);
-        }
+        self.cancel(port)?;
         locked(&self.ports).forwards.retain(|f| f.port != port);
         self.write();
+        Ok(())
+    }
+
+    /// ssh told to forward `port` no more. One that is not up is told as well: only what tells
+    /// the ports may have gone, and the connection still listens here.
+    fn cancel(&self, port: u16) -> Result<(), String> {
+        let there = locked(&self.ports).forwards.iter().find(|f| f.port == port).copied();
+        let Some(there) = there else { return Ok(()) };
+        match self.ssh("cancel", port, there.local) {
+            // Without a connection nothing listens.
+            Err(why) if Stream::connect(self.dir.join("ssh")).is_ok() => Err(why),
+            _ => Ok(()),
+        }
     }
 
     /// The machine's ssh connection told to forward a port or to stop (`-O`). The address here
