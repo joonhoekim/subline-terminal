@@ -62,13 +62,15 @@ fn lines_are_copied_without_the_indentation_they_share() {
     rig.type_text("Y");
     win.until("copied by the keys", |s| s["copied"] == "if a\n\tb\n\nend\n");
 
-    // The same with the mouse, from inside the first line's indentation, by the menu.
+    // The same with the mouse, from inside the first line's indentation, by the menu. The menu's
+    // button goes past the compositor and could come before the drag's end: the primary
+    // selection is the drag's, which has no newline after it, once the button is let go.
     rig.point(Win::cell(&s, row, 2));
     rig.button(true);
     rig.point(Win::cell(&s, row + 1, 5));
     rig.point(Win::cell(&s, row + 3, 12));
     rig.button(false);
-    win.until("the lines selected", |s| s["selection"].as_str().is_some_and(|t| t.contains("end")));
+    win.until("the lines selected", |s| s["primary"].as_str().is_some_and(|t| t.ends_with("end")) && s["selection"].is_string());
     rig.right_click(Win::cell(&s, row + 1, 5));
     let m = win.until("the menu", |s| !s["menu"].is_null());
     rig.shot("indent-menu");
