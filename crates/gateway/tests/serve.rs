@@ -826,15 +826,18 @@ fn a_file_is_taken_only_whole_within_the_limit_and_from_a_device_that_types() {
     let number = s.gateway(&["devices"]).1.lines().last().unwrap().split('\t').next().unwrap().to_owned();
     let head = format!(
         "POST /api/file HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nOrigin: {}\r\nContent-Type: application/octet-stream\r\n\
-         Cookie: {}\r\nX-Subline-Key: {}\r\nX-Subline-Name: a\r\nContent-Length: 4\r\n\r\nab",
+         Cookie: {}\r\nX-Subline-Key: {}\r\nX-Subline-Name: a\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n",
         s.port,
         s.origin(),
         gone.cookie,
         gone.key
     );
     let mut stream = s.send(&head);
-    // Had it not begun by then, the device would be refused at once, which is as good.
-    std::thread::sleep(Duration::from_millis(300));
+    // The server asks for the body once it let the device in.
+    let mut asked = [0; 25];
+    stream.read_exact(&mut asked).unwrap();
+    assert_eq!(&asked, b"HTTP/1.1 100 Continue\r\n\r\n");
+    stream.write_all(b"ab").unwrap();
     s.gateway(&["revoke", &number]);
     stream.write_all(b"cd").unwrap();
     assert_eq!(Answer::read(stream).status, 401);
