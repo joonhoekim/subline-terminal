@@ -5,14 +5,17 @@
 use std::{
     io,
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{Arc, mpsc},
     time::Instant,
 };
 
 use subline_terminal_proto::{
     self as proto, Request,
     env::SessionEnv,
-    remote::{Again, Refusal, Signs},
+    remote::{
+        Again, Refusal, Signs,
+        upload::{self, Content, Progress, Trouble},
+    },
 };
 
 use super::Effect;
@@ -70,6 +73,12 @@ pub trait Connector {
     fn signs(&self, _host: &str) -> Signs {
         Signs::default()
     }
+
+    /// What copies files to `host`, run on a thread of its own ([`upload::send`]).
+    fn sender(&self, host: &str, _files: Vec<Content>, _limit: u64, _progress: Arc<Progress>) -> Box<dyn FnOnce() -> Result<Vec<String>, Trouble> + Send> {
+        let trouble = Trouble::Refused(String::new(), format!("{host} is not attached to from here"));
+        Box::new(move || Err(trouble))
+    }
 }
 
 /// The daemon of a window on the desktop: the window's connection starts it when none answers
@@ -114,6 +123,11 @@ impl Connector for Daemon {
 
     fn signs(&self, host: &str) -> Signs {
         Signs::of(host)
+    }
+
+    fn sender(&self, host: &str, files: Vec<Content>, limit: u64, progress: Arc<Progress>) -> Box<dyn FnOnce() -> Result<Vec<String>, Trouble> + Send> {
+        let host = host.to_owned();
+        Box::new(move || upload::send(&host, &files, limit, &progress))
     }
 }
 
@@ -184,6 +198,18 @@ impl Conns {
 
     pub(super) fn attach_again(&mut self, host: &str, panes: usize, asked: bool, out: &mut Vec<Effect>) -> io::Result<Apart<Result<Again, Refusal>>> {
         let work = self.opener.connector.attacher(host, panes + 1, asked);
+        self.apart(work, out)
+    }
+
+    pub(super) fn send_files(
+        &mut self,
+        host: &str,
+        files: Vec<Content>,
+        limit: u64,
+        progress: Arc<Progress>,
+        out: &mut Vec<Effect>,
+    ) -> io::Result<Apart<Result<Vec<String>, Trouble>>> {
+        let work = self.opener.connector.sender(host, files, limit, progress);
         self.apart(work, out)
     }
 

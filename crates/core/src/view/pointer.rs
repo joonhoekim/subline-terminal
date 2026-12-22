@@ -96,12 +96,17 @@ impl PointerState {
 }
 
 impl View {
-    /// A press on a pane's context line gives it the keys; on the window's saying that the
+    /// A press on a pane's context line gives it the keys, and at the right of one that says how
+    /// far files are gives them up; on the window's saying that the
     /// machine is not attached to, it is tried again.
     pub(super) fn context_press(&mut self, at: (f64, f64)) {
         let lines = self.context_lines(&self.arrangement());
-        if let Some(ShownLine { pane: Some(id), .. }) = lines.iter().find(|l| self.inside(at, l.labels[0].rect)) {
+        if let Some(ShownLine { pane: Some(id), labels, .. }) = lines.iter().find(|l| self.inside(at, l.labels[0].rect)) {
+            let cancels = self.pane_line(*id) == Some(context::Line::Upload) && labels.get(2).is_some_and(|l| self.inside(at, l.rect));
             self.focus_pane(*id);
+            if cancels {
+                self.cancel_upload(*id);
+            }
         } else if self.window_line() == Some(context::Line::Lost) {
             self.attach_again(true);
         }

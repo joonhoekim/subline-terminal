@@ -1468,6 +1468,7 @@ dependencies = [
  "libc",
  "postcard",
  "serde",
+ "subline-terminal-testkit",
  "uds_windows",
  "windows-sys 0.61.2",
 ]

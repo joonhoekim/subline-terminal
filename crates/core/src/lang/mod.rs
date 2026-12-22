@@ -313,6 +313,23 @@ pub struct Words {
     pub(crate) lost_rebooted: fn(&str, &str) -> String,
     pub(crate) lost_restarted: fn(&str, &str) -> String,
     pub(crate) lost_ended: fn(&str, &str) -> String,
+    /// A file being copied to the machine; after how far it is, while something typed waits.
+    pub(crate) uploading: fn(&str, &str) -> String,
+    pub(crate) upload_waits: &'static str,
+    /// Why files were not copied: the file, and the limit in megabytes or the reason.
+    pub(crate) upload_folder: fn(&str) -> String,
+    pub(crate) upload_no_file: fn(&str) -> String,
+    pub(crate) upload_large: fn(&str, u64) -> String,
+    pub(crate) upload_large_picture: fn(u64) -> String,
+    pub(crate) upload_failed: fn(&str, &str) -> String,
+    pub(crate) upload_cancelled: &'static str,
+    pub(crate) upload_cut: fn(&str) -> String,
+    /// After those: an Enter typed meanwhile, and what came after it, was not sent.
+    pub(crate) upload_unsent: &'static str,
+    /// What has the keys takes no files.
+    pub(crate) upload_nowhere: &'static str,
+    /// Too much is typed while files are copied.
+    pub(crate) upload_full: &'static str,
     pub(crate) picture_fit: &'static str,
     pub(crate) slc_show: &'static str,
     pub(crate) slc_panes: &'static str,

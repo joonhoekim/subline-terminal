@@ -89,8 +89,13 @@ impl View {
     pub(super) fn lose(&mut self) {
         let Some(host) = self.machine.clone() else { return };
         self.conns.window.close();
+        let mut uploading = false;
         for pane in self.panes.all.values_mut() {
             pane.conn.close();
+            uploading |= pane.upload.take().is_some();
+        }
+        if uploading {
+            self.failed((lang::t().upload_cut)(&host));
         }
         self.conns.cut = Some((lang::t().lost)(&host));
         // One that went again before the sessions came was no connection yet.

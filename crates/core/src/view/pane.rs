@@ -137,6 +137,8 @@ pub(super) struct Pane {
     pub(super) cwd_for: VecDeque<CwdFor>,
     /// The whole history was asked for, to be opened as a file.
     pub(super) scrollback_asked: bool,
+    /// Files on their way to the machine the session is on, their paths typed once there.
+    pub(super) upload: Option<super::uploads::Upload>,
     /// Text of many lines waiting to be pasted, asked about along the bottom.
     pub(super) pending_paste: Option<String>,
     /// The link the pointer is over, underlined, and the cell it was looked for at.
@@ -188,6 +190,7 @@ impl Pane {
             output_to: OutputTo::Clipboard,
             cwd_for: VecDeque::new(),
             scrollback_asked: false,
+            upload: None,
             pending_paste: None,
             link_under: None,
             link_cell: None,
@@ -200,7 +203,10 @@ impl Pane {
         if matches!(request, Request::New { .. } | Request::Attach { .. }) {
             self.awaited += 1;
         }
-        self.conn.send(&request);
+        match (&mut self.upload, request) {
+            (Some(upload), Request::Input(input)) => upload.hold(input),
+            (_, request) => self.conn.send(&request),
+        }
     }
 
     /// The session's folder asked for, for `what`.

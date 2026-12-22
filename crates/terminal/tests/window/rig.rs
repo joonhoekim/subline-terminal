@@ -626,7 +626,12 @@ impl Rig {
 
     /// Puts text on the clipboard with wl-copy; false without it.
     pub fn copy_board(&self, text: &str) -> bool {
-        let Ok(mut child) = self.command("wl-copy").stdin(Stdio::piped()).spawn() else { return false };
+        self.copy_board_as("text/plain", text)
+    }
+
+    /// As `copy_board`, of the type `mime`.
+    pub fn copy_board_as(&self, mime: &str, text: &str) -> bool {
+        let Ok(mut child) = self.command("wl-copy").args(["-t", mime]).stdin(Stdio::piped()).spawn() else { return false };
         child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
         child.wait().is_ok_and(|s| s.success())
     }

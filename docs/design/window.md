@@ -87,6 +87,7 @@ Each pane's line shows one thing: the first, in this order, of what is up in tha
 4. hints
 5. The command history
 6. Find
+7. How far the files being copied to another machine are, with Esc to cancel ([Sessions on another machine](remote.md#pasting-and-dropping-files))
 
 ### The window's line
 

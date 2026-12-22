@@ -23,29 +23,19 @@ fn on_box(more: &[proto::SessionInfo]) -> Rig {
     rig
 }
 
-/// The end of the last try heard, as the window's reader tells it.
-fn try_comes(rig: &mut Rig) {
-    let (id, stream) =
-        rig.view.effects().into_iter().rev().find_map(|e| if let Effect::Listen(id, s) = e { Some((id, s)) } else { None }).expect("a try under way");
-    let (sender, incoming) = std::sync::mpsc::channel();
-    crate::window::listen(id, stream, move |_, event| drop(sender.send(event)));
-    assert!(incoming.recv_timeout(Duration::from_secs(10)).unwrap().is_none());
-    rig.view.heard(id, None);
-}
-
 /// The connection lost for good: past the quick tries, one try failed with `why`.
 fn lost(rig: &mut Rig, why: Refusal) {
     rig.far.borrow_mut().answers.push_back(Err(why));
     rig.view.conn_ended(rig.view.conns.window.id());
     rig.view.link.lost.as_mut().unwrap().quick_until = Instant::now();
-    try_comes(rig);
+    work_ends(rig);
 }
 
 /// The machine reached again, up for `up`, its daemon having `sessions`.
 fn back(rig: &mut Rig, up: Option<Duration>, sessions: Vec<proto::SessionInfo>) {
     rig.far.borrow_mut().answers.push_back(Ok(up));
     press_key(rig, Keysym::Return);
-    try_comes(rig);
+    work_ends(rig);
     assert!(rig.view.away(), "the sessions are awaited");
     rig.window(Notice::Sessions(sessions));
     assert!(!rig.view.away());
@@ -107,7 +97,7 @@ fn the_tries_come_at_growing_intervals_that_end_growing() {
         rig.view.link.lost.as_mut().unwrap().next = Some(Instant::now());
         rig.view.tick();
         assert_eq!(tries(&rig), before + 1);
-        try_comes(&mut rig);
+        work_ends(&mut rig);
     }
     assert_eq!(waits, [2, 5, 10, 20, 30, 60, 120, 300, 300]);
     assert!(rig.far.borrow().tries.iter().all(|asked| !asked), "ssh is to ask nothing");
@@ -120,7 +110,7 @@ fn a_connection_that_went_just_now_is_tried_at_every_tick_at_first() {
     rig.view.conn_ended(rig.view.conns.window.id());
     for n in 1..4 {
         assert_eq!(tries(&rig), n);
-        try_comes(&mut rig);
+        work_ends(&mut rig);
         rig.view.tick();
     }
 }
@@ -133,14 +123,14 @@ fn enter_or_a_press_on_the_line_tries_at_once_and_ssh_may_ask_the_user() {
     assert_eq!(rig.far.borrow().tries, [false, true]);
     press_key(&mut rig, Keysym::Return);
     assert_eq!(tries(&rig), 2, "not again while the user may be answering");
-    try_comes(&mut rig);
+    work_ends(&mut rig);
     // The middle is the border between the panes.
     let r = rig.view.window_line_rect();
     let at = middle(&rig, Rect { w: r.w / 2.0, ..r });
     left_press(&mut rig, at);
     left_release(&mut rig, at);
     assert_eq!(rig.far.borrow().tries, [false, true, true]);
-    try_comes(&mut rig);
+    work_ends(&mut rig);
     rig.view.open_remote();
     press_key(&mut rig, Keysym::Return);
     assert_eq!(rig.far.borrow().tries, [false, true, true, true], "first in the remote dialog");
@@ -181,7 +171,7 @@ fn the_network_or_the_machine_coming_back_tries_at_once() {
     rig.far.borrow_mut().signs.from = vec!["10.0.0.2".parse().unwrap()];
     rig.view.tick();
     assert_eq!(tries(&rig), 2, "and is back, on the same address");
-    try_comes(&mut rig);
+    work_ends(&mut rig);
     rig.view.tick();
     assert_eq!(tries(&rig), 2);
     rig.view.link.ticked -= Duration::from_secs(3600);
@@ -285,7 +275,7 @@ fn a_connection_that_goes_again_before_the_sessions_come_is_lost_again() {
     lost(&mut rig, unreached());
     rig.far.borrow_mut().answers.push_back(Ok(None));
     press_key(&mut rig, Keysym::Return);
-    try_comes(&mut rig);
+    work_ends(&mut rig);
     let before = tries(&rig);
     let conn = rig.view.link.lost.as_ref().unwrap().back.as_ref().unwrap().conns[0].id();
     rig.view.heard(conn, None);

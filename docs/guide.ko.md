@@ -330,7 +330,9 @@ Ctrl+글자는 프로그램의 키라 터미널의 동작은 Ctrl+Shift에 둔�
 
 새 로컬 세션은 `TERM_PROGRAM=subline-terminal+kitty`로 그래픽 지원을 알린다. 이 변수를 확인하는 프로그램은 자체 미리보기에 그림을 표시할 수 있다. 이미 실행 중인 셸은 기존 환경을 유지한다. 이 셸에서 미리보기를 쓰려면 실행할 명령 앞에 `env TERM_PROGRAM=subline-terminal+kitty`를 붙인다.
 
-macOS에서는 Cmd+V, 그 밖에서는 Ctrl+Shift+V로 그림을 붙여넣거나 로컬 창의 칸에 그림 파일을 끌어 놓는다. 터미널이 파일 경로를 입력한다. 클립보드의 그림은 시스템 임시 폴더에 비공개 PNG로 저장한다. Enter를 누른 뒤 프로그램이 읽을 수 있도록 파일은 남겨 둔다. 전송하기 전에 프로그램이 그림 경로를 받는지 확인한다. SLT 원격 연결에서는 로컬 파일을 쓸 수 없다.
+macOS에서는 Cmd+V, 그 밖에서는 Ctrl+Shift+V로 그림을 붙여넣거나 로컬 창의 칸에 그림 파일을 끌어 놓는다. 터미널이 파일 경로를 입력한다. 클립보드의 그림은 시스템 임시 폴더에 비공개 PNG로 저장한다. Enter를 누른 뒤 프로그램이 읽을 수 있도록 파일은 남겨 둔다. 전송하기 전에 프로그램이 그림 경로를 받는지 확인한다. 7일이 지난 PNG는 다음 그림을 저장할 때 지운다.
+
+다른 기계의 창(`remote HOST`)에는 어떤 종류의 파일이든, 여러 개도 한 번에 붙여넣거나 끌어 놓을 수 있다. 먼저 그 기계로 복사한 뒤 그 기계의 경로를 같은 순서로 입력한다. pane 아래쪽에 진행이 보이고, Esc나 "Esc 취소"를 누르면 그만둔다. 그동안 친 것은 기다렸다가 경로 뒤에 들어간다. 폴더와 `remote.upload_limit`메가바이트(기본 100)보다 큰 파일은 거절한다. 파일은 그 기계의 임시 폴더 안 비공개 폴더에 7일 동안 남는다.
 
 붙여 넣은 그림은 칸 오른쪽 위에 네 장까지 보인다. 우클릭하면 한 장을, Enter나 Esc를 누르면 붙여 넣은 그림을 모두 숨긴다. 미리보기를 숨겨도 입력한 경로는 남는다.
 
@@ -874,7 +876,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 - 에디션의 글꼴은 별도로 준비한다. Classic은 D2Coding, Editorial과 Editorial Night는 Iosevka와 Baskerville, Workstation과 Gameboy는 NeoDunggeunmo, Workstation Day는 GalmuriMono11을 쓴다. Silence, Garden, Instrument는 본문에 Iosevka를, 제목에 각각 Helvetica Neue, Georgia, Avenir Next를 쓴다. 시스템에 설치하거나 `config.toml` 옆의 `fonts` 폴더에 글꼴 파일을 넣고 앱을 다시 연다. 없는 글꼴은 다른 글꼴로 표시한다.
 - 제목에 다른 글꼴을 쓰려면 `ui.font`에서 Enter를 누른다. 비례폭을 포함한 모든 글꼴이 보인다. Enter로 적용하고, 본문 글꼴로 돌아가려면 맨 위의 “터미널 그리드”를 고른다. `ui.scale`은 제목 크기의 배율이다. `editorial`과 `workstation` 사이드바에서는 스타일의 기본 크기를 기준으로 모든 글자를 조정한다.
 - `language`: `auto`(기본)는 `LC_ALL`, `LC_MESSAGES`, `LANG` 순으로 처음 있는 값을 본다(ko, ja, 그 밖은 영어). 설정의 설명(`config schema`)과 CLI의 말은 영어다.
-- 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다), `window.topbar`(상단바를 보일지, 기본 `true`), `wrap`(긴 줄을 다음 행으로 접을지, 기본 `true`), `notify.command_after`, `paste.confirm`, `hints.style`, `hints.color`(위의 해당 절).
+- 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다), `window.topbar`(상단바를 보일지, 기본 `true`), `wrap`(긴 줄을 다음 행으로 접을지, 기본 `true`), `notify.command_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color`(위의 해당 절).
 
 ### 파일과 환경 변수
 

@@ -139,6 +139,8 @@ impl View {
                     && matches!(self.modifiers, Modifiers { shift: false, alt: false, ctrl: false, logo: false, .. });
                 if to == KeysTo::Find && action != Some(Action::Find) {
                     self.find_key(event);
+                } else if event.keysym == Keysym::Escape && self.pane().upload.is_some() {
+                    self.cancel_upload(self.panes.focus);
                 } else if self.away() && enter {
                     self.attach_again(true);
                 } else {
@@ -389,6 +391,9 @@ impl View {
             return self.untyped();
         }
         self.fate_read();
+        if self.panes.all[&id].upload.as_ref().is_some_and(|u| !u.has_room(bytes.len())) {
+            return self.failed(lang::t().upload_full.to_owned());
+        }
         let place = self.place_of(id);
         let Some(pane) = self.panes.all.get_mut(&id) else { return };
         if pane.command_history.is_some() {
@@ -431,7 +436,7 @@ impl View {
         }
     }
 
-    fn pastes_to_session(&self, id: PaneId) -> bool {
+    pub(super) fn pastes_to_session(&self, id: PaneId) -> bool {
         let taken = self.panes.all.get(&id).is_some_and(|p| p.find.is_some() || p.command_history.is_some());
         self.page.is_none() && !taken && self.palette.is_none() && !self.list_has_keys()
     }

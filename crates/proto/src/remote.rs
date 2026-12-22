@@ -18,6 +18,7 @@ use std::{
 use crate::{Listener, Stream, env::SessionEnv};
 
 mod again;
+pub mod upload;
 
 pub use again::{Again, Refusal, Signs, attach, uptime};
 

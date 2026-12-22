@@ -71,6 +71,42 @@ fn windows_text(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\n', "\r\n")
 }
 
+/// The files of a drop, in its order.
+///
+/// # Safety
+/// `drop` is a live `HDROP`.
+pub unsafe fn files_of(drop: windows_sys::Win32::UI::Shell::HDROP) -> Vec<crate::attachment::Source> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::Shell::DragQueryFileW;
+    // Safety: the handle is live, and each path is written into a buffer of the length asked first.
+    unsafe {
+        let count = DragQueryFileW(drop, u32::MAX, std::ptr::null_mut(), 0);
+        (0..count)
+            .map(|i| {
+                let len = DragQueryFileW(drop, i, std::ptr::null_mut(), 0);
+                let mut path = vec![0u16; len as usize + 1];
+                let n = DragQueryFileW(drop, i, path.as_mut_ptr(), len + 1);
+                crate::attachment::Source::File(std::ffi::OsString::from_wide(&path[..n as usize]).into())
+            })
+            .collect()
+    }
+}
+
+/// The files copied in the Explorer.
+pub fn files(hwnd: HWND) -> Vec<crate::attachment::Source> {
+    use windows_sys::Win32::System::Ole::CF_HDROP;
+    if !open(hwnd) {
+        return Vec::new();
+    }
+    // Safety: the clipboard owns the handle, live until it is closed.
+    unsafe {
+        let drop = GetClipboardData(CF_HDROP as u32);
+        let files = if drop.is_null() { Vec::new() } else { files_of(drop) };
+        CloseClipboard();
+        files
+    }
+}
+
 pub fn picture(hwnd: HWND) -> Option<crate::attachment::Source> {
     use crate::attachment::{LIMIT, Source};
     use windows_sys::Win32::System::{DataExchange::RegisterClipboardFormatW, Memory::GlobalSize, Ole::CF_DIB};

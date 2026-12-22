@@ -68,6 +68,7 @@ mod tests;
 mod told;
 mod topbar;
 mod touch;
+mod uploads;
 mod views;
 mod window_args;
 
@@ -553,6 +554,7 @@ impl View {
     pub fn tick(&mut self) {
         self.reconnect_now();
         self.tick_link();
+        self.tick_uploads();
         self.reload();
         self.ask_browse();
         self.told_lapsed();

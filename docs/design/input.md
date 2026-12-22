@@ -247,6 +247,8 @@ It is done in this order.
 
 ## Pasting a picture
 
-Pasting a clipboard picture or dropping a picture file into a local session inserts its path without pressing Enter. The pane keeps up to four recent pictures within 64 MiB of pixels. Right-click hides a thumbnail. Enter or Esc clears them. Paths in program output never trigger a file read.
+Pasting a clipboard picture or dropping a picture file into a local session inserts its path without pressing Enter. The pane keeps up to four recent pictures within 64 MiB of pixels. Right-click hides a thumbnail. Enter or Esc clears them. Paths in program output never trigger a file read. A PNG written for a clipboard picture is removed after 7 days, when the next one is written.
+
+On a window on another machine files of any kind are copied there first ([Sessions on another machine](remote.md#pasting-and-dropping-files)).
 
 A plain left click on a thumbnail or a picture cell in the focused pane opens the viewer before mouse reporting. The viewer shares the pixels as they were when clicked. Later output cannot replace them. It takes the keys, pointer and pinch until dismissed.

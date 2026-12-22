@@ -62,6 +62,18 @@ A window on another machine stays open while the network is away or this machine
 - **Once it is back**: the window waits for the list of sessions and then attaches each pane to its session, by the name it has now. Sessions that ended meanwhile are named on the line, and their panes close as when a session is cleared away. When the machine has been up for less time than the window was attached to it, the line says that it was restarted. When none of the sessions are there but the machine did not restart, it says that the daemon was started anew. A daemon numbers its sessions from 1 each time, so a session is the same one only when its number and its name or process are. The words go when something is typed, or after 60 seconds.
 - **Another version**: when that machine's daemon speaks another protocol, the line says so and nothing more is tried until the user asks. When this machine's program was installed anew, the window becomes the new one once the machine is reached.
 
+### Pasting and dropping files
+
+A program on another machine cannot read this machine's files. So files pasted into or dropped on a window on another machine are copied there first, and then their paths there are typed, quoted, as one paste.
+
+- **What is taken**: files of any kind, several at once, and a clipboard picture (as a PNG). When a program puts both files and text on the clipboard, a window on another machine takes the files, as the paths in the text are this machine's. A picture shows as a thumbnail once it is there.
+- **The way**: each file goes through an `ssh HOST subline-terminal proxy --receive` of its own, which shares the machine's one ssh connection. The relay carries the panes, and a large file in it would hold up the screen. The protocol does not change either. The name goes in the data, before the contents, so no shell of that machine reads it.
+- **Where it is kept**: each file is in a new folder of its own (`slt-upload-…`, only its owner can look in) in that machine's temporary folder. The name keeps no folder, control character or anything a file system refuses, and at most 200 bytes. A file that does not come whole is removed. Those older than 7 days are removed when the next file comes, by the same rule as the PNGs of clipboard pictures on this machine.
+- **Order**: files are copied one after another and their paths typed in the order they were pasted. Keys and pastes for that pane wait and go after the paths. Files pasted during a copy take their place in that order. Up to 1 MiB waits. Beyond that the input is refused, with the reason on the line.
+- **What shows**: the pane's line shows the percentage, which file it is and its name. Esc or a press at the line's right cancels.
+- **When it fails**: all the files are looked at before the first is sent. A folder, a file larger than `remote.upload_limit` (100 MB by default) or one that cannot be read stops them all, and the reason is shown. When a copy fails or is cancelled, what was typed meanwhile goes to the session, but no further than the first Enter: otherwise a message would be sent without its file. The line says so.
+- **When it ends early**: showing another session in the pane, closing the pane, the session ending and a lost connection cancel the copy.
+
 ### The client in remote mode
 
 A client in remote mode does nothing that does not suit that machine's daemon.

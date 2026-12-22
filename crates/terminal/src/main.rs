@@ -121,7 +121,8 @@ Another machine
                                               which remote starts
   proxy                                       the other machine's end of a connection: joins
                                               standard input and output to the daemon
-  proxy --check                               how long the machine has been up
+  proxy --check | --receive                   how long the machine has been up; a file a window
+                                              sends, kept in the temporary folder, and its path
 
 The daemon
   daemon restart                              the daemon running becomes the one installed, its
@@ -363,6 +364,12 @@ fn main() {
             proto::remote::check();
             Ok(0)
         }
+        ["proxy", "--receive"] => proto::remote::upload::receive(&mut std::io::stdin().lock())
+            .map(|path| {
+                println!("{}", path.display());
+                0
+            })
+            .map_err(|err| format!("the file is not kept: {err}").into()),
         ["daemon", "restart", rest @ ..] => match options(rest, &[Opt::flag(&["--end-sessions"])]).filter(|o| o.rest.is_empty()) {
             Some(o) if o.has("--end-sessions") => daemon::end_sessions().map(done),
             Some(_) => daemon::restart().map(done),

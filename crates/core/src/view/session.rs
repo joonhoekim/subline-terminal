@@ -124,6 +124,9 @@ impl View {
                 self.set_title();
             }
             Notice::Exited(exit) => {
+                if self.panes.all[&id].upload.is_some() {
+                    self.cancel_upload(id);
+                }
                 let pane = self.panes.all.get_mut(&id).expect("held above");
                 pane.ended = Some(exit);
                 // One that ended is no session to go back to: the one before it stays.
@@ -289,6 +292,10 @@ impl View {
             Request::New { size, .. } | Request::Attach { size, .. } => Some(*size),
             _ => None,
         };
+        // The files were for the session shown before.
+        if self.pane().upload.is_some() {
+            self.cancel_upload(self.panes.focus);
+        }
         let (pane, shared) = self.parts();
         pane.switched();
         pane.part = Part::Switching { agent: pane.part.is_agent() };
@@ -305,7 +312,7 @@ impl View {
         if self.reaching.as_ref().is_some_and(|(id, _)| *id == conn) {
             return self.reached();
         }
-        if self.try_ended(conn) {
+        if self.try_ended(conn) || self.upload_ended(conn) {
             return;
         }
         if !self.conns.window.is(conn) && self.pane_of(conn).is_none() {

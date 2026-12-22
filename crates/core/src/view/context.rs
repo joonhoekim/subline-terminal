@@ -13,6 +13,8 @@ pub(super) enum Line {
     Palette,
     History,
     Find,
+    /// Files on their way to the machine the session is on.
+    Upload,
     /// The list's refusals, questions and a name being typed.
     List,
     /// What the window says for a while (`Shared::told`).
@@ -65,7 +67,7 @@ pub(super) enum Tone {
 impl View {
     /// What pane `id`'s own line is up for: the first of these the pane has up. The order is
     /// the lines' own, not the one a key goes by (`KeysTo`).
-    fn pane_line(&self, id: PaneId) -> Option<Line> {
+    pub(super) fn pane_line(&self, id: PaneId) -> Option<Line> {
         let pane = &self.panes.all[&id];
         if self.page.is_some() {
             None
@@ -81,6 +83,8 @@ impl View {
             Some(Line::History)
         } else if pane.find.is_some() {
             Some(Line::Find)
+        } else if pane.upload.is_some() {
+            Some(Line::Upload)
         } else {
             None
         }
@@ -211,6 +215,10 @@ impl View {
                 let (older, newer) = (key(bindings::Local::FindOlder), key(bindings::Local::FindNewer));
                 let right = lang::hints(&[(older.as_deref(), t.find_older), (newer.as_deref(), t.find_newer), (Some("Esc"), t.close)]);
                 Context { words, right, tone: Tone::Plain, caret: Some(caret) }
+            }
+            Line::Upload => {
+                let words = pane.upload.as_ref().zip(self.machine.as_ref()).map(|(upload, host)| upload.words(host)).unwrap_or_default();
+                Context { words, right: lang::hints(&[(Some("Esc"), t.cancel)]), tone: Tone::Look, caret: None }
             }
             Line::List | Line::ListKeys => match self.sidebar.list.say() {
                 picker::Say::Alarm(words) => Context { words, right: String::new(), tone: Tone::Alarm, caret: None },

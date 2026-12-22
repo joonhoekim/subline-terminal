@@ -133,19 +133,21 @@ fn run(command: &mut Command, within: Duration) -> io::Result<Option<(ExitStatus
             None => std::thread::sleep(Duration::from_millis(20)),
         }
     };
-    // An ssh left behind to share its connection may hold these open: no waiting for their end.
-    let text = |of: mpsc::Receiver<Vec<u8>>| {
-        let mut bytes = Vec::new();
-        while let Ok(more) = of.recv_timeout(Duration::from_millis(300)) {
-            bytes.extend(more);
-        }
-        String::from_utf8_lossy(&bytes).into_owned()
-    };
-    Ok(Some((status, text(out), text(err))))
+    Ok(Some((status, read_so_far(&out), read_so_far(&err))))
+}
+
+/// What a program that ended wrote. An ssh it left behind to share its connection may hold the
+/// pipe open: its end is not waited for.
+pub(super) fn read_so_far(of: &mpsc::Receiver<Vec<u8>>) -> String {
+    let mut bytes = Vec::new();
+    while let Ok(more) = of.recv_timeout(Duration::from_millis(300)) {
+        bytes.extend(more);
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// What `from` gives, read on a thread of its own, its first 64 KiB kept.
-fn read_apart(from: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
+pub(super) fn read_apart(from: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
     let (gives, takes) = mpsc::channel();
     if let Some(mut from) = from {
         std::thread::spawn(move || {

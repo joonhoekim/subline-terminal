@@ -7,7 +7,7 @@ use super::rig::{Rig, Win, key, wait};
 
 /// The stand-in for ssh. In the rig's folder, `cut` ends every connection and refuses new ones,
 /// `ask` has it want a password, and `stale` stands for a shared connection that is up and does
-/// not answer. Each run is written down in `ssh.log`.
+/// not answer; while `hold` is there no file is received. Each run is written down in `ssh.log`.
 const SSH: &str = r#"#!/bin/bash
 r=$XDG_RUNTIME_DIR batch= control= exit=
 while [ $# -gt 0 ]; do case $1 in
@@ -26,6 +26,7 @@ if [ -e "$r/ask" ]; then
     [ -n "$batch" ] && { echo "me@box: Permission denied (publickey,password)." >&2; exit 255; }
     rm "$r/ask"
 fi
+case $* in *--receive) while [ -e "$r/hold" ]; do sleep 0.05; done;; esac
 unset SUBLINE_TERMINAL_REMOTE
 export SUBLINE_TERMINAL_SOCKET=$r/there/sock TMPDIR=$r/there/tmp
 exec 3<&0
@@ -168,4 +169,69 @@ fn a_daemon_started_anew_is_told_and_the_window_goes_on() {
     far.says("끝난 세션: s");
     far.rig.shot("lost-anew");
     far.win.until("a session", Win::at_prompt);
+}
+
+/// `names` put on the clipboard as files a file manager copied, made in the rig's folder.
+fn copy_files(far: &Far, files: &[(&str, &[u8])]) -> bool {
+    let list: String = files
+        .iter()
+        .map(|(name, bytes)| {
+            let path = far.file(name);
+            std::fs::write(&path, bytes).unwrap();
+            format!("file://{}\r\n", path.display().to_string().replace(' ', "%20"))
+        })
+        .collect();
+    far.rig.copy_board_as("text/uri-list", &list)
+}
+
+#[test]
+fn files_pasted_are_copied_to_the_machine_and_their_paths_typed() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(far) = Far::open("files", (1200, 800), "") else { return };
+    // More than a pipe holds, and not text.
+    let large: Vec<u8> = (0..3_000_000u32).map(|i| (i * 7) as u8).collect();
+    std::fs::write(far.file("hold"), "").unwrap();
+    if !copy_files(&far, &[("large one.bin", &large), ("two.txt", b"second")]) {
+        eprintln!("skipped: no wl-copy");
+        return;
+    }
+    far.rig.type_text("ls -l ");
+    far.rig.chord(&[key::CTRL, key::SHIFT, key::V]);
+    far.says("large one.bin");
+    far.rig.type_text(" # end\n");
+    far.says("친 것은 기다린다");
+    far.rig.shot("upload");
+    std::fs::remove_file(far.file("hold")).unwrap();
+    let s = far.win.until("both listed", |s| Win::lines(s).iter().any(|l| l.contains("3000000")) && Win::at_prompt(s));
+    let typed = Win::lines(&s).concat();
+    assert!(typed.find("large one.bin") < typed.find("two.txt") && typed.contains("# end"), "{typed}");
+    far.rig.shot("uploaded");
+
+    let mut received: Vec<PathBuf> = std::fs::read_dir(far.file("there/tmp")).unwrap().map(|e| e.unwrap().path()).collect();
+    received.sort();
+    assert_eq!(received.len(), 2, "{received:?}");
+    assert_eq!(std::fs::read(received[0].join("large one.bin")).unwrap(), large);
+    assert_eq!(std::fs::read(received[1].join("two.txt")).unwrap(), b"second");
+    assert_eq!(received[0].metadata().unwrap().permissions().mode() & 0o777, 0o700);
+}
+
+#[test]
+fn a_copy_cancelled_leaves_nothing_there_and_a_folder_is_refused() {
+    let Some(far) = Far::open("cancel", (640, 360), "") else { return };
+    std::fs::write(far.file("hold"), "").unwrap();
+    if !copy_files(&far, &[("a rather long name for a small window, and then some more of it.txt", &[0; 500_000])]) {
+        eprintln!("skipped: no wl-copy");
+        return;
+    }
+    far.rig.chord(&[key::CTRL, key::SHIFT, key::V]);
+    far.says("%");
+    far.rig.shot("upload-small");
+    far.rig.chord(&[key::ESC]);
+    far.says("취소했다");
+    std::fs::remove_file(far.file("hold")).unwrap();
+    std::fs::create_dir(far.file("folder")).unwrap();
+    assert!(far.rig.copy_board_as("text/uri-list", &format!("file://{}\r\n", far.file("folder").display())));
+    far.rig.chord(&[key::CTRL, key::SHIFT, key::V]);
+    far.says("폴더다");
+    assert_eq!(std::fs::read_dir(far.file("there/tmp")).unwrap().count(), 0);
 }

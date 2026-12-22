@@ -10,7 +10,10 @@ use std::{
 use subline_terminal_proto::{
     self as proto, Color, Cursor, CursorShape, Exit, Modes, Notice, Request, Screen,
     env::SessionEnv,
-    remote::{Again, Refusal, Signs},
+    remote::{
+        Again, Refusal, Signs,
+        upload::{Content, Progress, Trouble},
+    },
 };
 
 use super::{context::Line, *};
@@ -47,6 +50,7 @@ mod taking_keys;
 mod taking_presses;
 mod to_window;
 mod topbar;
+mod uploads;
 mod views;
 
 struct Rig {
@@ -73,6 +77,11 @@ struct Far {
     /// Each try, whether the user asked for it.
     tries: Vec<bool>,
     signs: Signs,
+    /// What the next copies come to, in order.
+    copies: std::collections::VecDeque<Result<Vec<String>, Trouble>>,
+    /// The names of the files of each copy, and the largest size it takes.
+    sent: Vec<(Vec<String>, u64)>,
+    progress: Vec<std::sync::Arc<Progress>>,
 }
 
 /// Connections that are socket pairs, the daemon's ends kept for the test; none past `takes`.
@@ -133,6 +142,14 @@ impl Connector for Pairs {
             Again { streams, up }
         });
         Box::new(move || again)
+    }
+
+    fn sender(&self, _: &str, files: Vec<Content>, limit: u64, progress: std::sync::Arc<Progress>) -> Box<dyn FnOnce() -> Result<Vec<String>, Trouble> + Send> {
+        let mut far = self.far.borrow_mut();
+        far.sent.push((files.iter().map(Content::name).collect(), limit));
+        far.progress.push(progress);
+        let came = far.copies.pop_front().unwrap_or(Err(Trouble::Cancelled));
+        Box::new(move || came)
     }
 
     fn signs(&self, _: &str) -> Signs {
@@ -384,6 +401,16 @@ fn redraws(rig: &mut Rig) -> usize {
 
 fn asked(rig: &mut Rig) -> Vec<u32> {
     rig.requests().into_iter().filter_map(|r| if let Request::Image { id } = r { Some(id) } else { None }).collect()
+}
+
+/// The end heard of the last work done on a thread of its own, as the window's reader tells it.
+fn work_ends(rig: &mut Rig) {
+    let (id, stream) =
+        rig.view.effects().into_iter().rev().find_map(|e| if let Effect::Listen(id, s) = e { Some((id, s)) } else { None }).expect("work under way");
+    let (sender, incoming) = std::sync::mpsc::channel();
+    crate::window::listen(id, stream, move |_, event| drop(sender.send(event)));
+    assert!(incoming.recv_timeout(Duration::from_secs(10)).unwrap().is_none());
+    rig.view.heard(id, None);
 }
 
 impl Rig {
