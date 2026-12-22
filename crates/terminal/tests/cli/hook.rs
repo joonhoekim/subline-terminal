@@ -7,7 +7,7 @@ use std::{
     process::{Output, Stdio},
 };
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use subline_terminal_proto::env::AGENT_TOOL_VARS;
 use subline_terminal_testkit::{daemon::Daemon, output};
 
@@ -240,6 +240,42 @@ fn opencodes_plugin_is_written_by_the_script_config_prints() {
     std::fs::write(&script, run(&["hook", "opencode", "--config"]).stdout).unwrap();
     assert!(output(std::process::Command::new("sh").arg(&script).env("XDG_CONFIG_HOME", home.join("config"))).status.success());
     assert_eq!(check(), Some(0));
+}
+
+/// The plugin with a window's interface of the test's own, its hooks written down in place of run.
+#[cfg(unix)]
+#[test]
+fn opencodes_plugin_holds_a_permission_with_the_call_it_is_for() {
+    use std::os::unix::fs::PermissionsExt;
+    let daemon = start("hook-plugin");
+    let (dir, told) = (daemon.dir.join("bin"), daemon.dir.join("told"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hook = dir.join("subline-terminal");
+    std::fs::write(&hook, "#!/bin/sh\nline=$(cat)\nprintf '%s\\n' \"$line\" >> \"$TOLD\"\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(daemon.dir.join("tui.mjs"), include_str!("../../src/cli/hook/opencode.js")).unwrap();
+    let script = r#"
+import plugin from "./tui.mjs"
+let heard
+const ctx = { ui: { router: { current: () => ({ type: "session", sessionID: "s" }) } }, data: { session: { root: () => "s" }, listen: (f) => ((heard = f), () => {}) } }
+plugin.setup(ctx)
+const event = (type, data) => heard({ details: { type, data: { sessionID: "s", ...data } } })
+event("session.tool.input.started", { id: "c", name: "shell" })
+event("session.tool.called", { id: "c", input: { command: "cat a | sh" } })
+event("permission.asked", { id: "p1", action: "shell", resources: ["cat a", "sh"], save: ["cat *"], source: { type: "tool", id: "c" } })
+event("permission.asked", { id: "p2", action: "shell", resources: ["unseen"], source: { type: "tool", id: "before" } })
+"#;
+    std::fs::write(daemon.dir.join("run.mjs"), script).unwrap();
+    let path = std::env::join_paths([dir].into_iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap();
+    let mut node = std::process::Command::new("node");
+    match node.arg(daemon.dir.join("run.mjs")).env("PATH", path).env("TOLD", &told).env("SUBLINE_TERMINAL_ID", "1").output() {
+        Err(e) if e.kind() == ErrorKind::NotFound => return eprintln!("skipped: no node"),
+        out => assert!(out.as_ref().is_ok_and(|o| o.status.success()), "{out:?}"),
+    }
+    let told = std::fs::read_to_string(&told).unwrap();
+    let held: Vec<Value> = told.lines().map(|l| serde_json::from_str(l).unwrap()).filter(|e: &Value| e["hook_event_name"] == "permission.hold").collect();
+    assert_eq!(held.len(), 1, "one whose call was not seen is left to OpenCode: {told}");
+    assert_eq!(held[0]["tool_input"], json!({ "tool": "shell", "input": { "command": "cat a | sh" }, "resources": ["cat a", "sh"] }));
 }
 
 #[test]

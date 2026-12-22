@@ -75,12 +75,14 @@ export default {
           calls.set(data.id, { tool_name: data.name })
           break
         case "session.tool.called":
-          if (calls.has(data.id)) calls.get(data.id).tool_input = { path: data.input?.path ?? data.input?.filePath }
+          if (calls.has(data.id)) calls.get(data.id).input = data.input
           break
-        case "session.tool.success":
-          tell(type, { ...of, ...calls.get(data.id) })
+        case "session.tool.success": {
+          const { tool_name, input } = calls.get(data.id) ?? {}
+          tell(type, { ...of, tool_name, tool_input: { path: input?.path ?? input?.filePath } })
           calls.delete(data.id)
           break
+        }
         case "session.tool.failed":
           calls.delete(data.id)
           break
@@ -100,17 +102,25 @@ export default {
         case "form.cancelled":
           tell(type, of)
           break
-        case "permission.asked":
+        case "permission.asked": {
           tell(type, { ...of, tool_name: data.action, tool_input: { command: (data.resources ?? []).join(" ") } })
+          // The resources are what its rules look at: a command without what joins its parts, a
+          // file without what is written. Whoever answers has to see the call itself, so one
+          // that was made before this window listened is left to OpenCode's own prompt.
+          const call = calls.get(data.source?.id)
+          if (data.source && !call?.input) break
+          const { action, resources, message, metadata } = data
+          const what = call ? { tool: call.tool_name, input: call.input } : { metadata }
           held.set(
             data.id,
             hold(
-              { hook_event_name: "permission.hold", cwd, tool_name: data.action, tool_input: { resources: data.resources }, save: data.save },
+              { hook_event_name: "permission.hold", cwd, tool_name: action, tool_input: { ...what, resources, message }, save: data.save },
               ({ decision, message }) =>
                 ctx.client.permission.reply({ sessionID: data.sessionID, requestID: data.id, decision, ...(message ? { message } : {}) }),
             ),
           )
           break
+        }
         case "form.created":
           tell(type, { ...of, message: data.form.fields?.map((f) => f.description ?? f.title ?? "").join("\n") || data.form.title })
           held.set(

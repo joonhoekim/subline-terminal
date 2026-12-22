@@ -42,7 +42,9 @@ Claude Code does not end the hook when the permission is given on its screen. So
 | Codex | Not held. 0.179.0 asks on its own screen only after the `PermissionRequest` hook ended, so its screen could not be answered while the request is held | |
 | Gemini CLI | Not held. Its permission notice (Notification) takes no decision back | |
 
-- For Claude Code's plan approval the input is handed back as its documentation says; this was not checked with the real program.
+- When a plan of Claude Code is allowed, it leaves plan mode and goes on asking before each edit.
+- Claude Code's own screen builds its choices apart from `permission_suggestions`, so the "always" choices here may differ from those on the screen.
+- What OpenCode asks with a permission (`resources`) is what its rules look at, not the call: of `cat a | sh` it has `cat a` and `sh`, and of a file written only the name. So the plugin puts the tool and its whole input beside it (`{"tool", "input", "resources", "message"}`). When the plugin did not see the call, as the window was opened after it, the request is not left. A permission that is not a tool call's has `metadata` in place of `tool` and `input`.
 
 ## Subscribing
 

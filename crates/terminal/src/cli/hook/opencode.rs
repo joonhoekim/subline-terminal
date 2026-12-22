@@ -48,8 +48,9 @@ pub fn asks(input: &Value) -> Option<Asks> {
     match input["hook_event_name"].as_str()? {
         "permission.hold" => {
             let kept: Vec<&str> = input["save"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-            let always = if kept.is_empty() { Vec::new() } else { vec![format!("always allow {}", kept.join(", "))] };
-            Some(Asks { tool: text(input, "tool_name")?, input: input["tool_input"].to_string(), always, questions: Vec::new() })
+            let tool = text(input, "tool_name")?;
+            let always = if kept.is_empty() { Vec::new() } else { vec![format!("always allow {tool} {}", kept.join(", "))] };
+            Some(Asks { tool, input: input["tool_input"].to_string(), always, questions: Vec::new() })
         }
         "form.hold" => {
             let questions: Vec<Question> = input["fields"].as_array()?.iter().map(question).collect::<Option<_>>()?;
@@ -136,7 +137,7 @@ mod tests {
     fn a_permission_is_answered_in_opencodes_own_words() {
         let input = json!({ "hook_event_name": "permission.hold", "tool_name": "shell", "tool_input": { "resources": ["make x"] }, "save": ["make *"] });
         let asked = asks(&input).unwrap();
-        assert_eq!((asked.tool.as_str(), asked.always), ("shell", vec!["always allow make *".to_owned()]));
+        assert_eq!((asked.tool.as_str(), asked.always), ("shell", vec!["always allow shell make *".to_owned()]));
         assert_eq!(event(&input, Path::new("/r")), Hook::default(), "its status was told apart");
         assert_eq!(decided(&input, &Decision::Allow), json!({ "decision": "once" }));
         assert_eq!(decided(&input, &Decision::Always(0)), json!({ "decision": "always" }));

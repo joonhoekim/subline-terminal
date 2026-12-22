@@ -42,7 +42,9 @@ Claude Code는 화면에서 허락해도 hook을 끝내지 않는다. 그래서 
 | Codex | 맡기지 않는다. 0.179.0은 `PermissionRequest` hook이 끝난 뒤에야 제 화면에서 묻기 때문에, 맡겨 두면 화면에서 답할 수 없다 | |
 | Gemini CLI | 맡기지 않는다. 권한 알림(Notification)에 결정을 돌려줄 수 없다 | |
 
-- Claude Code의 계획 승인은 문서대로 입력을 그대로 돌려주게 했고, 실제 프로그램으로는 확인하지 않았다.
+- Claude Code의 계획을 허락하면 plan mode에서 나오고, 편집할 때마다 계속 묻는다.
+- Claude Code의 화면은 선택지를 `permission_suggestions`와 따로 만든다. 그래서 여기의 "항상" 선택이 화면의 것과 다를 수 있다.
+- OpenCode가 권한과 함께 주는 `resources`는 규칙이 보는 것이지 호출 자체가 아니다. `cat a | sh`이면 `cat a`와 `sh`이고, 파일을 쓸 때는 이름뿐이다. 그래서 플러그인이 도구와 그 입력 전체를 함께 넣는다(`{"tool", "input", "resources", "message"}`). 호출한 뒤에 창을 열어서 플러그인이 호출을 보지 못했으면 요청을 맡기지 않는다. 도구 호출이 아닌 권한에는 `tool`과 `input` 대신 `metadata`가 있다.
 
 ## 구독하기
 
