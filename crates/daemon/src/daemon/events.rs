@@ -15,14 +15,15 @@ use crate::{
     text,
 };
 
-/// Whether what ended so was killed with no chance to end by itself: the program, or what a shell
-/// it was started through ran and tells of (128 and the signal).
-fn killed(status: std::process::ExitStatus) -> bool {
+/// Whether what ended so was killed with no chance to end by itself. A program that is no shell of
+/// the user's may be a script or `sh -c`, which tells of what it ran (128 and the signal); the
+/// user's shell ends with the code of its last command, whoever ends it.
+fn killed(status: std::process::ExitStatus, shell: bool) -> bool {
     #[cfg(unix)]
     if std::os::unix::process::ExitStatusExt::signal(&status) == Some(libc::SIGKILL) {
         return true;
     }
-    status.code() == Some(137)
+    !shell && status.code() == Some(137)
 }
 
 impl Daemon {
@@ -49,7 +50,8 @@ impl Daemon {
             Event::TextAreaSizeRequest(format) => self.size_asked(id, |size| format(size)),
             Event::ClipboardStore(_, text) => self.tell_owner(id, Notice::Clipboard(text)),
             Event::ChildExit(status) => {
-                let out_of_memory = killed(status) && self.memory.just_killed();
+                let shell = self.session(id).is_none_or(|s| s.program.started_with.is_none());
+                let out_of_memory = killed(status, shell) && self.memory.claim();
                 if let Some(s) = self.session_mut(id) {
                     s.program.out_of_memory = out_of_memory;
                 }
@@ -288,5 +290,20 @@ impl Daemon {
             s.cwd = Some(path);
             self.list_changed();
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::{os::unix::process::ExitStatusExt, process::ExitStatus};
+
+    use super::killed;
+
+    #[test]
+    fn a_shell_left_after_a_command_was_killed_was_not_killed_itself() {
+        let (by_signal, by_code) = (ExitStatus::from_raw(libc::SIGKILL), ExitStatus::from_raw(137 << 8));
+        assert!(killed(by_signal, true) && killed(by_signal, false));
+        assert!(killed(by_code, false) && !killed(by_code, true));
+        assert!(!killed(ExitStatus::from_raw(libc::SIGTERM), false));
     }
 }

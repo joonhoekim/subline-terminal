@@ -16,7 +16,7 @@ impl Watch {
         Self
     }
 
-    pub(crate) fn just_killed(&self) -> bool {
+    pub(crate) fn claim(&self) -> bool {
         false
     }
 }
@@ -39,7 +39,8 @@ mod linux {
     /// takes a while to be gone.
     const BEFORE: Duration = Duration::from_secs(5);
 
-    /// The kills counted so far, and when the count last went up.
+    /// The kills counted so far, when the count last went up, and by how many that no program
+    /// seen to end was held to be.
     #[derive(Clone, Default)]
     pub(crate) struct Watch(Option<Arc<Mutex<Counted>>>);
 
@@ -47,13 +48,18 @@ mod linux {
         file: PathBuf,
         kills: u64,
         at: Option<Instant>,
+        unclaimed: u64,
     }
 
     impl Counted {
         fn look(&mut self) {
             if let Some(kills) = std::fs::read_to_string(&self.file).ok().as_deref().and_then(kills) {
+                if self.at.is_none_or(|at| at.elapsed() >= BEFORE) {
+                    self.unclaimed = 0;
+                }
                 if kills > self.kills {
                     self.at = Some(Instant::now());
+                    self.unclaimed += kills - self.kills;
                 }
                 self.kills = kills;
             }
@@ -75,15 +81,18 @@ mod linux {
         /// Those counted in `file`, which is none when it tells no count.
         fn of(file: PathBuf) -> Self {
             let read = std::fs::read_to_string(&file).ok();
-            Self(read.as_deref().and_then(kills).map(|kills| Arc::new(Mutex::new(Counted { file, kills, at: None }))))
+            Self(read.as_deref().and_then(kills).map(|kills| Arc::new(Mutex::new(Counted { file, kills, at: None, unclaimed: 0 }))))
         }
 
-        /// Whether the kernel killed something of the group a moment ago.
-        pub(crate) fn just_killed(&self) -> bool {
+        /// Whether a program seen to end by SIGKILL is one the kernel killed: it killed one of the
+        /// group a moment ago that is not taken for another. Each kill is one process.
+        pub(crate) fn claim(&self) -> bool {
             self.0.as_ref().is_some_and(|counted| {
                 let mut counted = locked(counted);
                 counted.look();
-                counted.at.is_some_and(|at| at.elapsed() < BEFORE)
+                let recent = counted.at.is_some_and(|at| at.elapsed() < BEFORE) && counted.unclaimed > 0;
+                counted.unclaimed -= u64::from(recent);
+                recent
             })
         }
     }
@@ -128,11 +137,13 @@ mod linux {
             let count = |n: u32| std::fs::write(&file, format!("low 0\noom 9\noom_kill {n}\noom_group_kill 0\n")).unwrap();
             count(3);
             let watch = Watch::of(file.clone());
-            assert!(!watch.just_killed(), "those from before the daemon");
+            assert!(!watch.claim(), "those from before the daemon");
             count(4);
-            assert!(watch.just_killed());
-            assert!(watch.just_killed(), "another that ended with it");
-            assert!(!Watch::of(dir.join("none")).just_killed());
+            assert!(watch.claim());
+            assert!(!watch.claim(), "another that somebody killed at that time");
+            count(6);
+            assert!(watch.claim() && watch.claim() && !watch.claim(), "two killed together");
+            assert!(!Watch::of(dir.join("none")).claim());
         }
 
         #[test]

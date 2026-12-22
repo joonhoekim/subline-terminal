@@ -70,7 +70,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 한 git 작업 트리의 세션을 모두 끝내기 (세션의 폴더나 알린 일하는 폴더가 PATH가 든 작업 트리 안인 것, 끝낸 이름을 찍는다) | `subline-terminal kill --tree PATH` |
 | 세션의 이름 바꾸기 (다른 세션의 이름이면 거절한다) | `subline-terminal rename NAME NEW` |
 | 세션과 그 아래 세션의 알림 끄기, 다시 켜기 | `subline-terminal mute NAME`, `subline-terminal unmute NAME` |
-| 열린 창 보기 (번호, 포커스가 있으면 `focused`, 보이는 세션을 탭으로 나눠), 한 창을 앞으로 가져오기 | `subline-terminal windows [--json]`, `subline-terminal windows front NUMBER` |
+| 열린 창 보기 (번호, 포커스가 있으면 `focused`, 보이는 세션을 탭으로 나눠), 한 창을 앞으로 가져오기(1초 안에 데스크톱이 포커스를 주지 않으면 실패) | `subline-terminal windows [--json]`, `subline-terminal windows front NUMBER` |
 | 어느 세션에도 없는 이름 얻기 (COUNT개, 없으면 하나. 한 줄에 하나씩) | `subline-terminal names [COUNT]` |
 | 세션에 글 보내기 (`--file`이면 파일의 글, `--enter`면 Enter까지, `--mark`면 `wait --since`가 받는 시각을 찍는다) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter] [--mark] [--no-wait]` |
 | 세션에 키 하나 보내기 | `subline-terminal send NAME --key KEY` |
@@ -313,7 +313,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 
 끝난 명령 알림: 셸의 명령이 `notify.command_after`초(기본 30, 0이면 끔)보다 오래 걸려 끝나면, 창에 포커스가 없거나 그 세션이 포커스된 pane의 것이 아닐 때 알림을 띄운다(세션 이름, 명령, 종료 코드, 걸린 시간). 셸 연동이 있는 세션에서만 된다.
 
-알림 끄기: 사이드바에서 세션을 오른쪽 버튼으로 눌러 [알림 끄기], command palette의 `mute-session`(포커스된 pane의 세션), 또는 `subline-terminal mute NAME`. 그 세션과 그 아래 세션이 벨, 알림, 상태, 끝난 명령을 알리지 않고 휴대폰으로도 보내지 않는다. 사이드바에는 상태가 그대로 보이고 이름 옆에 `⊘`가 붙는다. 세션 안에서 `push`를 직접 부른 메시지는 간다. 데몬이 기억하므로 창을 닫아도, 데몬을 새 버전으로 바꿔도 그대로다.
+알림 끄기: 사이드바에서 세션을 오른쪽 버튼으로 눌러 [알림 끄기], command palette의 `mute-session`(포커스된 pane의 세션), 또는 `subline-terminal mute NAME`. 그 세션과 그 아래 세션이 벨, 알림, 상태, 끝난 명령을 알리지 않고 휴대폰으로도 보내지 않는다. 그 세션들이 기다리는 질문도, 권한 요청도 알리지 않고 사이드바와 목록에만 보인다. 사이드바에는 상태와 벨, 안 본 출력 표시가 그대로 보이고, 그런 표시가 없을 때 끈 세션의 이름 옆에 `⊘`가 붙는다. 세션 안에서 `push`를 직접 부른 메시지는 간다. 데몬이 기억하므로 창을 닫아도, 데몬을 새 버전으로 바꿔도 그대로다.
 
 메모리 부족: 메모리가 모자라 커널이 세션의 프로그램을 끝내면 창의 줄에 30초 동안 그렇다고 보이고, 그 세션을 보이던 창은 알림도 띄운다. `ls`에는 `ended (out of memory)`로, `ls --json`에는 `out_of_memory`로 남는다. Linux(cgroup v2)에서만 알고, 세션을 시작한 프로그램이 직접 끝난 때만 안다. 셸 안에서 돌던 명령만 끝난 것은 셸이 알린다.
 
