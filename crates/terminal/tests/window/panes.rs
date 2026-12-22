@@ -50,7 +50,8 @@ fn closing_a_pane_leaves_its_session() {
     win.until("the keys on the first", |s| s["focus"] == 0 && s["name"] == "left");
     rig.chord(&[key::CTRL, key::SHIFT, key::W]);
     win.until("one pane", |s| s["panes"].as_array().unwrap().len() == 1);
-    assert!(rig.cli(&["ls"]).lines().any(|l| l.starts_with("left\tdetached")), "{}", rig.cli(&["ls"]));
+    // The daemon hears of it after the window has drawn itself without the pane.
+    rig::wait("the session kept, in no window", || rig.cli(&["ls"]).lines().any(|l| l.starts_with("left\tdetached")).then_some(()));
 }
 
 #[test]
