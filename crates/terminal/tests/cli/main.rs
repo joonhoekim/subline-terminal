@@ -27,6 +27,8 @@ mod locks;
 mod messages;
 mod msg;
 #[cfg(unix)]
+mod permissions;
+#[cfg(unix)]
 mod remote;
 #[cfg(unix)]
 mod screen_json;
