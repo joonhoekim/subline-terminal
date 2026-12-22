@@ -155,7 +155,11 @@ impl View {
             notice => {
                 let place = self.place_of(id);
                 let (pane, shared) = (self.panes.all.get_mut(&id).expect("held above"), &mut self.shared);
+                let screen = matches!(notice, Notice::Screen(_) | Notice::Rows(_));
                 pane.notice(shared, &place, notice);
+                if screen && id == self.panes.focus {
+                    self.inline.updated = true;
+                }
             }
         }
     }

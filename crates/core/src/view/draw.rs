@@ -255,7 +255,21 @@ impl View {
         let hint = (self.shared.config.hint_style, self.shared.config.hint_color.color());
         let open: Vec<PaneId> = a.tiles.tiles.iter().filter(|(_, t)| !t.folded).map(|(id, _)| *id).collect();
         let placed: Vec<Placed> = open.iter().map(|id| self.placed(&a, *id, paged)).collect();
-        let dressed: Vec<Dressed> = open.iter().map(|id| self.panes.dress(*id, over.page.as_ref(), self.sidebar.browse.as_ref(), hint)).collect();
+        let mut dressed: Vec<Dressed> = open.iter().map(|id| self.panes.dress(*id, over.page.as_ref(), self.sidebar.browse.as_ref(), hint)).collect();
+        if !paged
+            && let Some(gap) = self.active_gap()
+            && let Some(d) = dressed.iter_mut().find(|d| d.live && d.id == self.panes.focus)
+            && let Some(screen) = d.screen
+        {
+            gap.apply(d.lined.get_or_insert_with(|| screen.clone()));
+            if let Some((start, end)) = &mut d.selected {
+                start.0 = gap.displayed(start.0, start.1);
+                end.0 = gap.displayed(end.0, end.1);
+            }
+            for (row, col, _, _) in &mut d.found {
+                *row = gap.displayed(*row, *col);
+            }
+        }
         let focused = self.focused && !(self.sidebar.focused && (over.side.is_some() || over.panel.is_some())) && self.sidebar.browse.is_none();
         let composed = |at: TypingAt| if typing == at { self.ime.preedit.as_str() } else { "" };
         let panes = dressed
@@ -409,7 +423,8 @@ impl View {
             }),
             TypingAt::Pane => self.pane().screen.as_ref().filter(|s| s.cursor.visible && self.pane().history.offset() == 0).map(|screen| {
                 let (cells, c) = (self.cell_grid_in(a), screen.cursor);
-                let y = cells.origin.1 + (c.row as f32 - screen.above as f32) * cells.cell.1 + cells.shift;
+                let row = self.active_gap().map_or(c.row as usize, |g| g.displayed(c.row as usize, c.col as usize));
+                let y = cells.origin.1 + (row as f32 - screen.above as f32) * cells.cell.1 + cells.shift;
                 self.logical_cell((cells.origin.0 + c.col as f32 * cells.cell.0, y), cells.cell)
             }),
         };
@@ -541,7 +556,7 @@ impl View {
     /// keeping its layout stable even when its first row leaves the screen.
     pub fn web_area(&self, link: &str) -> Option<[f64; 6]> {
         let (base, fragment) = link.split_once('#')?;
-        let (_, height) = proto::web_row(fragment)?;
+        let single = proto::inline_height(fragment).is_some();
         let pane = self.pane();
         let screen = pane.screen.as_ref()?;
         let cols = usize::from(screen.cols);
@@ -553,6 +568,32 @@ impl View {
         let Placed { grid, clip, magnify } = self.placed(&a, id, false);
         let (zoom, dx, dy) = magnify.view;
         let (cw, ch) = (grid.cell.0 * zoom, grid.cell.1 * zoom);
+        let covered = self.page.is_some()
+            || self.viewer.is_some()
+            || self.pointer.menu.is_some()
+            || self.palette.is_some()
+            || self.sidebar.drawer
+            || self.sidebar.browse.is_some()
+            || pane.command_history.is_some()
+            || pane.hints.is_some()
+            || !self.previews().is_empty();
+        if single {
+            let gap = self.web_gap(link, ch, clip.h)?;
+            let left = (grid.origin.0 * zoom + dx + cw * gap.left as f32).max(clip.x);
+            let right = (grid.origin.0 * zoom + dx + cw * gap.right as f32).min(clip.right());
+            let y = (grid.origin.1 + grid.shift) * zoom + dy + ch * (gap.row as f32 - gap.up as f32 - screen.above as f32);
+            let h = ch * gap.rows() as f32;
+            let gutter = (16. * self.shared.scale as f32).min((right - left) * 0.06);
+            let top = y.max(clip.y + self.place_in(&a, id).covered as f32 * grid.cell.1);
+            let bottom = (y + h).min(clip.bottom());
+            if right <= left || bottom <= top {
+                return None;
+            }
+            return Some(
+                [left + gutter, y, right - left - 2. * gutter, h, top, if covered { top } else { bottom }].map(|px| f64::from(px) / self.shared.scale),
+            );
+        }
+        let (_, height) = proto::web_row(fragment)?;
         let mut first = None;
         let mut end = cols;
         let mut last = 0;
@@ -584,16 +625,6 @@ impl View {
         if right <= x || bottom <= top {
             return None;
         }
-        let covered = self.page.is_some()
-            || self.viewer.is_some()
-            || self.pointer.menu.is_some()
-            || self.palette.is_some()
-            || self.sidebar.drawer
-            || self.sidebar.browse.is_some()
-            || pane.command_history.is_some()
-            || pane.hints.is_some()
-            || !self.previews().is_empty();
-        let scale = self.shared.scale;
-        Some([x, y, right - x, h, top, if covered { top } else { bottom }].map(|px| f64::from(px) / scale))
+        Some([x, y, right - x, h, top, if covered { top } else { bottom }].map(|px| f64::from(px) / self.shared.scale))
     }
 }

@@ -11,6 +11,7 @@ use super::{
 };
 
 pub const BAR: u32 = 36;
+pub const GRIP: f64 = 12.;
 
 pub struct Sheet {
     browser: Browser,
@@ -26,6 +27,12 @@ pub struct Sheet {
     pub loaded: bool,
     pub frame: Option<image::RgbaImage>,
     buttons: u32,
+    pub folded: bool,
+    drag: Option<(f64, f64, f64)>,
+    pub drawn: (f64, f64),
+    pub size: (u32, u32),
+    before_expand: Option<f64>,
+    automatic: bool,
 }
 
 fn whole((w, h): (u32, u32)) -> [f64; 6] {
@@ -51,16 +58,16 @@ impl App {
         }
     }
 
-    pub fn preview(&mut self, link: String, page: Page) {
+    pub fn preview(&mut self, link: String, page: Page, automatic: bool) {
+        if self.web.as_ref().is_some_and(|w| w.folded && w.inline.as_deref() == Some(&link)) {
+            self.restore_inline(false);
+            return;
+        }
         if let Page::Question(question) = &page
             && let Some(web) = &mut self.web
             && web.inline.as_deref().is_some_and(|link| question.anchored_at(link))
         {
-            web.expanded = true;
-            web.keys = true;
-            self.ime.discard();
-            self.view.focus(false);
-            self.draw();
+            self.restore_inline(true);
             return;
         }
         if self.web.is_some() {
@@ -72,11 +79,18 @@ impl App {
             Page::Snapshot(path) => (Some(path.to_string_lossy().into_owned()), "HTML snapshot", false),
         };
         let area = self.view.web_area(&link).filter(|a| a[2] >= 2. * BAR as f64 && a[3] > BAR as f64 && a[5] > a[4]);
+        if automatic && area.is_none() {
+            return;
+        }
         let inline = area.map(|_| link);
         let area = area.unwrap_or_else(|| whole(self.view.logical_size()));
         let (updates, received) = channel::sync_channel(1);
         let title = format!("Web · {} · Esc", title.chars().take(512).collect::<String>());
-        let Ok(browser) = Browser::start(page, viewport(area), updates) else {
+        let size = viewport_with_grip(area, is_resizable(inline.as_deref()));
+        let Ok(browser) = Browser::start(page, size, updates) else {
+            if automatic {
+                return self.view.failed("Inline HTML needs a local Chromium or Chrome viewer".into());
+            }
             return self.web_fallback(fallback);
         };
         let Ok(source) = self.loop_handle.insert_source(received, |event, _, app: &mut App| {
@@ -90,7 +104,7 @@ impl App {
                 channel::Event::Msg(Update::Frame(frame)) => {
                     web.loaded = true;
                     web.frame = Some(frame);
-                    if !app.frame_pending {
+                    if !web.folded && !app.frame_pending {
                         app.draw();
                     }
                 }
@@ -98,15 +112,19 @@ impl App {
             }
             app.apply();
         }) else {
+            if automatic {
+                return self.view.failed("Cannot start inline HTML viewer".into());
+            }
             return self.web_fallback(fallback);
         };
+        self.view.set_inline_web(inline.as_deref());
         self.web = Some(Sheet {
             browser,
             source,
             fallback,
             inline,
             area,
-            keys: true,
+            keys: !automatic,
             expanded: false,
             loading: live,
             started: Instant::now(),
@@ -114,11 +132,63 @@ impl App {
             loaded: false,
             frame: None,
             buttons: 0,
+            drag: None,
+            folded: false,
+            drawn: (0., 0.),
+            size,
+            before_expand: None,
+            automatic,
         });
         self.window.set_title(title);
         self.cursor.shape(view::PointerShape::Usual);
+        if !automatic {
+            self.ime.discard();
+            self.view.focus(false);
+        }
+        self.draw();
+    }
+
+    fn restore_inline(&mut self, expanded: bool) {
+        let Some(web) = &mut self.web else {
+            return;
+        };
+        if web.folded {
+            self.view.set_inline_web(web.inline.as_deref());
+            self.view.resize_inline_web(web.area[3]);
+        }
+        if expanded && !web.expanded {
+            web.before_expand = Some(web.area[3]);
+        }
+        web.folded = false;
+        web.expanded = expanded;
+        web.keys = true;
         self.ime.discard();
         self.view.focus(false);
+        self.draw();
+    }
+
+    fn minimise_web(&mut self) {
+        let Some(web) = &mut self.web else {
+            return;
+        };
+        if !is_resizable(web.inline.as_deref()) {
+            return self.end_web(false);
+        }
+        if web.expanded
+            && let Some(height) = web.before_expand
+        {
+            web.area[3] = height;
+        }
+        web.folded = true;
+        web.keys = false;
+        web.buttons = 0;
+        web.drag = None;
+        web.expanded = false;
+        self.view.set_inline_web(None);
+        self.window.set_title(self.title.clone());
+        self.cursor.shape(view::PointerShape::Usual);
+        self.ime.discard();
+        self.view.focus(self.focused);
         self.draw();
     }
 
@@ -140,6 +210,8 @@ impl App {
 
     pub fn end_web(&mut self, failed: bool) {
         let Some(web) = self.web.take() else { return };
+        self.view.set_inline_web(None);
+        self.cursor.shape(view::PointerShape::Usual);
         self.loop_handle.remove(web.source);
         if let Some((gpu, renderer)) = &mut self.gpu {
             renderer.close_web(&gpu.gl);
@@ -148,7 +220,7 @@ impl App {
         self.ime.discard();
         self.view.focus(self.focused);
         if failed {
-            if web.loaded {
+            if web.loaded || web.automatic {
                 self.view.failed("Web preview closed".into());
             } else {
                 self.web_fallback(web.fallback);
@@ -166,7 +238,7 @@ impl App {
         let Some(web) = self.web.as_ref().filter(|web| web.keys) else { return false };
         if down && !repeat && (event.keysym == Keysym::Escape || self.modifiers.ctrl && matches!(event.keysym, Keysym::w | Keysym::W)) {
             self.web_shortcut = Some(event.keysym);
-            self.end_web(false);
+            self.minimise_web();
         } else if down && self.modifiers.ctrl && matches!(event.keysym, Keysym::r | Keysym::R) {
             web.reload();
         } else {
@@ -205,7 +277,20 @@ impl App {
         if matches!(event.kind, PointerEventKind::Release { button: BTN_LEFT, .. }) && std::mem::take(&mut self.web_close_press) {
             return true;
         }
-        let Some(web) = &mut self.web else { return false };
+        let Some(web) = self.web.as_mut().filter(|w| !w.folded) else { return false };
+        if let Some((origin, start, sign)) = web.drag {
+            match event.kind {
+                PointerEventKind::Motion { .. } => {
+                    self.view.resize_inline_web(start + sign * (event.position.1 - origin));
+                }
+                PointerEventKind::Release { button: BTN_LEFT, .. } | PointerEventKind::Leave { .. } => {
+                    web.drag = None;
+                    self.cursor.shape(view::PointerShape::Usual);
+                }
+                _ => {}
+            }
+            return true;
+        }
         let over = !web.in_place() || web.buttons != 0 || inside(web.area, event.position);
         if matches!(event.kind, PointerEventKind::Press { .. }) && web.keys != over {
             web.keys = over;
@@ -213,6 +298,7 @@ impl App {
             self.view.focus(!over && self.focused);
         }
         if !over {
+            self.cursor.shape(view::PointerShape::Usual);
             return false;
         }
         let [left, top, width, height, _, _] = web.area;
@@ -220,12 +306,29 @@ impl App {
         if let PointerEventKind::Enter { serial } = event.kind {
             self.cursor.entered(serial);
         }
+        let grip = web.grip();
+        let top_grip = y < BAR as f64 && x >= BAR as f64 && x < width - 2. * BAR as f64;
+        if grip > 0. && web.buttons == 0 && (top_grip || y >= height - grip) {
+            if matches!(event.kind, PointerEventKind::Axis { .. }) {
+                return false;
+            }
+            self.cursor.shape(view::PointerShape::Rows);
+            if matches!(event.kind, PointerEventKind::Press { button: BTN_LEFT, .. }) {
+                web.drag = Some((event.position.1, height, if top_grip { -1. } else { 1. }));
+            }
+            return true;
+        }
+        self.cursor.shape(view::PointerShape::Usual);
         if y < BAR as f64 && web.buttons == 0 {
             if let PointerEventKind::Press { button: BTN_LEFT, serial, .. } = event.kind {
                 if x >= width - BAR as f64 {
                     self.web_close_press = true;
-                    self.end_web(false);
+                    self.minimise_web();
                 } else if web.inline.is_some() && x >= width - 2. * BAR as f64 {
+                    self.web_close_press = true;
+                    if !web.expanded {
+                        web.before_expand = Some(web.area[3]);
+                    }
                     web.expanded = !web.expanded;
                     self.draw();
                 } else if x < BAR as f64 && web.live {
@@ -238,9 +341,9 @@ impl App {
             }
             return true;
         }
-        let (w, h) = viewport(web.area);
+        let (w, h) = viewport_with_grip(web.area, grip > 0.);
         let x = x * w as f64 / width.max(1.);
-        let y = (y - BAR as f64) * h as f64 / (height - BAR as f64).max(1.);
+        let y = (y - BAR as f64) * h as f64 / (height - BAR as f64 - grip).max(1.);
         let (kind, button, dx, dy) = match event.kind {
             PointerEventKind::Press { button, .. } => ("mousePressed", button, 0., 0.),
             PointerEventKind::Release { button, .. } => ("mouseReleased", button, 0., 0.),
@@ -278,7 +381,22 @@ fn mods(m: Modifiers) -> u32 {
     m.alt as u32 | (m.ctrl as u32) << 1 | (m.logo as u32) << 2 | (m.shift as u32) << 3
 }
 
+fn is_resizable(link: Option<&str>) -> bool {
+    link.is_some_and(|s| s.contains("#inline"))
+}
+
+fn viewport_with_grip(mut area: [f64; 6], grip: bool) -> (u32, u32) {
+    if grip {
+        area[3] -= GRIP;
+    }
+    viewport(area)
+}
+
 impl Sheet {
+    pub fn grip(&self) -> f64 {
+        if self.in_place() && is_resizable(self.inline.as_deref()) { GRIP } else { 0. }
+    }
+
     pub fn in_place(&self) -> bool {
         self.inline.is_some() && !self.expanded
     }
@@ -293,8 +411,13 @@ impl Sheet {
         } else {
             whole(view.logical_size())
         };
-        if viewport(area) != viewport(self.area) {
-            self.browser.resize(viewport(area));
+        if self.folded {
+            return true;
+        }
+        let size = viewport_with_grip(area, self.grip() > 0.);
+        if size != self.size {
+            self.size = size;
+            self.browser.resize(size);
         }
         self.area = area;
         true

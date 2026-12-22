@@ -56,6 +56,7 @@ mod select;
 mod session;
 mod sidebar;
 mod viewer;
+mod web;
 use sidebar::SidePoint;
 mod instruments;
 mod slc;
@@ -275,6 +276,7 @@ pub struct View {
     went: Vec<(String, usize)>,
     /// The pane the paste asked for goes to once the text comes, and where it comes from.
     paste_to: Option<(PaneId, PasteSource)>,
+    inline: web::Inline,
     attachments: attachments::Recent,
     viewer: Option<viewer::Viewer>,
     viewer_escape: bool,
@@ -360,6 +362,7 @@ impl View {
             ime: Ime::default(),
             holds: 0,
             paste_to: None,
+            inline: Default::default(),
             attachments: Default::default(),
             viewer: None,
             viewer_escape: false,

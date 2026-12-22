@@ -195,6 +195,12 @@ impl App {
         let mut redraw = false;
         loop {
             let Some(w) = self.windows.get_mut(&id) else { return };
+            if let Some(link) = crate::web::automatic(&mut w.view)
+                && w.inline.as_ref().is_none_or(|i| i.folded.is_some())
+                && w.ns.attachedSheet().is_none()
+            {
+                let _ = w.web(id, link, true);
+            }
             let effects = w.view.effects();
             if effects.is_empty() {
                 break;
@@ -304,7 +310,7 @@ impl App {
                 }
             }
             Effect::Web(link) => {
-                if let Err(error) = w.web(id, link) {
+                if let Err(error) = w.web(id, link, false) {
                     w.view.failed(error);
                 }
             }

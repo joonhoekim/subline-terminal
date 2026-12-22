@@ -462,6 +462,30 @@ fn a_web_offer_opens_only_on_activation_and_takes_its_click_from_the_program() {
 }
 
 #[test]
+fn a_tap_on_a_web_button_opens_it_instead_of_reporting_a_mouse_click() {
+    let mut rig = Rig::with(Start::New(None), alone());
+    let modes = Modes { mouse: true, sgr_mouse: true, ..Modes::default() };
+    let rows = ["  │ text"];
+    rig.attached(&rows, modes);
+    let link = "slt-web:abcdefghijklmnopqrstuvwx.html#1/4";
+    let mut page = screen(&rows, modes);
+    page.links.push(link.into());
+    page.cells[2].link = Some(0);
+    rig.notice(Notice::Screen(page));
+    let grid = rig.view.cell_grid();
+    let at = |col: f32| (f64::from((grid.origin.0 + (col + 0.5) * grid.cell.0) / grid.scale), f64::from((grid.origin.1 + 0.5 * grid.cell.1) / grid.scale));
+    rig.view.touch_down(1, at(2.));
+    assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Web(_))));
+    rig.view.touch_up(1, 20);
+    assert_eq!(rig.view.effects().iter().filter(|e| matches!(e, Effect::Web(url) if url == link)).count(), 1);
+    assert!(rig.inputs().is_empty());
+    rig.view.touch_down(2, at(4.));
+    rig.view.touch_up(2, 40);
+    assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Web(_))));
+    assert_eq!(rig.inputs().len(), 2);
+}
+
+#[test]
 fn web_rows_follow_the_visible_screen_and_stop_at_nested_panel_edges() {
     let mut rig = Rig::with(Start::New(None), alone());
     let rows = ["header", "  |           #", "  |           #", "  |           #", "  |           #", "footer"];
@@ -508,4 +532,95 @@ fn the_terminal_menu_reaches_captured_questions_without_a_title_bar() {
     rig.view.response = None;
     rig.view.menu_do(Some(item));
     assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Web(_))));
+}
+
+#[test]
+fn inline_html_resizes_and_folds_without_changing_the_session_screen() {
+    let mut rig = Rig::with(Start::New(None), alone());
+    let rows = ["header", "web", "prompt", "", "", "", "", "", "", "", "", ""];
+    rig.attached(&rows, Modes::default());
+    let mut screen = screen(&rows, Modes::default());
+    let link = "slt-web:abcdefghijklmnopqrstuvwx.html#inline";
+    screen.links.push(link.into());
+    for cell in &mut screen.cells[20..23] {
+        cell.link = Some(0);
+    }
+    screen.cursor.row = 2;
+    rig.notice(Notice::Screen(screen.clone()));
+    rig.view.set_inline_web(Some(link));
+    let grid = rig.view.cell_grid();
+    let ch = f64::from(grid.cell.1 / grid.scale);
+    let [x, y, w, h, _, _] = rig.view.web_area(link).unwrap();
+    assert_eq!(h, 6. * ch);
+    assert!(x > f64::from(grid.origin.0 / grid.scale));
+    assert!(w < 20. * f64::from(grid.cell.0 / grid.scale));
+    let gap = rig.view.active_gap().unwrap();
+    let mut displayed = screen.clone();
+    gap.apply(&mut displayed);
+    assert_eq!(displayed.cursor.row, 7);
+    assert_eq!(displayed.cells[140].c, 'p');
+    assert_eq!(rig.view.cell_at(rig.view.panes.focus, (x, y + h + ch * 0.5)).unwrap().0, 2);
+    rig.view.resize_inline_web(8. * ch);
+    assert_eq!(rig.view.web_area(link).unwrap()[3], 8. * ch);
+    rig.view.resize_inline_web(1000. * ch);
+    assert_eq!(rig.view.web_area(link).unwrap()[3], 10. * ch);
+    rig.view.resize_inline_web(-5.);
+    assert_eq!(rig.view.web_area(link).unwrap()[3], 4. * ch);
+    rig.frame();
+    rig.view.set_inline_web(None);
+    assert!(rig.view.active_gap().is_none());
+    assert_eq!(rig.view.pane().screen.as_ref().unwrap().cells, screen.cells);
+    assert!(rig.inputs().is_empty());
+}
+
+#[test]
+fn the_gutter_scrolls_rows_displaced_by_an_inline_page_before_history() {
+    let mut rig = Rig::with(Start::New(None), alone());
+    let rows = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "web", "prompt"];
+    rig.attached(&rows, Modes::default());
+    let mut page = screen(&rows, Modes::default());
+    let link = "slt-web:abcdefghijklmnopqrstuvwx.html#inline/6";
+    page.links.push(link.into());
+    for cell in &mut page.cells[200..203] {
+        cell.link = Some(0);
+    }
+    rig.notice(Notice::Screen(page.clone()));
+    rig.view.set_inline_web(Some(link));
+    let [x, y, _, _, _, _] = rig.view.web_area(link).unwrap();
+    let at = (x - 2., y + 15.);
+    rig.pointer(at, Pointer::Axis { horizontal: 0., vertical: -75., discrete: -1 });
+    let gap = rig.view.active_gap().unwrap();
+    assert_eq!(gap.up, 2);
+    assert!(rig.view.web_area(link).unwrap()[1] > y);
+    gap.apply(&mut page);
+    assert_eq!(page.cells[0].c, '2');
+    rig.pointer(at, Pointer::Axis { horizontal: 0., vertical: 75., discrete: 1 });
+    assert_eq!(rig.view.web_area(link).unwrap()[1], y);
+    rig.frame();
+    assert!(rig.inputs().is_empty());
+}
+
+#[test]
+fn only_new_visible_inline_anchors_offer_automatic_opening() {
+    let mut rig = Rig::with(Start::New(None), alone());
+    let rows = ["web"; 12];
+    rig.attached(&rows, Modes::default());
+    let mut page = screen(&rows, Modes::default());
+    page.cols = 40;
+    page.cells.resize(480, page.cells[0].clone());
+    for c in &mut page.cells {
+        c.c = ' ';
+    }
+    page.cells[0].c = 'w';
+    page.cells[0].link = Some(0);
+    let link = "slt-web:abcdefghijklmnopqrstuvwx.html#inline";
+    page.links.push(link.into());
+    rig.notice(Notice::Screen(page.clone()));
+    assert_eq!(rig.view.take_inline_offer().as_deref(), Some(link));
+    rig.notice(Notice::Screen(page.clone()));
+    assert_eq!(rig.view.take_inline_offer(), None);
+    rig.view.shared.config.web_auto_open = false;
+    page.links[0] = link.replace("abcd", "zyxw");
+    rig.notice(Notice::Screen(page));
+    assert_eq!(rig.view.take_inline_offer(), None);
 }

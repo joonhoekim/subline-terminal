@@ -359,6 +359,10 @@ impl View {
     pub(super) fn scroll(&mut self, id: PaneId, lines: f64, at: (f64, f64)) {
         let Some(modes) = self.panes.all.get(&id).and_then(|p| p.screen.as_ref()).map(|s| s.modes) else { return };
         let shift = self.modifiers.shift;
+        let lines = self.scroll_inline(id, lines);
+        if lines.abs() < f64::EPSILON {
+            return;
+        }
         let place = self.place_of(id);
         let Some(pane) = self.panes.all.get_mut(&id) else { return };
         match mouse::wheel(&modes, shift, &mut pane.wheel, lines) {

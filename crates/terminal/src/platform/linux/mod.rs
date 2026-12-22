@@ -116,6 +116,12 @@ struct App {
 impl App {
     /// Does what the view asked, until it asks nothing more.
     fn apply(&mut self) {
+        if let Some(link) = subline_terminal::web::automatic(&mut self.view)
+            && self.web.as_ref().is_none_or(|web| web.folded)
+            && let Ok(page) = subline_terminal::web::resolve(&link)
+        {
+            self.preview(link, page, true);
+        }
         loop {
             let effects = self.view.effects();
             if effects.is_empty() {
@@ -152,7 +158,7 @@ impl App {
             Effect::Paste(view::PasteSource::Clipboard) => self.paste_clipboard(),
             Effect::Paste(view::PasteSource::Primary) => self.paste_primary(),
             Effect::Web(link) => match subline_terminal::web::resolve(&link) {
-                Ok(page) => self.preview(link, page),
+                Ok(page) => self.preview(link, page, false),
                 Err(error) => self.view.failed(error),
             },
             Effect::Open(target) => open::open(target),
@@ -226,7 +232,7 @@ impl App {
         if self.web.as_ref().is_none_or(sheet::Sheet::in_place) {
             renderer.draw(&gpu.gl, size, |atlas, texture| view.frame(atlas, texture));
         }
-        if let Some(web) = &mut self.web {
+        if let Some(web) = self.web.as_mut().filter(|web| !web.folded) {
             renderer.draw_web(&gpu.gl, size, view.logical_size(), web);
         }
         gpu.swap();
@@ -253,7 +259,7 @@ impl CompositorHandler for App {
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         self.frame_pending = false;
         if self.web.as_ref().is_none_or(sheet::Sheet::in_place) && self.view.animate(std::time::Instant::now())
-            || self.web.as_ref().is_some_and(|web| web.frame.is_some())
+            || self.web.as_ref().is_some_and(|web| !web.folded && web.frame.is_some())
         {
             self.draw();
         }

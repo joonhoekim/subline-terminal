@@ -128,6 +128,12 @@ impl App {
     /// Does what the view asked, until it asks nothing more.
     fn apply(&mut self) {
         loop {
+            if let Some(link) = subline_terminal::web::automatic(&mut self.view)
+                && self.sheet.as_ref().is_none_or(|sheet| sheet.folded())
+                && let Ok(page) = subline_terminal::web::resolve(&link)
+            {
+                self.sheet = sheet::show(self.hwnd, page, link, &mut self.view, self.scale, true);
+            }
             let effects = self.view.effects();
             if effects.is_empty() {
                 break;
@@ -179,12 +185,13 @@ impl App {
             Effect::Web(link) => match subline_terminal::web::resolve(&link) {
                 Ok(page) => {
                     if !self.sheet.as_ref().is_some_and(|sheet| sheet.modal()) {
-                        if self.sheet.as_ref().is_some_and(|sheet| sheet.resume_question(&page, &self.view, self.scale)) {
+                        if self.sheet.as_ref().is_some_and(|sheet| sheet.resume(&page, &link, &mut self.view, self.scale)) {
                             self.view.focus(false);
                             return;
                         }
                         self.sheet = None;
-                        self.sheet = sheet::show(self.hwnd, page, link, &mut self.view, self.scale);
+                        self.view.set_inline_web(None);
+                        self.sheet = sheet::show(self.hwnd, page, link, &mut self.view, self.scale, false);
                         if self.sheet.as_ref().is_some_and(|sheet| sheet.visible()) {
                             self.view.focus(false);
                         }
@@ -286,6 +293,7 @@ impl App {
             }
             if !keep {
                 self.sheet = None;
+                self.view.set_inline_web(None);
             }
         }
         let size = self.view.buffer_size();

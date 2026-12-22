@@ -317,8 +317,20 @@ impl Renderer {
         };
         let c = bar * 0.5;
         let right = width - c;
-        line((right - 6., c - 6.), (right + 6., c + 6.));
-        line((right - 6., c + 6.), (right + 6., c - 6.));
+        let grip = sheet.grip() as f32;
+        if sheet.inline.is_some() {
+            line((right - 7., c + 4.), (right + 7., c + 4.));
+        } else {
+            line((right - 6., c - 6.), (right + 6., c + 6.));
+            line((right - 6., c + 6.), (right + 6., c - 6.));
+        }
+        if grip > 0. {
+            let mid = width * 0.5;
+            line((mid - 19., height - grip * 0.5), (mid + 19., height - grip * 0.5));
+            if sheet.loaded && !sheet.loading {
+                line((mid - 19., c), (mid + 19., c));
+            }
+        }
         if sheet.inline.is_some() {
             let (corner, tip) = if sheet.expanded { (2., 8.) } else { (8., 2.) };
             for (dx, dy) in [(1., 1.), (-1., 1.), (1., -1.), (-1., -1.)] {
@@ -350,9 +362,18 @@ impl Renderer {
             line((x, y - 5.), (x, y + 1.));
             line((x + 1., y), (x - 5., y));
         }
+        if sheet.frame.as_ref().is_some_and(|frame| frame.dimensions() != sheet.size) {
+            sheet.frame = None;
+        }
+        if sheet.frame.is_some() {
+            sheet.drawn = (width as f64, (height - bar - grip) as f64);
+        }
         if sheet.loaded {
+            let (w, h) = (sheet.drawn.0 as f32, sheet.drawn.1 as f32);
+            let (u_max, v_max) = ((width / w.max(1.)).min(1.), ((height - bar - grip) / h.max(1.)).min(1.));
             for (u, v) in [(0., 0.), (1., 0.), (0., 1.), (1., 0.), (1., 1.), (0., 1.)] {
-                vertex(width * u, bar + (height - bar) * v, u, v, 2.);
+                let (u, v) = (u * u_max, v * v_max);
+                vertex(w * u, bar + h * v, u, v, 2.);
             }
         }
         // Safety: the texture is on the current context and the image supplies all its RGBA pixels.

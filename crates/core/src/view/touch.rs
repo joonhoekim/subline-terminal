@@ -359,7 +359,11 @@ impl View {
             self.scroll(on, -dy / (self.shared.fonts.cell_height as f64 / s), position);
             return;
         }
-        // Pulling the page down shows what was above, as on paper.
+        let line = self.shared.fonts.cell_height as f64 / s;
+        let dy = -self.scroll_inline(on, -dy / line) * line;
+        if dy.abs() < f64::EPSILON {
+            return;
+        }
         let place = self.place_of(on);
         let (pane, shared) = (self.panes.all.get_mut(&on).expect("held above"), &mut self.shared);
         pane.history.motion.drag(dy * s, pane.max_scroll(shared), t);

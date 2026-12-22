@@ -34,7 +34,10 @@ Change drawing and layout as each design needs. Choose the next experiment from 
 
 - subline integration: a list of sessions in the subline shell. It uses the daemon's list request as it is.
 - Pictures: animated pictures, cropping a picture and `z` ([Pictures](design/pictures.md)).
+- Verify [picture previews](design/pictures.md) from captured commands in native macOS and Windows sessions, including a session connected through slc.
 - [Web pages](guide.md#web-pages) in remote sessions and resuming work after scrolling away. Keep web tools independent of the terminal and the harness. Compare buffer sharing on Linux with the cost of decoding browser frames.
+  - Check half-height inline pages, resizing, folding and restoring edits on native macOS and Windows. Check click positions after expanding a static page with `Reply`.
+  - Verify keyboard focus on those platforms after `Send` and `Cancel`, including the return to the terminal with Esc.
 - Working with Orca ([Working with Orca](design/orca.md)):
   - An Orca plugin, in a repository of its own, not this one. It shows a workspace's sessions (those whose `tree` in `ls --json` is that worktree) in Orca's sidebar, and opens one with `orca terminal create --command "subline-terminal attach --here NAME"`. When the plugin gets the event of a workspace removed, it ends the sessions there in place of the archive script.
 - Several machines' daemons in one sidebar: with `remote` one window attaches to one machine. One window's sidebar shows the sessions of several daemons together. The way of now is in [Sessions on another machine](design/remote.md), and what is to be decided first in [Open questions](open-questions.md#attaching-to-another-machines-daemon).
@@ -43,6 +46,8 @@ Change drawing and layout as each design needs. Choose the next experiment from 
 ## Ideas
 
 They are not decided, and are not implemented before they are.
+
+A program can report several tasks in one session. The daemon drops [OSC 7501](design/status.md#osc-7501) reports with an `id`, so a client can only list agents with separate sessions. It could expose these tasks under their session and keep the session’s own status and input unchanged.
 
 An optional workspace window could reuse the terminal's themes, input and panes. Each worktree would keep its own tabs for terminal layouts, files and diffs. A session tree can span worktrees, so switching worktrees would restore the selected tab and focus independently of the session hierarchy. The ordinary terminal window would keep its sidebar and have no tabs.
 

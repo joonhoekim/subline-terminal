@@ -238,6 +238,7 @@ pub(crate) static JA: Words = Words {
         "prompt.theme" => "プロンプトテーマ",
         "start" => "起動時",
         "shell" => "シェル",
+        "web.auto_open" => "インライン HTML を自動で開く",
         "open.url" => "リンクを開くプログラム",
         "open.file" => "ファイルを開くプログラム",
         "language" => "言語",

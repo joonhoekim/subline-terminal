@@ -42,13 +42,23 @@ pub use wire::{
 pub fn web_key(link: &str) -> Option<&str> {
     let key = link.strip_prefix("slt-web:")?;
     let key = if let Some((base, fragment)) = key.split_once('#') {
-        web_row(fragment)?;
+        if inline_height(fragment).is_none() {
+            web_row(fragment)?;
+        }
         base
     } else {
         key
     };
     let (id, kind) = key.split_once('.')?;
     (id.len() == 24 && id.bytes().all(|c| c.is_ascii_alphanumeric()) && matches!(kind, "html" | "url" | "wait")).then_some(key)
+}
+
+/// A single-line web anchor. Zero asks the viewer for half a pane.
+pub fn inline_height(fragment: &str) -> Option<usize> {
+    if fragment == "inline" {
+        return Some(0);
+    }
+    web_row(&format!("0/{}", fragment.strip_prefix("inline/")?)).map(|(_, rows)| rows)
 }
 
 /// The row number (from zero) and height of an inline web document.
@@ -66,7 +76,10 @@ fn a_web_row_is_bounded_and_preserves_its_local_key() {
     let link = format!("slt-web:{key}");
     assert_eq!(web_key(&link), Some(key));
     assert_eq!(web_key(&format!("{link}#79/80")), Some(key));
-    for fragment in ["0/0", "4/4", "1/81", "1/4#", "1/4\x07", "+1/4", "-1/4", "2/1/4", "../4"] {
+    for fragment in ["inline", "inline/4", "inline/80"] {
+        assert_eq!(web_key(&format!("{link}#{fragment}")), Some(key));
+    }
+    for fragment in ["inline/3", "inline/81", "inline/", "inline/4#", "0/0", "4/4", "1/81", "1/4#", "1/4\x07", "+1/4", "-1/4", "2/1/4", "../4"] {
         assert!(web_key(&format!("{link}#{fragment}")).is_none());
     }
 }

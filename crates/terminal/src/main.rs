@@ -296,13 +296,13 @@ fn main() {
             ],
         ) {
             Some(o) if o.rest.len() == 1 && (o.has("--inline") || !o.has("--height")) && (o.has("--wait") || !o.has("--timeout")) => {
-                let height = o.value("--height").unwrap_or("16").parse::<usize>();
+                let height = o.value("--height").map(str::parse::<usize>).transpose();
                 match (height, o.value("--timeout").unwrap_or("900").parse::<u64>()) {
-                    (Ok(rows @ 4..=80), Ok(seconds @ 1..)) => subline_terminal::web::offer(
+                    (Ok(rows @ (None | Some(4..=80))), Ok(seconds @ 1..)) => subline_terminal::web::offer(
                         o.rest[0],
                         o.value("--title"),
                         o.value("--summary"),
-                        o.has("--inline").then_some(rows),
+                        o.has("--inline").then_some(rows.unwrap_or(0)),
                         if o.has("--wait") {
                             subline_terminal::web::Mode::Wait(std::time::Duration::from_secs(seconds))
                         } else {

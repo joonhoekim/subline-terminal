@@ -18,8 +18,8 @@ use windows::Win32::{
 use windows_core::{HSTRING, Interface, PCWSTR, PWSTR, Result};
 use windows_sys::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{COLOR_BTNFACE, CreateRectRgn, DEFAULT_GUI_FONT, DeleteObject, GetStockObject, SetWindowRgn},
+        Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
+        Graphics::Gdi::{COLOR_BTNFACE, CreateRectRgn, DEFAULT_GUI_FONT, DeleteObject, GetStockObject, ScreenToClient, SetWindowRgn},
         System::LibraryLoader::GetModuleHandleW,
         UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
@@ -41,8 +41,11 @@ pub(super) struct Sheet {
     reload: HWND,
     expand: HWND,
     expanded: Cell<bool>,
+    folded_height: Cell<Option<f64>>,
     page: Page,
     anchor: Option<String>,
+    automatic: bool,
+    drag: Cell<Option<(i32, i32)>>,
     position: Cell<Option<[i32; 6]>>,
     controller: OnceCell<ICoreWebView2Controller>,
 }
@@ -70,6 +73,13 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lp
         post(hwnd, wparam);
         return 0;
     }
+    if matches!(message, WM_SETCURSOR | WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_LBUTTONUP | WM_CAPTURECHANGED)
+        && (message != WM_SETCURSOR || wparam == hwnd as usize)
+        && let Some(sheet) = current().filter(|s| s.host == hwnd && !s.modal() && s.resizable())
+        && sheet.grip_event(message)
+    {
+        return 1;
+    }
     // Safety: the message as the window got it.
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
@@ -85,8 +95,11 @@ fn fallback(page: &Page, view: &mut View) {
     );
 }
 
-pub(super) fn show(parent: HWND, page: Page, link: String, view: &mut View, scale: f64) -> Option<Rc<Sheet>> {
+pub(super) fn show(parent: HWND, page: Page, link: String, view: &mut View, scale: f64, automatic: bool) -> Option<Rc<Sheet>> {
     let anchor = view.web_area(&link).filter(|a| a[2] >= 175. && a[3] >= 65.).map(|_| link);
+    if automatic && anchor.is_none() {
+        return None;
+    }
     // Safety: a child class and controls on the terminal's thread. All strings end in NUL.
     let sheet = unsafe {
         let instance = GetModuleHandleW(std::ptr::null());
@@ -101,7 +114,9 @@ pub(super) fn show(parent: HWND, page: Page, link: String, view: &mut View, scal
         let host =
             CreateWindowExW(0, CLASS, std::ptr::null(), WS_CHILD | WS_CLIPCHILDREN | WS_BORDER, 0, 0, 0, 0, parent, null_mut(), instance, std::ptr::null());
         if host.is_null() {
-            fallback(&page, view);
+            if !automatic {
+                fallback(&page, view);
+            }
             return None;
         }
         let control = |class, text, style, id: usize| {
@@ -110,10 +125,25 @@ pub(super) fn show(parent: HWND, page: Page, link: String, view: &mut View, scal
             child
         };
         let source = control(w!("EDIT"), w!("Loading…"), (ES_READONLY | ES_AUTOHSCROLL) as u32, 0);
-        let close = control(w!("BUTTON"), w!("Close"), 0, CLOSE);
+        let collapse = anchor.as_ref().is_some_and(|link| link.contains("#inline"));
+        let close = control(w!("BUTTON"), if collapse { w!("−") } else { w!("Close") }, 0, CLOSE);
         let reload = if matches!(page, Page::Address(_)) { control(w!("BUTTON"), w!("Reload"), 0, RELOAD) } else { null_mut() };
         let expand = if anchor.is_some() { control(w!("BUTTON"), w!("Expand"), 0, TOGGLE) } else { null_mut() };
-        Rc::new(Sheet { host, source, close, reload, expand, expanded: Cell::new(false), page, anchor, position: Cell::default(), controller: OnceCell::new() })
+        Rc::new(Sheet {
+            host,
+            source,
+            close,
+            reload,
+            expand,
+            expanded: Cell::new(false),
+            folded_height: Cell::default(),
+            page,
+            anchor,
+            automatic,
+            drag: Cell::default(),
+            position: Cell::default(),
+            controller: OnceCell::new(),
+        })
     };
     if sheet.source.is_null()
         || sheet.close.is_null()
@@ -121,11 +151,18 @@ pub(super) fn show(parent: HWND, page: Page, link: String, view: &mut View, scal
         || (sheet.reload.is_null() && matches!(sheet.page, Page::Address(_)))
         || sheet.start().is_err()
     {
-        fallback(&sheet.page, view);
+        if !automatic {
+            fallback(&sheet.page, view);
+        }
         return None;
     }
+    view.set_inline_web(sheet.anchor.as_deref());
     if !sheet.resize(view, scale, false) {
+        view.set_inline_web(None);
         return None;
+    }
+    if automatic {
+        return Some(sheet);
     }
     // Safety: the terminal captured the press that opened the sheet.
     unsafe {
@@ -138,6 +175,48 @@ pub(super) fn show(parent: HWND, page: Page, link: String, view: &mut View, scal
 }
 
 impl Sheet {
+    fn resizable(&self) -> bool {
+        self.anchor.as_ref().is_some_and(|link| link.contains("#inline"))
+    }
+
+    fn grip_event(&self, message: u32) -> bool {
+        // Safety: mouse capture and coordinates belong to this child on the UI thread.
+        unsafe {
+            if matches!(message, WM_LBUTTONUP | WM_CAPTURECHANGED) {
+                if self.drag.take().is_some() && message == WM_LBUTTONUP {
+                    ReleaseCapture();
+                    return true;
+                }
+                return false;
+            }
+            let mut point = POINT::default();
+            if GetCursorPos(&mut point) == 0 {
+                return false;
+            }
+            if message == WM_MOUSEMOVE {
+                if let Some((start, direction)) = self.drag.get() {
+                    super::with_app(|app| app.view.resize_inline_web(f64::from(start + direction * point.y) / app.scale));
+                    return true;
+                }
+                return false;
+            }
+            let screen_y = point.y;
+            let bounds = self.bounds();
+            if ScreenToClient(self.host, &mut point) == 0 || (bounds.top..bounds.bottom).contains(&point.y) {
+                return false;
+            }
+            SetCursor(LoadCursorW(null_mut(), IDC_SIZENS));
+            if message == WM_LBUTTONDOWN
+                && let Some(area) = self.position.get()
+            {
+                let direction = if point.y < bounds.top { -1 } else { 1 };
+                self.drag.set(Some((area[3] - direction * screen_y, direction)));
+                SetCapture(self.host);
+            }
+            true
+        }
+    }
+
     fn start(self: &Rc<Self>) -> Result<()> {
         let profile = tempfile::Builder::new().prefix("slt-web-").tempdir().map_err(|_| E_FAIL)?;
         let path = HSTRING::from(profile.path().as_os_str());
@@ -304,22 +383,54 @@ impl Sheet {
     fn bounds(&self) -> RECT {
         let (w, h) = client_size(self.host);
         // Safety: a plain query of the child window.
-        let top = unsafe { GetDpiForWindow(self.host) } * 44 / 96;
-        RECT { left: 0, top: top as i32, right: w as i32, bottom: h as i32 }
+        let dpi = unsafe { GetDpiForWindow(self.host) };
+        let grip = if !self.modal() && self.resizable() { dpi * 10 / 96 } else { 0 };
+        RECT { left: 0, top: (dpi * 44 / 96) as i32, right: w as i32, bottom: h.saturating_sub(grip) as i32 }
     }
 
     pub(super) fn modal(&self) -> bool {
         self.anchor.is_none() || self.expanded.get()
     }
 
-    pub(super) fn resume_question(&self, page: &Page, view: &View, scale: f64) -> bool {
-        if let Page::Question(question) = page
-            && self.anchor.as_deref().is_some_and(|link| question.anchored_at(link))
-        {
-            self.toggle(view, scale);
-            return true;
+    pub(super) fn folded(&self) -> bool {
+        self.folded_height.get().is_some()
+    }
+
+    fn minimise(&self, view: &mut View) -> bool {
+        let Some(area) = self.anchor.as_deref().filter(|_| self.resizable()).and_then(|a| view.web_area(a)) else { return false };
+        self.folded_height.set(Some(area[3]));
+        self.expanded.set(false);
+        self.position.set(None);
+        self.drag.set(None);
+        view.set_inline_web(None);
+        // Safety: hide the child without closing its WebView2 controller.
+        unsafe {
+            if let Some(controller) = self.controller.get() {
+                let _ = controller.SetIsVisible(false);
+            }
+            SetWindowTextW(self.expand, w!("Expand"));
+            ShowWindow(self.host, SW_HIDE);
         }
-        false
+        true
+    }
+
+    pub(super) fn resume(&self, page: &Page, link: &str, view: &mut View, scale: f64) -> bool {
+        let Some(anchor) = &self.anchor else { return false };
+        let restore = self.folded() && link == anchor;
+        if !restore && !matches!(page, Page::Question(question) if question.anchored_at(anchor)) {
+            return false;
+        }
+        if let Some(height) = self.folded_height.take() {
+            view.set_inline_web(Some(anchor));
+            view.resize_inline_web(height);
+        }
+        if restore {
+            self.resize(view, scale, false);
+            self.focus();
+        } else {
+            self.toggle(view, scale);
+        }
+        true
     }
 
     /// Both sizes share the same child window, controller and page state.
@@ -353,6 +464,9 @@ impl Sheet {
             let px = |v| v * dpi / 96;
             let area = if let Some(link) = self.anchor.as_deref().filter(|_| !self.expanded.get()) {
                 let Some(area) = inline_area(view.web_area(link), scale, resizing) else { return false };
+                if self.folded() {
+                    return true;
+                }
                 area
             } else {
                 let (w, h) = client_size(parent);
@@ -517,12 +631,18 @@ pub(super) fn command(parent: HWND, action: usize, host: HWND) {
             }
             return None;
         }
-        if action == FALLBACK {
+        if action == FALLBACK && !sheet.automatic {
             fallback(&sheet.page, &mut app.view);
         }
+        if action == CLOSE && sheet.minimise(&mut app.view) {
+            return Some(sheet.clone());
+        }
+        app.view.set_inline_web(None);
         app.sheet.take()
     });
-    if let Some(Some(sheet)) = closed {
+    if let Some(Some(sheet)) = closed
+        && !(action == FALLBACK && sheet.automatic)
+    {
         drop(sheet);
         // Safety: the child is gone and its parent takes focus again.
         unsafe {

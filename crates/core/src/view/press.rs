@@ -227,7 +227,7 @@ impl View {
             return;
         }
         let to = self.press_to(at, By::Finger, true);
-        if to == PressTo::Program && self.open_picture_at(at) {
+        if to == PressTo::Program && (self.open_picture_at(at) || self.open_web_at(at)) {
             return;
         }
         if matches!(to, PressTo::OtherPane(_) | PressTo::Program) && self.channel_at(at).is_none() {

@@ -9,7 +9,7 @@ use objc2::{
     sel,
 };
 use objc2_app_kit::{NSBackingStoreType, NSButton, NSEvent, NSEventModifierFlags, NSTextField, NSWindow, NSWindowStyleMask};
-use objc2_app_kit::{NSView, NSVisualEffectMaterial, NSVisualEffectView};
+use objc2_app_kit::{NSCursor, NSView, NSVisualEffectMaterial, NSVisualEffectView};
 use objc2_foundation::{NSError, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest};
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKScriptMessage, WKScriptMessageHandler, WKUserContentController,
@@ -55,6 +55,8 @@ struct Controls {
     expand: Option<Retained<NSButton>>,
     expanded: Cell<bool>,
     inline: Option<u64>,
+    resizable: bool,
+    drag: Cell<Option<(f64, f64)>>,
 }
 
 define_class!(
@@ -99,6 +101,42 @@ define_class!(
     }
 
     impl Sheet {
+        #[unsafe(method(resetCursorRects))]
+        fn cursors(&self) {
+            if self.grip() > 0. {
+                #[allow(deprecated)]
+                let cursor = NSCursor::resizeUpDownCursor();
+                let size = self.bounds().size;
+                self.addCursorRect_cursor(rect(0., 0., size.width, self.grip()), &cursor);
+                self.addCursorRect_cursor(rect(0., size.height - 7., size.width, 7.), &cursor);
+            }
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn start_drag(&self, event: &NSEvent) {
+            let p = self.convertPoint_fromView(event.locationInWindow(), None);
+            let height = self.bounds().size.height;
+            if self.grip() > 0. && (p.y < self.grip() || p.y >= height - 7.) {
+                let direction = if p.y < self.grip() { -1. } else { 1. };
+                self.ivars().drag.set(Some((height - direction * event.locationInWindow().y, direction)));
+            }
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn drag(&self, event: &NSEvent) {
+            if let Some((start, direction)) = self.ivars().drag.get()
+                && let Some(id) = self.ivars().inline
+            {
+                let height = start + direction * event.locationInWindow().y;
+                super::window(id, move |w| w.view.resize_inline_web(height));
+            }
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn end_drag(&self, _: &NSEvent) {
+            self.ivars().drag.set(None);
+        }
+
         /// The menu bar binds these keys to terminal actions, so dispatch them
         /// to the sheet's first responder while this document has the keys.
         #[unsafe(method(performKeyEquivalent:))]
@@ -119,6 +157,10 @@ define_class!(
 );
 
 impl Sheet {
+    fn grip(&self) -> f64 {
+        if self.ivars().resizable && !self.ivars().expanded.get() { 10. } else { 0. }
+    }
+
     fn shortcut(&self, event: &NSEvent) -> bool {
         if event.keyCode() == 53 {
             self.end();
@@ -178,7 +220,18 @@ impl Sheet {
             // AppKit is still delivering the event to a control we own.
             super::after(std::time::Duration::ZERO, move |app| {
                 if let Some(w) = app.windows.get_mut(&id) {
-                    w.inline = None;
+                    if let Some(inline) = &mut w.inline
+                        && inline.document.ivars().resizable
+                        && let Some(area) = w.view.web_area(&inline.link)
+                    {
+                        inline.folded = Some(area[3]);
+                        inline.document.ivars().expanded.set(false);
+                        inline.document.ivars().drag.set(None);
+                        inline.clip.setHidden(true);
+                    } else {
+                        w.inline = None;
+                    }
+                    w.view.set_inline_web(None);
                     w.ns.makeFirstResponder(Some(&w.content));
                 }
             });
@@ -194,11 +247,12 @@ impl Sheet {
         let c = self.ivars();
         let width = frame.size.width;
         let height = (frame.size.height - 38.).max(1.);
-        c.web.setFrame(rect(0., 0., width, height));
+        let grip = self.grip();
+        c.web.setFrame(rect(0., grip, width, (height - grip).max(1.)));
         let mut right = width - 6.;
         let mut place = |button: &NSButton, w: f64| {
             right -= w;
-            button.setFrame(rect(right, height + 3., w, 32.));
+            button.setFrame(rect(right, height + 3., w, if grip > 0. { 28. } else { 32. }));
         };
         place(&c.close, 72.);
         if let Some(expand) = &c.expand {
@@ -219,7 +273,7 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
 }
 
-fn document(parent: &NSWindow, page: Page, inline: Option<u64>) -> Result<Retained<Sheet>, String> {
+fn document(parent: &NSWindow, page: Page, inline: Option<u64>, resizable: bool) -> Result<Retained<Sheet>, String> {
     let mtm = parent.mtm();
     let source = NSTextField::labelWithString(&NSString::from_str("HTML snapshot"), mtm);
     source.setSelectable(true);
@@ -238,10 +292,24 @@ fn document(parent: &NSWindow, page: Page, inline: Option<u64>) -> Result<Retain
     // Safety: each action below accepts the button as sender. The owning
     // view keeps the targets alive for the lifetime of its controls.
     let button = |title: &str, action| unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(title), None, Some(action), mtm) };
-    let close = button("Close", sel!(cancelOperation:));
+    let close = button(if resizable { "−" } else { "Close" }, sel!(cancelOperation:));
+    if resizable {
+        close.setToolTip(Some(&NSString::from_str("Collapse")));
+    }
     let expand = inline.map(|_| button("Expand", sel!(toggleSize:)));
     let reload = matches!(page, Page::Address(_)).then(|| button("Reload", sel!(reload:)));
-    let allocated = Sheet::alloc(mtm).set_ivars(Controls { question, web, source, close, reload, expand, expanded: Cell::new(false), inline });
+    let allocated = Sheet::alloc(mtm).set_ivars(Controls {
+        question,
+        web,
+        source,
+        close,
+        reload,
+        expand,
+        expanded: Cell::new(false),
+        inline,
+        resizable,
+        drag: Cell::new(None),
+    });
     // Safety: NSVisualEffectView's designated initialiser with all ivars set.
     let doc: Retained<Sheet> = unsafe { msg_send![super(allocated),initWithFrame:rect(0.,0.,1.,1.)] };
     doc.setMaterial(NSVisualEffectMaterial::WindowBackground);
@@ -296,7 +364,7 @@ pub(super) fn show(parent: &NSWindow, page: Page) -> Result<(), String> {
     }
     let size = parent.frame().size;
     let frame = rect(0., 0., (size.width - 40.).clamp(300., 1440.), (size.height - 80.).clamp(160., 1024.) + 44.);
-    let doc = document(parent, page, None)?;
+    let doc = document(parent, page, None, false)?;
     // Safety: a new sheet retained by AppKit until dismissal.
     let window = unsafe {
         let window = NSWindow::initWithContentRect_styleMask_backing_defer(
@@ -323,6 +391,7 @@ pub(super) fn show(parent: &NSWindow, page: Page) -> Result<(), String> {
 
 pub(super) struct Inline {
     link: String,
+    pub(super) folded: Option<f64>,
     clip: Retained<NSView>,
     document: Retained<Sheet>,
 }
@@ -336,28 +405,39 @@ impl Drop for Inline {
 }
 
 impl super::Window {
-    pub(super) fn web(&mut self, id: u64, link: String) -> Result<(), String> {
+    pub(super) fn web(&mut self, id: u64, link: String, automatic: bool) -> Result<(), String> {
         let page = crate::web::resolve(&link)?;
-        if let Page::Question(question) = &page
-            && let Some(inline) = &self.inline
-            && question.anchored_at(&inline.link)
-        {
-            inline.document.ivars().expanded.set(true);
-            self.ns.makeFirstResponder(Some(&inline.document.ivars().web));
-            self.sync_web();
-            return Ok(());
+        if let Some(inline) = &mut self.inline {
+            let restore = inline.folded.is_some() && inline.link == link;
+            if restore || matches!(&page, Page::Question(question) if question.anchored_at(&inline.link)) {
+                if let Some(height) = inline.folded.take() {
+                    self.view.set_inline_web(Some(&inline.link));
+                    self.view.resize_inline_web(height);
+                }
+                inline.document.ivars().expanded.set(!restore);
+                self.sync_web();
+                if !automatic
+                    && let Some(inline) = &self.inline
+                    && !inline.clip.isHidden()
+                {
+                    self.ns.makeFirstResponder(Some(&inline.document.ivars().web));
+                }
+                return Ok(());
+            }
         }
         if !link.contains('#') || self.view.web_area(&link).is_none_or(|a| a[2] < 175. || a[3] < 65.) {
-            return show(&self.ns, page);
+            return if automatic { Ok(()) } else { show(&self.ns, page) };
         }
-        let document = document(&self.ns, page, Some(id))?;
+        let document = document(&self.ns, page, Some(id), link.contains("#inline"))?;
         let clip = NSView::new(self.ns.mtm());
         clip.setClipsToBounds(true);
         clip.addSubview(&document);
         self.content.addSubview(&clip);
-        self.inline = Some(Inline { link, clip, document });
+        self.view.set_inline_web(Some(&link));
+        self.inline = Some(Inline { link, clip, document, folded: None });
         self.sync_web();
-        if let Some(inline) = &self.inline
+        if !automatic
+            && let Some(inline) = &self.inline
             && !inline.clip.isHidden()
         {
             self.ns.makeFirstResponder(Some(&inline.document.ivars().web));
@@ -373,9 +453,13 @@ impl super::Window {
                 return;
             }
             self.inline = None;
+            self.view.set_inline_web(None);
             self.ns.makeFirstResponder(Some(&self.content));
             return;
         };
+        if inline.folded.is_some() {
+            return;
+        }
         let hidden = !inline.document.ivars().expanded.get() && (bottom <= top || width < 175.);
         inline.clip.setHidden(hidden);
         if hidden {

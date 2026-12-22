@@ -74,7 +74,11 @@ fn prune(dir: &Path, size: u64) -> io::Result<()> {
         let name = name.to_string_lossy();
         // An interrupt or a race with expiry can leave an answer without
         // its reader. Never turn these private files into clickable links.
-        if let Some(id) = name.strip_suffix(".answer") {
+        if let Some(key) = name.strip_suffix(".auto") {
+            if proto::web_key(&format!("slt-web:{key}")) == Some(key) && !recent(&entry.path()) {
+                let _ = fs::remove_file(entry.path());
+            }
+        } else if let Some(id) = name.strip_suffix(".answer") {
             let request = format!("{id}.wait");
             if proto::web_key(&format!("slt-web:{request}")) == Some(request.as_str())
                 && !waiting(&dir.join(request))
@@ -125,7 +129,7 @@ fn address(text: &str) -> bool {
         })
 }
 
-/// Resolve only after a user action. A remote session has its own unrelated cache.
+/// A remote session has its own unrelated cache.
 pub fn resolve(link: &str) -> Result<Page, String> {
     if proto::remote::host().is_some() {
         return Err("Web preview is on another machine".into());
@@ -205,6 +209,17 @@ pub fn offer(source: &str, title: Option<&str>, summary: Option<&str>, rows: Opt
 }
 
 fn present(mut out: impl Write, link: Option<&str>, title: &str, summary: Option<&str>, name: &str, rows: Option<usize>) -> io::Result<()> {
+    if let (Some(link), Some(height)) = (link, rows) {
+        let anchor = if height == 0 { format!("{link}#inline") } else { format!("{link}#inline/{height}") };
+        if let Some(key) = proto::web_key(&anchor).filter(|key| !key.ends_with(".url"))
+            && proto::remote::host().is_none()
+            && proto::env::own_session().is_some()
+            && let Ok(dir) = directory()
+        {
+            let _ = fs::write(dir.join(format!("{key}.auto")), &anchor);
+        }
+        return inline_row(&mut out, &anchor, title, summary, name, caption_width(link.ends_with(".wait")));
+    }
     if let (Some(link), None) = (link, rows) {
         writeln!(out, "\x1b]8;;{link}\x1b\\\x1b[1;30;106m Open web \x1b[0m\x1b]8;;\x1b\\  {title}")?;
     } else {
@@ -214,9 +229,6 @@ fn present(mut out: impl Write, link: Option<&str>, title: &str, summary: Option
         writeln!(out, "  {}", label(text))?;
     }
     writeln!(out, "  {}", label(name))?;
-    if let (Some(link), Some(height)) = (link, rows) {
-        inline_rows(&mut out, link, height)?;
-    }
     Ok(())
 }
 
@@ -248,20 +260,60 @@ fn respond(title: &str, summary: Option<&str>, name: &str, body: &str, rows: Opt
     Ok(())
 }
 
-/// One marker per independent terminal line survives vertical clipping without
-/// padding the row to a width that would wrap when the pane narrows.
-fn inline_rows(out: &mut impl Write, link: &str, height: usize) -> io::Result<()> {
-    for row in 0..height {
-        let marker = if row == 0 {
-            "\x1b[1;30;106m Open inline "
-        } else if row + 1 == height {
-            "╰ Open inline"
-        } else {
-            "│"
-        };
-        writeln!(out, "\x1b]8;;{link}#{row}/{height}\x1b\\\x1b[36m{marker}\x1b[0m\x1b]8;;\x1b\\")?;
+/// A one-shot offer from the local command, never a trigger in saved scrollback.
+fn recent(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|m| {
+        m.is_file() && m.len() <= 64 && m.modified().and_then(|t| t.elapsed().map_err(io::Error::other)).is_ok_and(|t| t < Duration::from_secs(10))
+    })
+}
+
+fn claim(dir: &Path, link: &str) -> Option<()> {
+    let key = proto::web_key(link)?;
+    if key.ends_with(".url") || proto::inline_height(link.split_once('#')?.1).is_none() {
+        return None;
     }
-    Ok(())
+    let path = dir.join(format!("{key}.auto"));
+    if !recent(&path) || fs::read_to_string(&path).ok()? != link {
+        return None;
+    }
+    fs::remove_file(path).ok()
+}
+
+/// Only a visible, newly issued local anchor can open a document without a click.
+pub fn automatic(view: &mut subline_terminal_core::view::View) -> Option<String> {
+    let link = view.take_inline_offer()?;
+    claim(&directory().ok()?, &link)?;
+    Some(link)
+}
+
+fn caption_width(question: bool) -> usize {
+    #[cfg(unix)]
+    {
+        let fd = if question { libc::STDERR_FILENO } else { libc::STDOUT_FILENO };
+        // Safety: TIOCGWINSZ writes only to the provided winsize.
+        let mut size = unsafe { std::mem::zeroed::<libc::winsize>() };
+        // Safety: the terminal descriptor remains open and size is writable.
+        if unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut size) } == 0 && size.ws_col > 0 {
+            return usize::from(size.ws_col).saturating_sub(8).min(48);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = question;
+    48
+}
+
+fn inline_row(out: &mut impl Write, link: &str, title: &str, summary: Option<&str>, name: &str, limit: usize) -> io::Result<()> {
+    use unicode_width::UnicodeWidthChar;
+    let detail = label(summary.unwrap_or(name));
+    let mut width = 0;
+    let caption: String = format!("{title}  ·  {detail}")
+        .chars()
+        .take_while(|c| {
+            width += c.width().unwrap_or(0);
+            width <= limit
+        })
+        .collect();
+    writeln!(out, "\x1b]8;;{link}\x1b\\\x1b[1;36m▸ Web  {caption}\x1b[0m\x1b]8;;\x1b\\")
 }
 
 #[cfg(test)]
@@ -309,18 +361,20 @@ mod tests {
     }
 
     #[test]
-    fn inline_offers_mark_each_reserved_row_with_the_same_key() {
-        let link = "slt-web:abcdefghijklmnopqrstuvwx.html";
+    fn an_inline_offer_is_one_line_and_can_only_open_automatically_once() {
+        let link = "slt-web:abcdefghijklmnopqrstuvwx.html#inline/16";
         let mut out = Vec::new();
-        inline_rows(&mut out, link, 16).unwrap();
+        inline_row(&mut out, link, "Cover", None, "one\ntwo", 48).unwrap();
         let output = String::from_utf8(out).unwrap();
-        assert_eq!(output.lines().count(), 16);
-        for (index, line) in output.lines().enumerate() {
-            let url = line.strip_prefix("\x1b]8;;").unwrap().split_once("\x1b\\").unwrap().0;
-            assert_eq!(url, format!("{link}#{index}/16"));
-            assert_eq!(proto::web_key(url), proto::web_key(link));
-            assert!(line.ends_with("\x1b]8;;\x1b\\"));
-        }
+        assert_eq!(output.lines().count(), 1);
+        assert!(output.contains("▸ Web  Cover  ·  one two"));
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("abcdefghijklmnopqrstuvwx.html.auto");
+        assert!(claim(dir.path(), link).is_none());
+        fs::write(marker, link).unwrap();
+        assert!(claim(dir.path(), &link.replace("16", "17")).is_none());
+        assert!(claim(dir.path(), link).is_some());
+        assert!(claim(dir.path(), link).is_none());
     }
 
     #[test]

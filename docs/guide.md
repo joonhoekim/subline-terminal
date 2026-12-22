@@ -348,17 +348,19 @@ Click **Open web** to run the page. The title, optional summary and source stay 
 
 A local page is a snapshot of one UTF-8 `.html` or `.htm` file, up to 8 MiB. Put styles and scripts in it. Use an HTTP(S) address for a site with separate assets or live updates. Open only pages you trust. They can run JavaScript and make network requests.
 
-Use `--inline` to reserve 16 rows between the command and the next output. Set `--height` to a value from 4 to 80 rows. Click **Open inline** to run the page there. Omit `--inline` for **Open web**. Click in the terminal to type there again.
+Use `--inline` to open local HTML between lines of output. The page starts at half the height of the pane and leaves the keyboard with the terminal. Drag the top or bottom grip to change the height. Scroll inside the page to read it, or over either side margin to scroll the terminal. `--height` requests 4 to 80 rows, limited by the space in the pane.
 
-Use the expand control to enlarge a running document and return to the same page. An inline view can close when its rows leave the screen, another pane takes focus or you open another document. Copy any work you want to keep first. Reopening the [web button](design/input.md#web-buttons) loads a fresh page while the local cache entry lasts.
+Set `web.auto_open = false` in the settings to start folded. Live addresses always start folded. Click the **▸ Web** line to open the page. Without `--inline`, click **Open web**. Only request inline HTML you trust. A local document can run scripts and make network requests as soon as it appears.
 
-Click **Close** or × to dismiss a page. With the page focused, press Esc, Cmd+W on macOS or Ctrl+W on Linux and Windows. On macOS use Cmd++ and Cmd+− to zoom and Cmd+0 to reset. Use **Reload** or the circular arrow to refresh a live page.
+Use the expand control to enlarge a running document and return to the same page. **−** folds it to one line. Click that line to resume with the same edits and height. Click the terminal to type there. Leaving the pane, scrolling the anchor out of view or opening another document can discard the running page. A [web button](design/input.md#web-buttons) can then start a fresh copy while the cache entry lasts.
+
+Click **Close** or × to dismiss a separate page. With the page focused, fold or dismiss it with Esc, Cmd+W on macOS or Ctrl+W on Linux and Windows. On macOS use Cmd++ and Cmd+− to zoom and Cmd+0 to reset. Use **Reload** or the circular arrow to refresh a live page.
 
 See [Install](install.md#web-viewers) for the web engines and desktop fallback. The Linux viewer takes keyboard and pointer input. It has no system clipboard bridge or native touch gestures. No page can send input directly to a shell through the viewer.
 
 #### Sending a response
 
-Run `subline-terminal web --wait design.html` in a local session. Open the document and make a choice. Click **Review** to see the value, **Back** to change it or **Send** to return it to the command. When the page supplies no value, type a reply in the review form. **Cancel** ends the command without an answer. Closing the viewer lets you reopen the question while the command waits. Page edits are lost on close.
+Run `subline-terminal web --wait design.html` in a local session. Open the document and make a choice. Click **Review** to see the value, **Back** to change it or **Send** to return it to the command. When the page supplies no value, type a reply in the review form. **Cancel** ends the command without an answer. After sending or cancelling, press Esc to return to the terminal. Folding keeps edits while the question waits. Closing a separate viewer discards edits but leaves the question open.
 
 A page can propose any JSON value up to 1 MiB. For example, save this in `design.html`.
 

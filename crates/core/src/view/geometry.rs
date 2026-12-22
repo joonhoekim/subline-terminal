@@ -394,6 +394,7 @@ impl View {
         );
         let col = ((x - l.origin.0 as f64) / l.cell.0 as f64).clamp(0.0, screen.cols as f64 - 0.001);
         let row = (y - l.origin.1 as f64 - l.shift as f64) / l.cell.1 as f64 + screen.above as f64;
+        let row = if id == self.panes.focus && self.page.is_none() { self.active_gap().map_or(row, |g| g.source(row, col as usize)) } else { row };
         Some((row.clamp(screen.above as f64, screen.rows as f64 - 0.001), col))
     }
 

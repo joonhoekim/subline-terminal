@@ -241,6 +241,7 @@ pub(crate) static EN: Words = Words {
         "prompt.theme" => "Prompt theme",
         "start" => "On start",
         "shell" => "Shell",
+        "web.auto_open" => "Open inline HTML automatically",
         "open.url" => "Opens links",
         "open.file" => "Opens files",
         "language" => "Language",
