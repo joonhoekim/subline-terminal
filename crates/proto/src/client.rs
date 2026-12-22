@@ -31,6 +31,9 @@ pub fn connect(env: &SessionEnv) -> io::Result<Stream> {
 /// `subline-terminald` beside this program, else on PATH) and hot restarted when its program on disk
 /// is not the one running: it becomes the new one and keeps its sessions. It is told `env` as
 /// [`connect`] tells it.
+///
+/// The program found may be of another protocol than this client's (`$SUBLINE_TERMINALD` names any
+/// build): once the daemon has become it, the error is [`Became`].
 pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
     if let Some(host) = crate::remote::host() {
         return attach_remote(&host, None).map_err(Into::into);
@@ -49,12 +52,16 @@ pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
     let same_version = greeted.is_ok();
     match greeted {
         Ok((stream, build)) if wanted.is_empty() || build == wanted => Ok(stream),
-        Err(Mismatch::Version(theirs, _)) if newer(theirs) => Err(io::Error::other(format!(
+        Err(Mismatch::Version { theirs, .. }) if newer(theirs) => Err(io::Error::other(format!(
             "the daemon speaks version {theirs}, newer than this subline-terminal's {VERSION}: open a new window (the sessions go on)"
         ))),
-        Ok((mut stream, _)) | Err(Mismatch::Version(_, mut stream)) => {
+        // It is the one this client starts already: becoming itself would change nothing.
+        Err(Mismatch::Version { theirs, build, .. }) if !wanted.is_empty() && build == wanted => {
+            Err(io::Error::other(Became { program: program.unwrap_or_default(), theirs, already: true }))
+        }
+        Ok((mut stream, _)) | Err(Mismatch::Version { mut stream, .. }) => {
             let Some(program) = program else { return Err(io::Error::other("no subline-terminald to hot restart into")) };
-            write(&mut stream, &Request::HotRestart { program })?;
+            write(&mut stream, &Request::HotRestart { program: program.clone() })?;
             // The daemon closes every connection as it execs (on Windows, as it ends).
             stream.set_read_timeout(Some(Duration::from_secs(5)))?;
             loop {
@@ -78,11 +85,47 @@ pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
             }
             #[cfg(windows)]
             start_daemon()?;
-            hello(wait_for_daemon()?, env).map(|(stream, _)| stream).map_err(Into::into)
+            match hello(wait_for_daemon()?, env) {
+                Ok((stream, _)) => Ok(stream),
+                Err(Mismatch::Version { theirs, .. }) => Err(io::Error::other(Became { program, theirs, already: false })),
+                Err(e) => Err(e.into()),
+            }
         }
         Err(e) => Err(e.into()),
     }
 }
+
+/// The daemon runs the program this client starts, which speaks another protocol than the client:
+/// its sessions go on, and this client cannot show them. In the [`io::Error`] of
+/// [`connect_or_start`].
+#[derive(Debug)]
+pub struct Became {
+    program: PathBuf,
+    theirs: u32,
+    /// It ran that program before it was asked.
+    already: bool,
+}
+
+impl Became {
+    /// The one in `err`, when that is what it says and the daemon was replaced just now.
+    pub fn just_now(err: &io::Error) -> Option<&Self> {
+        err.get_ref()?.downcast_ref::<Self>().filter(|b| !b.already)
+    }
+}
+
+impl std::fmt::Display for Became {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { program, theirs, already } = self;
+        let is = if *already { "is" } else { "was hot restarted into" };
+        let program = program.display();
+        write!(
+            f,
+            "the daemon {is} {program}, and its sessions go on; that speaks version {theirs} and this subline-terminal {VERSION}: open them with the subline-terminal installed with it"
+        )
+    }
+}
+
+impl std::error::Error for Became {}
 
 /// A connection to another machine's daemon through this machine's relay for it
 /// ([`crate::remote`]), the relay started when none answers. It is told no environment: the
@@ -101,7 +144,7 @@ pub(crate) fn attach_remote(host: &str, within: Option<Duration>) -> Result<Stre
     stream.set_read_timeout(within).map_err(unattached)?;
     match greet(stream) {
         Ok((stream, _)) => stream.set_read_timeout(None).map(|()| stream).map_err(unattached),
-        Err(Mismatch::Version(theirs, _)) => Err(Refusal::Version(format!(
+        Err(Mismatch::Version { theirs, .. }) => Err(Refusal::Version(format!(
             "the daemon on {host} speaks protocol {theirs} and this subline-terminal {VERSION}: install the same version on both machines"
         ))),
         Err(Mismatch::Unpublished { .. }) => {
@@ -195,8 +238,8 @@ pub fn running() -> io::Result<Running> {
             let (_, wanted) = own_daemon();
             if wanted.is_empty() || build == wanted { Running::Same { build, pid } } else { Running::Restartable { version: VERSION, pid } }
         }
-        Err(Mismatch::Version(version, _)) if newer(version) => Running::Newer { version, pid },
-        Err(Mismatch::Version(version, _)) => Running::Restartable { version, pid },
+        Err(Mismatch::Version { theirs: version, .. }) if newer(version) => Running::Newer { version, pid },
+        Err(Mismatch::Version { theirs: version, .. }) => Running::Restartable { version, pid },
         Err(Mismatch::Unpublished { version, pid }) => Running::Incompatible { version, pid },
         Err(Mismatch::Other(e)) => return Err(e),
     })
@@ -260,7 +303,11 @@ fn wait_for_daemon() -> io::Result<Stream> {
 /// Why a daemon that answers is not one this client talks to.
 pub enum Mismatch {
     /// A daemon of another protocol, from [`BASELINE`] on: it can be asked to hot restart.
-    Version(u32, Stream),
+    Version {
+        theirs: u32,
+        build: String,
+        stream: Stream,
+    },
     /// A daemon from before [`BASELINE`], which has no message in common with this client: the
     /// protocol its hello told, when it told one, and its process where the system tells.
     Unpublished {
@@ -273,11 +320,21 @@ pub enum Mismatch {
 impl From<Mismatch> for io::Error {
     fn from(m: Mismatch) -> Self {
         match m {
-            Mismatch::Version(v, _) => io::Error::other(format!("the daemon speaks version {v}, this is {VERSION}")),
+            Mismatch::Version { theirs, .. } => io::Error::other(other_version(theirs)),
             Mismatch::Unpublished { version, pid } => io::Error::other(unpublished(version, pid)),
             Mismatch::Other(e) => e,
         }
     }
+}
+
+/// What a person is told by a command that only connects, of a daemon it cannot talk to.
+fn other_version(theirs: u32) -> String {
+    let what_to_do = if newer(theirs) {
+        "use the subline-terminal installed with it (the sessions go on)"
+    } else {
+        "`subline-terminal daemon restart` replaces it, and the sessions go on"
+    };
+    format!("the daemon speaks version {theirs} and this subline-terminal {VERSION}: {what_to_do}")
 }
 
 /// What a person is told of a daemon from before [`BASELINE`], and how to end it: nothing this
@@ -315,7 +372,7 @@ fn greet(mut stream: Stream) -> Result<(Stream, String), Mismatch> {
     write(&mut stream, &Request::Hello { version: VERSION })?;
     match read::<Notice>(&mut stream) {
         Ok(Some(Notice::Hello { version, build })) if version == VERSION => Ok((stream, build)),
-        Ok(Some(Notice::Hello { version, .. })) if version >= BASELINE => Err(Mismatch::Version(version, stream)),
+        Ok(Some(Notice::Hello { version, build })) if version >= BASELINE => Err(Mismatch::Version { theirs: version, build, stream }),
         Ok(Some(Notice::Hello { version, .. })) => Err(Mismatch::Unpublished { version: Some(version), pid: peer_pid(&stream) }),
         Ok(None) => Err(Mismatch::Other(io::Error::other("the daemon closed the connection before it said hello"))),
         // Not a hello, or nothing these messages read: every daemon from the baseline on says one.
@@ -389,7 +446,7 @@ pub fn client_of_running_daemon(own: &std::path::Path, path: Option<&std::ffi::O
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
     let running = match greet(stream) {
         Ok((_, build)) => Some(build),
-        Err(Mismatch::Version(theirs, _)) if newer(theirs) => None,
+        Err(Mismatch::Version { theirs, .. }) if newer(theirs) => None,
         Err(_) => return None,
     };
     let mine = which(&daemon_program(), path).map(|p| stamp(&p)).unwrap_or_default();
@@ -570,7 +627,7 @@ mod tests {
     fn refused<T: serde::Serialize + Send + 'static>(answer: T) -> (Refused, Vec<Request>) {
         let (stream, daemon) = daemon_answering(answer);
         let why = match hello(stream, &SessionEnv::default()) {
-            Err(Mismatch::Version(theirs, _)) => Ok(theirs),
+            Err(Mismatch::Version { theirs, .. }) => Ok(theirs),
             Err(Mismatch::Unpublished { version, pid }) => Err((version, pid)),
             Err(Mismatch::Other(err)) => panic!("{err}"),
             Ok(_) => panic!("a daemon to talk to"),
@@ -588,6 +645,13 @@ mod tests {
             assert_eq!(why, Ok(theirs));
             assert_eq!(sent, [], "nothing but the hello before the two speak one protocol");
         }
+    }
+
+    #[test]
+    fn a_command_told_of_another_protocol_says_what_to_do() {
+        assert!(other_version(VERSION - 1).contains("`subline-terminal daemon restart`"));
+        let newer = other_version(VERSION + 1);
+        assert!(newer.contains("the sessions go on") && !newer.contains("restart"), "{newer}");
     }
 
     #[test]

@@ -171,7 +171,7 @@ pub fn watch() -> Result<()> {
         last = line;
         written.err()
     });
-    Err(failed.map_or_else(|| "no daemon".into(), Into::into))
+    Err(failed.map_or_else(super::no_daemon, Into::into))
 }
 
 /// A connection, tried for up to 5 s: a daemon being hot restarted answers again soon.

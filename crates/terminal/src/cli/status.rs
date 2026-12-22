@@ -38,7 +38,7 @@ fn print_of(words: &[&str]) -> Result<()> {
     }
     let since =
         o.value("--since").map(|mark| mark.parse::<u64>().map_err(|_| super::Usage(format!("not a mark: {mark} (what `send --mark` printed)")))).transpose()?;
-    let mut daemon = super::connect().map_err(|_| "no daemon")?;
+    let mut daemon = super::connect_to_running()?.ok_or("no daemon")?;
     let list = sessions(&mut daemon)?;
     let named = names.iter().map(|name| super::find(&list, name)).collect::<Result<Vec<_>>>()?;
     let now = now_ms();

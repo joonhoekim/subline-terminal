@@ -120,7 +120,7 @@ pub fn watch() -> Result<i32> {
             }
             out.flush()?;
         }
-        daemon = again().ok_or("no daemon")?;
+        daemon = again().ok_or_else(super::no_daemon)?;
     }
 }
 

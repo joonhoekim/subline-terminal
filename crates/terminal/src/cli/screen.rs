@@ -213,7 +213,7 @@ pub fn watch(word: &str, target: &Target, rows: Option<usize>) -> Result<()> {
             return if found { Ok(()) } else { Err(format!("no session {word}").into()) };
         }
     }
-    Err("no daemon".into())
+    Err(super::no_daemon())
 }
 
 /// Whether what reads standard output closed it: a command that watches and has nothing new

@@ -230,7 +230,7 @@ fn each_list<T>(apart: Duration, mut each: impl FnMut(Option<Vec<SessionInfo>>) 
     loop {
         let list = match heard.recv_timeout(apart) {
             Ok(Some(list)) => Some(list),
-            Ok(None) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("no daemon".into()),
+            Ok(None) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(super::no_daemon()),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
         };
         if let Some(t) = each(list)? {

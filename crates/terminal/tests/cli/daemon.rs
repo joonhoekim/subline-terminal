@@ -136,6 +136,48 @@ fn daemon_status_leaves_a_daemon_that_can_be_hot_restarted_and_daemon_restart_do
     assert!(of_new(&["ls"]).1.starts_with("kept\t"), "the session went on");
 }
 
+/// `$SUBLINE_TERMINALD` may name a build of another protocol. The daemon that became it was
+/// restarted, so `daemon restart` ends well; a command that needs an answer fails and says that
+/// the sessions go on. Once it runs, it is not restarted into itself.
+#[cfg(unix)]
+#[test]
+fn a_daemon_that_became_a_build_of_another_protocol_is_told_as_restarted_and_left_be() {
+    use subline_terminal_proto::{self as proto, Notice, Request, VERSION};
+
+    let dir = subline_terminal_testkit::Scratch::new("cli-became");
+    let socket = dir.join("sock");
+    let listener = proto::Listener::bind(&socket).unwrap();
+    let (asked, was_asked) = std::sync::mpsc::channel();
+    let build = proto::program::stamp(&daemon_program());
+    std::thread::spawn(move || {
+        let mut running = "before".to_owned();
+        for mut stream in listener.incoming().flatten() {
+            while let Ok(Some(request)) = proto::read::<Request>(&mut stream) {
+                match request {
+                    Request::Hello { .. } => proto::write(&mut stream, &Notice::Hello { version: VERSION - 1, build: running.clone() }).unwrap(),
+                    Request::HotRestart { .. } => {
+                        running.clone_from(&build);
+                        asked.send(()).unwrap();
+                        break;
+                    }
+                    other => panic!("{other:?}"),
+                }
+            }
+        }
+    });
+    let run = |args: &[&str]| checked(terminal().args(args).env("SUBLINE_TERMINAL_SOCKET", &socket).env("SUBLINE_TERMINALD", daemon_program()));
+    let (code, _, said) = run(&["daemon", "restart"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("was hot restarted into") && said.contains("its sessions go on"), "{said}");
+    for args in [&["new", "-d"][..], &["daemon", "restart"], &["status", "--of", "x"], &["ls", "--watch"]] {
+        let (code, out, said) = run(args);
+        assert_eq!((code, out.as_str()), (Some(1), ""), "{args:?}: {said}");
+        assert!(said.contains(&format!("version {} and this subline-terminal {VERSION}", VERSION - 1)), "{args:?}: {said}");
+        assert!(!said.contains("restarted"), "{args:?}: {said}");
+    }
+    assert_eq!(was_asked.try_iter().count(), 1);
+}
+
 /// `daemon restart --end-sessions` ends a daemon that cannot hand its sessions over, the process
 /// that answered on the socket, and starts this version's; `daemon restart` alone leaves it
 /// running.
