@@ -446,10 +446,12 @@ impl View {
 
     pub(super) fn paste_clipboard(&mut self) {
         self.paste_to = Some((self.panes.focus, PasteSource::Clipboard));
+        self.paste_secret = self.asked_secret();
         self.shared.out.push(Effect::Paste(PasteSource::Clipboard));
     }
 
     pub(super) fn paste_primary(&mut self) {
+        self.paste_secret = self.asked_secret();
         let kept = match &self.shared.primary {
             Primary::System => None,
             Primary::Kept(kept) => Some(kept.0.borrow().clone()),
@@ -482,6 +484,10 @@ impl View {
             return;
         }
         let (id, from) = self.paste_to.take().unwrap_or((self.panes.focus, PasteSource::Clipboard));
+        // Another program may give it late: ssh does not ask for it any more, and it may be a password.
+        if std::mem::take(&mut self.paste_secret) && !self.asked_secret() {
+            return;
+        }
         let text = keys::pasted(&text);
         let (text, hidden) = if self.shared.config.strip_hidden { hidden::stripped(&text) } else { (text, 0) };
         let to_session = self.pastes_to_session(id);

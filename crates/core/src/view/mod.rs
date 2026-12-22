@@ -307,6 +307,8 @@ pub struct View {
     went: Vec<(String, usize)>,
     /// The pane the paste asked for goes to once the text comes, and where it comes from.
     paste_to: Option<(PaneId, PasteSource)>,
+    /// It was asked for where ssh reads a password.
+    paste_secret: bool,
     /// Text selected on its way to another session.
     sending: sending::Sending,
     inline: web::Inline,
@@ -409,6 +411,7 @@ impl View {
             ime: Ime::default(),
             holds: 0,
             paste_to: None,
+            paste_secret: false,
             inline: Default::default(),
             sending: Default::default(),
             page_says: None,
