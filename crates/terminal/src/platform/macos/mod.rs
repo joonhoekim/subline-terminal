@@ -35,7 +35,7 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSWindow,
-    NSWindowButton, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
+    NSWindowButton, NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNotification, NSNumber, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSUserDefaults};
 use serde::{Deserialize, Serialize};
@@ -685,6 +685,14 @@ define_class!(
         #[unsafe(method(windowDidResignKey:))]
         fn did_resign_key(&self, _: &NSNotification) {
             window(*self.ivars(), |w| w.view.focus(false));
+        }
+
+        #[unsafe(method(windowDidChangeOcclusionState:))]
+        fn did_change_occlusion(&self, notification: &NSNotification) {
+            let shown = notification.object().and_then(|w| w.downcast::<NSWindow>().ok()).map(|w| w.occlusionState());
+            if let Some(shown) = shown {
+                window(*self.ivars(), |w| w.view.visible(shown.contains(NSWindowOcclusionState::Visible)));
+            }
         }
 
         #[unsafe(method(windowDidEnterFullScreen:))]

@@ -164,6 +164,8 @@ pub(super) struct Pane {
     /// A notice or the bell came while another pane had the keys: a badge on the header until
     /// this one has them.
     pub(super) alerted: bool,
+    /// What its daemon has of whether it can be seen.
+    pub(super) told_visible: bool,
 }
 
 impl Pane {
@@ -214,6 +216,7 @@ impl Pane {
             link_cell: None,
             mouse_cell: None,
             alerted: false,
+            told_visible: true,
         }
     }
 
@@ -278,7 +281,7 @@ impl Pane {
 
     /// On a new connection (to the new daemon), the session shown attached again at `size`.
     pub(super) fn connected(&mut self, conn: Conn, size: Size, shared: &Shared, overlaid: bool) {
-        self.conn = conn;
+        (self.conn, self.told_visible) = (conn, true);
         self.unheard = false;
         // What was asked of the daemon gone is not answered.
         self.cwd_for.clear();

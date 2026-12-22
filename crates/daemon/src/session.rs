@@ -61,6 +61,8 @@ pub(crate) struct Session {
     pub(crate) bell: bool,
     /// Nothing of it is told but in the list ([`proto::Act::Mute`]).
     pub(crate) muted: bool,
+    /// The user can see it: a window that shows it is visible, and they are not away.
+    pub(crate) watched: bool,
     /// Where what the user has not seen begins.
     pub(crate) returning: Returning,
     /// Another session started it, not the user ([`Session::worker`]).
@@ -101,6 +103,7 @@ impl Session {
             folded: false,
             owner: None,
             focused: false,
+            watched: false,
             awaited: 0,
             colors: proto::Colors::default(),
             cwd: None,
