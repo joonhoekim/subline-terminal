@@ -19,7 +19,7 @@ use std::{
 };
 
 use access::Origin;
-use store::{LINK_LASTS, Server, Store, now_ms};
+use store::{IN_LINK, LINK_LASTS, Server, Store, now_ms};
 
 const PORT: u16 = 7780;
 
@@ -133,9 +133,13 @@ fn ago(ms: u64) -> String {
 
 /// Prints a new link to the page of `server`, that lets one device in.
 fn invite(store: &Store, server: &Server, input: bool) -> io::Result<()> {
-    let link = format!("{}/#pair={}", server.url, store.link(input)?);
-    println!("{link}");
-    if io::stdout().is_terminal() {
+    let link = format!("{}/{IN_LINK}{}", server.url, store.link(input)?);
+    if !io::stdout().is_terminal() {
+        println!("{link}");
+    } else {
+        // Marked as a link of its own, it is known in a session however it is wrapped: a page
+        // does not show it (`changes.rs`).
+        println!("\x1b]8;;{link}\x1b\\{link}\x1b]8;;\x1b\\");
         println!();
         qr::rows(&link).into_iter().flatten().for_each(|row| println!("{row}"));
         println!();

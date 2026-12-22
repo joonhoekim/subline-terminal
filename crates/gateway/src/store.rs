@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::secret;
 
+/// What stands before the token in a link.
+pub const IN_LINK: &str = "#pair=";
 /// A link lets one device in, within this time.
 pub const LINK_LASTS: Duration = Duration::from_secs(10 * 60);
 /// A device is let in this long after it was paired, used or not.

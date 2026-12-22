@@ -327,6 +327,34 @@ fn looking_changes_nothing_of_the_session_and_changes_are_pushed() {
 }
 
 #[test]
+fn a_link_made_in_a_session_is_not_shown_to_a_device_that_reads() {
+    let s = Served::start("link", &["--input"]);
+    let reads = s.gateway(&["pair", "--read-only"]).1;
+    let d = s.pair(reads.split_once("#pair=").unwrap().1.split_whitespace().next().unwrap());
+    let mut user = s.daemon.client();
+    // The link is wrapped, and its code is not.
+    let size = Size { cols: 40, rows: 40, cell_width: 8, cell_height: 16 };
+    user.send(Request::New { name: Some("desk".into()), size, cwd: None, command: Vec::new() });
+    user.until_text("$");
+    let mut stream = s.stream(&d, &format!("?session={}", s.session("desk")));
+    let mut sent = stream.until("the screen", |m| m["type"] == "screen").to_string();
+    s.cli(&["send", "desk", &format!("'{GATEWAY}' pair\n")]);
+    while !sent.contains("One device may") {
+        sent += &stream.next().unwrap().to_string();
+    }
+    let shown = s.cli(&["capture", "desk"]);
+    let token = shown.split_once("#pair=").unwrap().1.split_whitespace().next().unwrap();
+    assert_eq!(token.len(), 22, "{shown}");
+    assert!(shown.contains('▀') && !sent.contains('▀'), "{sent}");
+    for piece in [&token[..11], &token[11..]] {
+        assert!(!sent.contains(piece), "{piece} in {sent}");
+    }
+    let mut list = s.stream(&d, "");
+    let all = list.until("the sessions", |m| m["type"] == "sessions" && m.to_string().contains("One device may")).to_string();
+    assert!(!all.contains(token) && all.contains("#pair=•"), "{all}");
+}
+
+#[test]
 fn sessions_come_in_the_sidebars_order_without_what_is_private() {
     let s = Served::start("list", &[]);
     let d = s.pair(&s.token());

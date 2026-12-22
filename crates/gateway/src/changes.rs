@@ -5,6 +5,8 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
+use crate::{qr, store::IN_LINK};
+
 /// The fields of a session of `ls --json` the page shows. The rest (conversations, the commands
 /// that open them again) stays on this machine.
 const SHOWN: &[&str] = &[
@@ -32,8 +34,46 @@ const SHOWN: &[&str] = &[
 /// session sent again for each second of it.
 const ACTIVE_EACH_MS: u64 = 10_000;
 
+/// `text` with the token of a link that lets a device in covered: a device that only reads would
+/// let itself in again as one that types.
+fn covered(text: &str) -> String {
+    let Some((before, after)) = text.split_once(IN_LINK) else { return text.to_owned() };
+    let end = after.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or(after.len());
+    format!("{before}{IN_LINK}{}{}", "•".repeat(end), covered(&after[end..]))
+}
+
+/// A field of a session as a page is given it.
+fn told(value: &Value) -> Value {
+    match value {
+        Value::String(text) => covered(text).into(),
+        Value::Array(all) => all.iter().map(told).collect(),
+        Value::Object(all) => Value::Object(all.iter().map(|(key, value)| (key.clone(), told(value))).collect()),
+        other => other.clone(),
+    }
+}
+
+/// `screen` without the links that let a device in, and their codes.
+fn without_links(mut screen: Value) -> Value {
+    let rows = screen["rows"].as_array_mut().into_iter().flatten();
+    for run in rows.filter_map(|row| row["runs"].as_array_mut()).flatten() {
+        let Some(text) = run["text"].as_str() else { continue };
+        let linked = run["link"].as_str().is_some_and(|link| link.contains(IN_LINK));
+        let text = match () {
+            () if linked => "•".repeat(text.chars().count()),
+            () if qr::drew(run) => " ".repeat(text.chars().count()),
+            () if text.contains(IN_LINK) => covered(text),
+            () => continue,
+        };
+        run["text"] = text.into();
+        if linked && let Some(run) = run.as_object_mut() {
+            run.remove("link");
+        }
+    }
+    screen
+}
+
 fn shown(session: &Value) -> Value {
-    let mut out: serde_json::Map<String, Value> = SHOWN.iter().map(|&key| (key.to_owned(), session[key].clone())).collect();
+    let mut out: serde_json::Map<String, Value> = SHOWN.iter().map(|&key| (key.to_owned(), told(&session[key]))).collect();
     out.insert("active_ms".into(), (session["active_ms"].as_u64().unwrap_or(0) / ACTIVE_EACH_MS * ACTIVE_EACH_MS).into());
     out.into()
 }
@@ -76,11 +116,12 @@ impl Screen {
     /// What makes the screen the page has `new`: how many rows to take off its top, how many
     /// there are then, and the rows that are others. None when it has it.
     pub fn to(&mut self, new: &Value) -> Option<Value> {
-        if self.sent.as_ref() == Some(new) {
+        let new = without_links(new.clone());
+        if self.sent.as_ref() == Some(&new) {
             return None;
         }
         let was = self.sent.as_ref().filter(|was| was["cols"] == new["cols"]);
-        let (old, now) = (was.map_or(&[][..], rows), rows(new));
+        let (old, now) = (was.map_or(&[][..], rows), rows(&new));
         let gone = scrolled(old, now);
         let changed: Vec<Value> = now.iter().enumerate().filter(|(i, row)| old.get(gone + i) != Some(row)).map(|(i, row)| json!([i, row])).collect();
         let message = json!({
@@ -94,7 +135,7 @@ impl Screen {
             "count": now.len(),
             "rows": changed,
         });
-        self.sent = Some(new.clone());
+        self.sent = Some(new);
         Some(message)
     }
 }
@@ -168,6 +209,30 @@ mod tests {
     #[test]
     fn another_screen_is_sent_as_it_is() {
         follow(&[&["a", "", "", "b"], &["", "", "c", "d"], &["x", "y", "z", "w"], &["w", "y", "z", "x"]]);
+    }
+
+    #[test]
+    fn a_link_that_lets_a_device_in_is_not_shown() {
+        let token = "AbC-_0123456789abcdefg";
+        let link = format!("http://127.0.0.1:7780/#pair={token}");
+        let code = json!({ "text": "█▀▄ ", "fg": 16, "bg": 231 });
+        let runs = json!([
+            // Wrapped anywhere, its pieces are known by the link they are of.
+            { "text": &link[..40], "link": link },
+            { "text": &link[40..], "link": link },
+            code,
+            { "text": format!("a {link}, b") },
+            { "text": "█▀▄ ", "fg": 2 },
+            { "text": "see", "link": "https://a.b" },
+        ]);
+        let m = Screen::default().to(&json!({ "cols": 80, "rows": [{ "runs": runs }] })).unwrap();
+        let sent = m.to_string();
+        assert!(!sent.contains(token) && !sent.contains(&token[12..]), "{sent}");
+        let runs = &m["rows"][0][1]["runs"];
+        assert_eq!((&runs[2]["text"], &runs[4]["text"], &runs[5]["link"]), (&json!("    "), &json!("█▀▄ "), &json!("https://a.b")));
+        assert_eq!(runs[3]["text"], format!("a http://127.0.0.1:7780/#pair={}, b", "•".repeat(token.len())));
+        let list = Sessions::default().to(&json!([{ "id": 1, "row": 0, "tail": [link] }])).unwrap();
+        assert!(!list.to_string().contains(token));
     }
 
     #[test]

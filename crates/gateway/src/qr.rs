@@ -2,6 +2,15 @@
 
 use qrcodegen::{QrCode, QrCodeEcc};
 
+/// The colours it is drawn in, of the 256.
+const DARK: u8 = 16;
+const LIGHT: u8 = 231;
+
+/// Whether `run`, of `capture --json`, is a piece of a code drawn here.
+pub fn drew(run: &serde_json::Value) -> bool {
+    run["fg"] == DARK && run["bg"] == LIGHT && run["text"].as_str().is_some_and(|t| t.chars().all(|c| "█▀▄ ".contains(c)))
+}
+
 /// The light border a reader needs around the code.
 const BORDER: i32 = 2;
 
@@ -17,7 +26,7 @@ pub fn rows(text: &str) -> Option<Vec<String>> {
             (false, true) => '▄',
             (false, false) => ' ',
         };
-        format!("\x1b[38;5;16;48;5;231m{}\x1b[0m", side.clone().map(half).collect::<String>())
+        format!("\x1b[38;5;{DARK};48;5;{LIGHT}m{}\x1b[0m", side.clone().map(half).collect::<String>())
     };
     Some(side.clone().step_by(2).map(row).collect())
 }

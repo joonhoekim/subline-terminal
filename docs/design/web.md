@@ -56,7 +56,7 @@ The default is `127.0.0.1:7780`. `--listen` gives another address, but an addres
 ### Letting a device in
 
 1. The start and `serve pair` print a link with 128 random bits, and its QR code. The random part is after the `#` of the address, so it is in no request line and no server's log. A link works once, for 10 minutes.
-2. The page first removes the random part from the address and the history, then sends it to the server and gets two secrets. One is a cookie that scripts cannot read, `HttpOnly; SameSite=Strict` (also `Secure` over HTTPS). The other is a key that the page keeps and sends in the header `X-Subline-Key`.
+2. The page first removes the random part from the address and from what Back returns to, then sends it to the server and gets two secrets. One is a cookie that scripts cannot read, `HttpOnly; SameSite=Strict` (also `Secure` over HTTPS). The other is a key that the page keeps and sends in the header `X-Subline-Key`. The browser's own record of visited addresses may keep the link, which is of no use once it was opened or 10 minutes have passed.
 3. Every request needs both. A cookie is shared by all ports of a host, so another server on 127.0.0.1 is sent it too. The key belongs to one origin, so that server does not get it.
 
 - Only the SHA-256 of the secrets is on disk (`<the daemon's socket>.web/devices.json`, the file 0600, the folder 0700). They are compared in a time that does not depend on their value.
@@ -66,6 +66,8 @@ The default is `127.0.0.1:7780`. `--listen` gives another address, but an addres
 ### Reading and input
 
 A device types only when the server was started with `--input` and the link that let it in allowed input too. `serve pair --read-only` lets in a device that only reads. A device let in to read keeps only reading when the server is started again with `--input`. The page says above the list which it has. With reading alone there is no input box.
+
+A link made inside a session is on that session's screen. The server covers its random part and its QR code before a screen or the list goes to a device. Otherwise a device that only reads could let itself in again as one that types.
 
 ### What is checked of a request
 
@@ -110,6 +112,6 @@ What is not protected against:
 - **What already controls the machine or the phone**: a browser extension, a malicious app, an unlocked phone.
 - **`--listen` directly on a network that does not encrypt**: someone who watches it gets both secrets and can use them.
 - **The phone's end of an ssh tunnel**: other apps on that phone reach the port too. They still need the secrets.
-- **Permissions for single sessions**: a device that was let in sees all sessions.
+- **Permissions for single sessions**: a device that was let in sees all sessions. A secret that a session prints is seen too. Of links, one piped through another program and then wrapped in a narrow session is not recognised, so run `serve pair` there without a pipe.
 - **A record**: who typed what is not kept. `serve devices` shows only when a device was last seen.
 - **Availability**: someone who reaches the port and fills the limit of connections can keep other devices out.
