@@ -171,7 +171,7 @@ impl Log {
         // Whoever holds the lock moves the file. The size is that of the path: another process
         // may have moved this file while it was opened here.
         if file.metadata()?.len() >= self.limit && file.try_lock().is_ok() {
-            if std::fs::metadata(&self.path)?.len() >= self.limit {
+            if std::fs::metadata(&self.path).is_ok_and(|m| m.len() >= self.limit) {
                 std::fs::rename(&self.path, older(&self.path))?;
             }
             file = self.append()?;
