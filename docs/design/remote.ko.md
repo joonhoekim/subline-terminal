@@ -10,6 +10,7 @@
 - **원격 셸의 연동**: `shell_integration.ssh`를 켜면 세션에서 친 `ssh HOST`가 원격에서 연동이 켜진 bash를 띄운다 ([셸 연동](shell-integration.ko.md#원격-셸의-연동)).
 - **원격 작업 유지**: 세션에서 친 `ssh`로 하는 일은 그 ssh 연결에 달려 있다. 연결이 끊겨도 살아야 하는 원격 작업은 그 기계의 데몬(`remote`)이나 원격의 tmux에 둔다 ([가이드](../guide.ko.md#tmux와-같이-쓰기)).
 - **다른 터미널에서 보기**: `ssh -t HOST subline-terminal attach --here NAME`으로 다른 터미널(휴대폰의 ssh 앱 등)이 그 기계의 세션을 그린다 ([passthrough attach](attach-here.ko.md)). 붙어 있는 동안에는 그 클라이언트가 `owner`라 세션의 크기가 그 화면의 크기가 되고, 같은 세션을 보이는 창도 그 크기로 그린다. 떨어지면 창의 크기로 돌아온다.
+- **휴대폰의 브라우저에서**: 그 기계에서 `serve`를 띄우고 ssh 터널이나 사설 네트워크로 연다. 붙지 않으므로 세션의 크기가 바뀌지 않는다 ([휴대폰 브라우저의 페이지](web.ko.md)).
 - **다른 기계의 상태 읽기**: `ssh HOST subline-terminal events`나 `ls --json`으로 원격 데몬의 세션과 상태를 JSON으로 받는다. 이 JSON은 프로토콜과 달리 버전 사이에 지키는 약속이 있다 ([바깥 프로그램이 읽는 JSON](protocol.ko.md#바깥-프로그램이-읽는-json)).
 
 ## `remote`로 붙기

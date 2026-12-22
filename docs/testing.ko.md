@@ -26,7 +26,7 @@
 | `tools/test.py` | 커밋하지 않은 변경이 깨뜨릴 수 있는 테스트 |
 | `tools/test.py --since main` | 브랜치가 `main`에서 갈라진 뒤의 변경과 커밋하지 않은 변경이 깨뜨릴 수 있는 테스트 |
 | `tools/test.py quick` | 단위와 core. 데몬도 창도 띄우지 않는다 |
-| `tools/test.py sessions` | 데몬과 CLI |
+| `tools/test.py sessions` | 데몬과 CLI, 휴대폰의 페이지를 제공하는 서버 |
 | `tools/test.py window` | 창 |
 | `tools/test.py full` | 모두 |
 
@@ -67,6 +67,7 @@ nextest 없이 NixOS에서 돌릴 때는 `nix develop -c cargo test`다. 개발 
 | 그리기 | [스크린샷](#스크린샷) |
 | 큰 출력이 지나는 경로 | [처리량](#처리량) |
 | macOS에서 AppKit이 먼저 받는 키 | [macOS의 키](#macos의-키) |
+| 휴대폰의 페이지(`crates/gateway/src/page/`)와 그 서버 | [휴대폰의 페이지](#휴대폰의-페이지) |
 | 설치 스크립트 | `tools/install-test.sh`, [설치한 뒤 확인](#설치한-뒤-확인) |
 | Windows의 setup | `tools/windows-setup-test.ps1` |
 | 릴리스 스크립트, Linux 패키지, 릴리스 workflow | [릴리스](#릴리스) |
@@ -173,6 +174,17 @@ subline이 없는 macOS에서는:
 [응답 예제](guide.ko.md#응답-보내기)를 쓴다. 검토 화면에서 돌아와 선택을 바꿔도 문서가 유지되는지 본다. 표준 출력과 표준 오류를 따로 캡처한다. **Reply**를 클릭하고 네 열을 고른 뒤 표준 출력에 JSON만 남는지 본다. **Cancel**과 짧은 시간 제한에서도 확인한다. 둘 다 답을 반환하지 않는다. 명령이 끝나면 버튼이 사라지는지 확인한다.
 
 Linux에서는 `cargo test -p subline-terminal --bin subline-terminal chromium::tests::browser_click -- --ignored`로 설치된 브라우저가 클릭에 따라 픽셀을 바꾸는지 확인한다. 임시 프로필과 메모리의 페이지를 쓴다. 창의 입력 경로 전체를 테스트하려면 컴포지터에서 입력한다. probe는 터미널 코어에 직접 입력한다.
+
+## 휴대폰의 페이지
+
+```sh
+cargo build
+nix shell nixpkgs#chromium nixpkgs#nodejs -c node tools/web-check.mjs
+```
+
+`tools/web-check.mjs`는 따로 띄운 데몬과 세션, `serve`, 창 없는 Chromium으로 [휴대폰의 페이지](design/web.ko.md)를 확인한다. 기기 들이기, 목록과 화면, 두 칸 글자의 너비, 한글 조합과 키, 위를 읽는 동안의 자리, 가려진 페이지와 다시 연결하기, 내보내기를 실제 브라우저에서 해 보고 어긋나면 실패로 끝난다. 그림은 `target/web-check/`(인자로 폴더를 주면 거기)에 휴대폰과 태블릿 크기, 라이트와 다크로 남으므로 열어 본다. `$CHROMIUM`으로 다른 브라우저를 준다. CI는 돌리지 않는다.
+
+요청의 거절, 권한, 한도는 `crates/gateway/tests/serve.rs`가 요청을 직접 써서 확인한다. 화면 키보드와 휴대폰의 입력기는 실제 기기에서 본다.
 
 ## probe
 

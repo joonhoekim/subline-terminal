@@ -1,0 +1,619 @@
+// The page: letting the browser in, the sessions, one session and what is typed into it.
+
+import { Screen } from "./screen.js";
+import { language, words } from "./words.js";
+
+const $ = (id) => document.getElementById(id);
+const KEY = "subline-key";
+const FIRST_ROWS = 150;
+const MOST_ROWS = 3000;
+/** The server says a word at least each 15 s: past this the connection is lost. */
+const QUIET_MS = 40_000;
+
+const app = $("app");
+const screen = new Screen($("screen"));
+const sessions = new Map();
+const opened = new Set();
+const drafts = new Map();
+let order = [];
+let open = null;
+let rows = FIRST_ROWS;
+let mayType = false;
+let behind = 0; // this clock's lead on the computer's
+let stream = null;
+let retry = 0;
+let retryIn = 500;
+let connected = false;
+
+const make = (name, className, text) => {
+  const e = document.createElement(name);
+  if (className) e.className = className;
+  if (text) e.textContent = text;
+  return e;
+};
+
+/* What a browser may refuse to keep (a private window) lasts while the page does. */
+const kept = new Map();
+const recall = (name) => {
+  try {
+    return localStorage.getItem(name) ?? kept.get(name) ?? null;
+  } catch {
+    return kept.get(name) ?? null;
+  }
+};
+const keep = (name, value) => {
+  value === null ? kept.delete(name) : kept.set(name, value);
+  try {
+    value === null ? localStorage.removeItem(name) : localStorage.setItem(name, value);
+  } catch {}
+};
+
+const ask = (path, body) =>
+  fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Subline-Key": recall(KEY) ?? "" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+
+/* Letting the browser in */
+
+function start(title, text) {
+  disconnect();
+  app.dataset.view = "start";
+  $("start-title").textContent = words[`${title}Title`];
+  $("start-text").textContent = words[`${title}Text`];
+  $("start-command").textContent = { full: "subline-terminal serve devices", none: "subline-terminal serve" }[title] ?? "subline-terminal serve pair";
+  $("start-command").hidden = false;
+}
+
+async function pair(token) {
+  // Out of the address before anything else is done with it.
+  history.replaceState(null, "", "/");
+  app.dataset.view = "start";
+  $("start-title").textContent = words.pairing;
+  $("start-text").textContent = "";
+  $("start-command").hidden = true;
+  let response;
+  try {
+    response = await ask("/api/pair", { token });
+  } catch {
+    return start("none");
+  }
+  if (response.ok) {
+    keep(KEY, (await response.json()).key);
+    return route();
+  }
+  // A link opened a second time, on a browser already let in.
+  if (response.status === 403 && recall(KEY)) return route();
+  start({ 429: "wait", 409: "full" }[response.status] ?? "old");
+}
+
+/* The connection */
+
+function disconnect() {
+  clearTimeout(retry);
+  stream?.abort();
+  stream = null;
+}
+
+function connect() {
+  disconnect();
+  if (document.hidden || !recall(KEY)) return;
+  const mine = (stream = new AbortController());
+  follow(mine).then((again) => {
+    if (stream !== mine) return;
+    stream = null;
+    if (!again) return;
+    connected = false;
+    $("link").hidden = false;
+    retry = setTimeout(connect, retryIn);
+    retryIn = Math.min(retryIn * 2, 10_000);
+  });
+}
+
+/** Reads what the server sends until it ends; whether to connect again. */
+async function follow(mine) {
+  let quiet;
+  const heard = () => {
+    clearTimeout(quiet);
+    quiet = setTimeout(() => mine.abort(), QUIET_MS);
+  };
+  try {
+    heard();
+    const query = open === null ? "" : `?session=${open}&rows=${rows}`;
+    const response = await fetch(`/api/stream${query}`, { headers: { "X-Subline-Key": recall(KEY) }, signal: mine.signal, cache: "no-store" });
+    if (response.status === 401) return out();
+    if (!response.ok) return true;
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || stream !== mine) return true;
+      heard();
+      const lines = (rest + decoder.decode(value, { stream: true })).split("\n");
+      rest = lines.pop();
+      for (const line of lines) {
+        if (take(JSON.parse(line)) === "out") return out();
+      }
+    }
+  } catch {
+    return true;
+  } finally {
+    clearTimeout(quiet);
+  }
+}
+
+/** This device is no longer let in. */
+function out() {
+  keep(KEY, null);
+  sessions.clear();
+  order = [];
+  drafts.clear();
+  pressed = false;
+  box.value = "";
+  list();
+  screen.clear();
+  start("pair");
+  return false;
+}
+
+function take(message) {
+  switch (message.type) {
+    case "hello":
+      connected = true;
+      retryIn = 500;
+      $("link").hidden = true;
+      behind = Date.now() - message.now_ms;
+      mayType = message.input;
+      paint(message.colors);
+      $("may").textContent = mayType ? words.typing : words.reading;
+      $("reply").hidden = !mayType;
+      $("reads").hidden = mayType;
+      break;
+    case "sessions":
+      for (const s of message.changed) sessions.set(s.id, s);
+      order = message.order;
+      for (const id of sessions.keys()) if (!order.includes(id)) sessions.delete(id);
+      list();
+      about();
+      break;
+    case "screen":
+      screen.change(message);
+      wrapping();
+      newest();
+      break;
+    case "out":
+      return "out";
+  }
+}
+
+/* Colours */
+
+const dark = matchMedia("(prefers-color-scheme: dark)");
+let colours = null;
+
+function paint(told) {
+  colours = told ?? colours;
+  const now = colours?.[dark.matches ? "dark" : "light"];
+  if (!now) return;
+  const root = document.documentElement.style;
+  root.setProperty("--bg", now.background);
+  root.setProperty("--fg", now.foreground);
+  root.setProperty("--selection", now.selection);
+  now.palette.forEach((c, i) => root.setProperty(`--c${i}`, c));
+  // Controls the browser draws suit the theme, whichever mode it is used in.
+  const light = [1, 3, 5].map((i) => parseInt(now.background.slice(i, i + 2), 16)).reduce((a, b) => a + b) > 382;
+  root.colorScheme = light ? "light" : "dark";
+  document.querySelector("meta[name=theme-color]").content = now.background;
+}
+dark.addEventListener("change", () => paint());
+
+/* The sessions */
+
+const MARKS = { waiting: "?", done: "✓", error: "✕", working: "▸", monitoring: "▸" };
+
+/** What a session does, as the sidebar shows it: a guess only when it is of a wait. */
+function doing(s) {
+  if (s.state === "ended") return null;
+  if (s.display_inferred && !["waiting", "monitoring"].includes(s.display_state)) return null;
+  return MARKS[s.display_state] ? s.display_state : null;
+}
+
+const title = (s) => (/^\d+$/.test(s.name) && s.title ? s.title : s.name);
+
+function detail(s) {
+  const state = doing(s);
+  const percent = s.progress && s.progress.state !== "indeterminate" ? `${s.progress.percent}% ` : "";
+  const folder = (s.dir ?? s.cwd ?? "").replace(/^\/(?:home|Users)\/[^/]+/, "~");
+  return percent + ((state && s.status?.note) || (state && words[state]) || (title(s) !== s.title && s.title) || folder);
+}
+
+function mark(state) {
+  const e = make("span", `mark ${state}`, MARKS[state]);
+  e.setAttribute("role", "img");
+  e.setAttribute("aria-label", words[state]);
+  return e;
+}
+
+function since(ms) {
+  const minutes = Math.floor((Date.now() - behind - ms) / 60_000);
+  if (!ms) return "";
+  if (minutes < 1) return words.now;
+  if (minutes < 60) return words.min(minutes);
+  return minutes < 48 * 60 ? words.hours(Math.floor(minutes / 60)) : words.days(Math.floor(minutes / 1440));
+}
+
+/** The rows of the list: the running sessions, those under a folded one left out until it is
+    opened here, which the computer's list does not follow. */
+function listed() {
+  const running = order.map((id) => sessions.get(id)).filter((s) => s && s.state !== "ended");
+  const shown = [];
+  let folded = null;
+  for (const s of running) {
+    if (folded && s.depth > folded.s.depth) {
+      folded.under.push(s);
+      continue;
+    }
+    const row = { s, under: [] };
+    folded = s.folded && !opened.has(s.id) ? row : null;
+    shown.push(row);
+  }
+  return shown;
+}
+
+/* An item replaced under a finger would not be tapped: the list changes once it is up. */
+let pressed = false;
+let late = false;
+$("sessions").addEventListener("pointerdown", () => (pressed = true));
+for (const up of ["pointerup", "pointercancel"]) {
+  addEventListener(up, () => {
+    // After the click, which comes behind this.
+    setTimeout(() => {
+      pressed = false;
+      if (late) list();
+    });
+  });
+}
+
+function list() {
+  late = pressed;
+  if (pressed) return;
+  const at = $("sessions");
+  const focused = document.activeElement?.closest?.("#sessions li")?.dataset.id;
+  const items = listed().map(({ s, under }) => {
+    const li = make("li");
+    li.dataset.id = s.id;
+    if (s.depth) li.dataset.depth = s.depth;
+    li.style.setProperty("--depth", Math.min(s.depth, 5));
+    // One that waits under a folded one shows on the row there is.
+    const waits = [s, ...under].find((one) => doing(one) === "waiting");
+    li.classList.toggle("waiting", Boolean(waits));
+    li.classList.toggle("here", s.id === open);
+    const a = make("a");
+    a.href = `#s${s.id}`;
+    const top = make("div", "top");
+    top.append(make("span", "name", title(s)));
+    if (s.bell || s.unseen) {
+      const badge = make("span", s.bell ? "rang" : "new", s.bell ? "!" : "•");
+      badge.setAttribute("role", "img");
+      badge.setAttribute("aria-label", s.bell ? words.rang : words.unseen);
+      top.append(badge);
+    }
+    top.append(make("span", "time", since(s.active_ms)));
+    const line = make("div", "detail");
+    const state = waits ? "waiting" : doing(s);
+    if (state) line.append(mark(state));
+    line.append(waits && waits !== s ? `${title(waits)}: ${detail(waits)}` : detail(s));
+    a.append(top, line, ...(s.tail ?? []).slice(-2).map((t) => make("div", "tail", t)));
+    li.append(a);
+    if (s.folded) {
+      const fold = make("button", "fold", opened.has(s.id) ? "−" : `+${under.length}`);
+      fold.type = "button";
+      fold.setAttribute("aria-label", opened.has(s.id) ? words.hide : words.show(under.length));
+      fold.addEventListener("click", () => {
+        opened.has(s.id) ? opened.delete(s.id) : opened.add(s.id);
+        list();
+      });
+      li.append(fold);
+    }
+    return li;
+  });
+  at.replaceChildren(...items);
+  if (focused) at.querySelector(`li[data-id="${focused}"] a`)?.focus({ preventScroll: true });
+  $("none").hidden = items.length > 0;
+  const waiting = [...sessions.values()].filter((s) => doing(s) === "waiting").length;
+  document.title = waiting ? `(${waiting}) ${words.sessions}` : words.sessions;
+}
+
+/* One session */
+
+function about() {
+  if (open === null) return;
+  const s = sessions.get(open);
+  const at = $("doing");
+  at.replaceChildren();
+  if (s) $("name").textContent = title(s);
+  const state = s && doing(s);
+  if (state) at.append(mark(state));
+  at.append(!s ? words.gone : s.state === "ended" ? words.ended(s.exit_code) : detail(s));
+  $("reply").hidden = !mayType || !s || s.state === "ended";
+}
+
+const wraps = () => recall("subline-wrap") !== "no";
+
+function wrapping() {
+  const now = wraps() && !screen.fullScreen;
+  const at = $("screen");
+  if (at.classList.contains("wrap") !== now) screen.keep(() => at.classList.toggle("wrap", now) && 0);
+  $("wrap").checked = now;
+  $("wrap").disabled = screen.fullScreen;
+}
+
+function size(by) {
+  const now = Math.min(22, Math.max(9, (Number(recall("subline-text")) || 13) + by));
+  if (by) keep("subline-text", String(now));
+  screen.keep(() => document.documentElement.style.setProperty("--text", `${now}px`));
+  screen.fit();
+  $("size").textContent = `${now}`;
+}
+
+function newest() {
+  $("newest").hidden = screen.follows;
+}
+
+$("screen").addEventListener(
+  "scroll",
+  () => {
+    newest();
+    if ($("screen").scrollTop > 400 || screen.first === 0 || rows >= MOST_ROWS || !connected || screen.follows) return;
+    rows = Math.min(rows * 3, MOST_ROWS);
+    connected = false;
+    connect();
+  },
+  { passive: true },
+);
+$("newest").addEventListener("click", () => {
+  screen.toEnd();
+  newest();
+});
+
+/* Typing */
+
+let turn = Promise.resolve();
+
+/** Sends one thing typed, after those before it; whether it went in. */
+function type(what) {
+  const session = open;
+  trouble(null);
+  const send = async () => {
+    // A thing that waited for one before it is not for another session, nor for a later time.
+    if (!connected || open !== session) return trouble(words.notSent);
+    let response;
+    try {
+      response = await ask("/api/input", { session, ...what });
+    } catch {
+      return trouble(words.unsure);
+    }
+    if (response.ok) return true;
+    if (response.status === 401) return out();
+    const why = await response.json().catch(() => ({}));
+    if (why.refused === "draft") return trouble(words.draft, () => submit(true));
+    trouble(why.refused === "text" ? words.oneLine : why.said ? `${words.refused} ${why.said}` : words.refused);
+  };
+  turn = turn.then(send, send);
+  return turn;
+}
+
+function trouble(text, anyway) {
+  $("trouble").hidden = !text;
+  $("trouble-text").textContent = text ?? "";
+  $("anyway").hidden = !anyway;
+  $("anyway").onclick = anyway ?? null;
+  return false;
+}
+
+const box = $("words");
+let composing = false;
+let sending = false;
+box.addEventListener("compositionstart", () => (composing = true));
+box.addEventListener("compositionend", () => (composing = false));
+
+const withEnter = () => $("with-enter").getAttribute("aria-pressed") === "true";
+
+function grow() {
+  box.style.height = "auto";
+  box.style.height = `${box.scrollHeight + 2}px`;
+  $("send").textContent = box.value ? words.send : words.enter;
+}
+box.addEventListener("input", grow);
+
+async function submit(anyway) {
+  if (sending) return;
+  // The syllable being composed is put in by the input method first: cleared under it, it
+  // would come back as the start of the next text.
+  if (composing) {
+    box.blur();
+    await new Promise((done) => setTimeout(done, 60));
+    box.focus();
+  }
+  const text = box.value;
+  if (!text) return void type({ key: "enter" });
+  const session = open;
+  // Now, not when it went in: by then the reader may have scrolled up from the answer.
+  screen.toEnd();
+  sending = true;
+  $("reply").setAttribute("aria-busy", "true");
+  const went = await type({ text, enter: withEnter(), anyway: anyway === true });
+  sending = false;
+  $("reply").removeAttribute("aria-busy");
+  if (!went) return;
+  if (open !== session) return void (drafts.get(session) === text && drafts.delete(session));
+  // What was written meanwhile stays.
+  box.value = box.value.startsWith(text) ? box.value.slice(text.length) : box.value;
+  grow();
+}
+
+$("reply").addEventListener("submit", (e) => {
+  e.preventDefault();
+  submit();
+});
+box.addEventListener("keydown", (e) => {
+  // With a real keyboard Enter sends; on glass it is a new line, and Send is beside it.
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229 || matchMedia("(pointer: coarse)").matches) return;
+  e.preventDefault();
+  submit();
+});
+$("with-enter").addEventListener("click", () => $("with-enter").setAttribute("aria-pressed", String(!withEnter())));
+
+const arrow = (path) => () => {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  line.setAttribute("d", path);
+  svg.append(line);
+  return svg;
+};
+const KEYS = [
+  ["esc", "Esc"],
+  ["tab", "Tab"],
+  ["shift-tab", "⇧Tab", "Shift+Tab"],
+  ["up", arrow("M12 19V5m-6 6 6-6 6 6"), "↑"],
+  ["down", arrow("M12 5v14m-6-6 6 6 6-6"), "↓"],
+  ["left", arrow("M19 12H5m6-6-6 6 6 6"), "←"],
+  ["right", arrow("M5 12h14m-6-6 6 6-6 6"), "→"],
+  ["ctrl-c", "^C", "Ctrl+C"],
+];
+for (const [key, face, name] of KEYS) {
+  const button = make("button", key === "ctrl-c" ? "stops" : "");
+  button.type = "button";
+  button.append(typeof face === "function" ? face() : face);
+  if (name) button.setAttribute("aria-label", name);
+  button.addEventListener("click", () => type({ key }));
+  $("keys").append(button);
+}
+// A press on these leaves the keyboard of the phone up.
+$("reply").addEventListener("pointerdown", (e) => {
+  if (e.target !== box && document.activeElement === box) e.preventDefault();
+});
+$("reply").addEventListener("mousedown", (e) => {
+  if (e.target !== box && document.activeElement === box) e.preventDefault();
+});
+
+/* The text's size and wrapping */
+
+const options = (shown) => {
+  $("text-options").hidden = !shown;
+  $("text").setAttribute("aria-expanded", String(shown));
+};
+$("text").addEventListener("click", () => options($("text-options").hidden));
+document.addEventListener("pointerdown", (e) => {
+  if (!e.target.closest("#text-options, #text")) options(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") options(false);
+});
+$("smaller").addEventListener("click", () => size(-1));
+$("larger").addEventListener("click", () => size(1));
+$("wrap").addEventListener("change", (e) => {
+  keep("subline-wrap", e.target.checked ? null : "no");
+  wrapping();
+});
+
+/* Where the page is */
+
+function route() {
+  const token = /^#pair=([\w-]+)$/.exec(location.hash)?.[1];
+  if (token) return void pair(token);
+  if (!recall(KEY)) return start("pair");
+  const at = /^#s(\d+)$/.exec(location.hash);
+  const next = at ? Number(at[1]) : null;
+  if (open !== null) box.value ? drafts.set(open, box.value) : drafts.delete(open);
+  if (next !== open) {
+    open = next;
+    rows = FIRST_ROWS;
+    screen.clear();
+    trouble(null);
+    options(false);
+    box.value = drafts.get(open) ?? "";
+    $("name").textContent = "";
+    $("doing").textContent = "";
+    newest();
+  }
+  app.dataset.view = open === null ? "list" : "session";
+  screen.fit();
+  grow();
+  list();
+  about();
+  connect();
+}
+
+$("back").addEventListener("click", () => {
+  // Back in the history when the list is there, so that Back does not come here again.
+  if (history.state?.fromList) history.back();
+  else location.replace("#");
+});
+$("sessions").addEventListener("click", (e) => {
+  const a = e.target.closest("a");
+  if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  open === null ? history.pushState({ fromList: true }, "", a.hash) : history.replaceState(history.state, "", a.hash);
+  route();
+});
+$("leave").addEventListener("click", async () => {
+  const response = await ask("/api/leave", {}).catch(() => null);
+  if (response?.ok || response?.status === 401) out();
+  else $("link").hidden = false;
+});
+
+addEventListener("popstate", route);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    connected = false;
+    disconnect();
+  } else if (app.dataset.view !== "start") {
+    retryIn = 500;
+    connect();
+  }
+});
+addEventListener("online", () => app.dataset.view !== "start" && !stream && connect());
+setInterval(() => !document.hidden && app.dataset.view !== "start" && list(), 30_000);
+
+/* iOS lays its keyboard over the page: the page is as high as what is left. */
+const visible = globalThis.visualViewport;
+visible?.addEventListener("resize", () => {
+  if (visible.scale > 1.01) return;
+  screen.keep(() => document.documentElement.style.setProperty("--height", `${visible.height}px`));
+  scrollTo(0, 0);
+});
+
+document.documentElement.lang = language;
+for (const [id, word] of [
+  ["list-title", "sessions"],
+  ["none", "none"],
+  ["leave", "leave"],
+  ["wrap-words", "wrap"],
+  ["newest", "newest"],
+  ["reads", "reads"],
+  ["unchosen-text", "choose"],
+  ["anyway", "anyway"],
+  ["link", "connecting"],
+]) {
+  $(id).textContent = words[word];
+}
+for (const [id, word] of [
+  ["back", "back"],
+  ["text", "text"],
+  ["smaller", "smaller"],
+  ["larger", "larger"],
+  ["with-enter", "withEnter"],
+  ["keys", "keys"],
+  ["words", "write"],
+]) {
+  $(id).setAttribute("aria-label", words[word]);
+}
+box.placeholder = words.write;
+size(0);
+route();

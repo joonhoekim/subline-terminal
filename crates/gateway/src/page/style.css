@@ -1,0 +1,152 @@
+/* The colours are the terminal's theme: --bg, --fg and --c0 to --c255 come from the settings
+   once the page is let in, and these stand in until then. */
+:root {
+  --bg: #1e1e2e;
+  --fg: #cdd6f4;
+  --selection: #585b70;
+  --c1: #f38ba8;
+  --c2: #a6e3a1;
+  --c3: #f9e2af;
+  --c4: #89b4fa;
+  --quiet: color-mix(in srgb, var(--fg) 68%, var(--bg));
+  --faint: color-mix(in srgb, var(--fg) 20%, var(--bg));
+  --raised: color-mix(in srgb, var(--fg) 9%, var(--bg));
+  --mono: ui-monospace, "SF Mono", Menlo, "Roboto Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK KR", Consolas, monospace;
+  --height: 100dvh;
+  --text: 13px;
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg: #eff1f5; --fg: #4c4f69; --selection: #acb0be; --c1: #d20f39; --c2: #40a02b; --c3: #df8e1d; --c4: #1e66f5; }
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { background: var(--bg); color: var(--fg); -webkit-text-size-adjust: none; text-size-adjust: none; }
+body { font: 16px/1.4 system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; }
+button { font: inherit; color: inherit; background: none; border: 0; border-radius: 8px; touch-action: manipulation; cursor: pointer; }
+button, #sessions a { -webkit-tap-highlight-color: transparent; }
+button:active { background: var(--faint); }
+:focus-visible { outline: 2px solid var(--c4); outline-offset: -2px; }
+svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+h1, h2 { font-weight: 650; letter-spacing: -.01em; }
+
+#app { height: var(--height); display: grid; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+#app > * { display: none; min-width: 0; min-height: 0; }
+#app[data-view=start] > #start, #app[data-view=list] > #list, #app[data-view=session] > #session { display: flex; flex-direction: column; }
+
+/* Not let in yet. */
+#app > #start { justify-content: center; gap: 12px; padding: 24px; max-width: 34rem; margin: 0 auto; }
+#start h1 { font-size: 26px; line-height: 1.2; }
+#start p { color: var(--quiet); text-wrap: pretty; }
+#start code { font: 15px var(--mono); background: var(--raised); padding: 12px 14px; border-radius: 8px; user-select: all; overflow-wrap: anywhere; }
+
+/* The sessions. */
+#list { overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+#list > header { padding: calc(18px + env(safe-area-inset-top)) 18px 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+#list h1 { font-size: 26px; line-height: 1.2; }
+#may, #none { color: var(--quiet); font-size: 14px; }
+#none { padding: 8px 18px; }
+#sessions { list-style: none; padding: 0; }
+#sessions li { display: grid; grid-template-columns: 1fr auto; position: relative; padding-left: calc(var(--depth) * 18px); }
+#sessions li[data-depth]::before { content: ""; position: absolute; left: calc(var(--depth) * 18px); top: 0; bottom: 0; border-left: 1px solid var(--faint); }
+#sessions a { min-width: 0; color: inherit; text-decoration: none; display: block; padding: 12px 18px; min-height: 64px; }
+#sessions a:active { background: var(--raised); }
+#sessions .top { display: flex; gap: 8px; align-items: baseline; }
+#sessions .name { font-weight: 600; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sessions .time { margin-left: auto; color: var(--quiet); font-size: 13px; white-space: nowrap; }
+#sessions .new { color: var(--c4); font-weight: 700; }
+#sessions .rang { color: var(--c3); font-weight: 700; }
+.detail { color: var(--quiet); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tail { font: 12px/1.45 var(--mono); color: var(--quiet); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tail + .tail { margin-top: 0; }
+#sessions .fold { min-width: 56px; color: var(--quiet); font-size: 14px; border-radius: 0; }
+#sessions li.here { background: var(--raised); }
+/* The one thing here that calls out: a session that waits for its user. */
+#sessions li.waiting a { box-shadow: inset 4px 0 var(--c3); background: color-mix(in srgb, var(--c3) 13%, var(--bg)); }
+#sessions li.waiting .detail { color: var(--fg); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+
+.mark { font-weight: 700; margin-right: 6px; }
+.mark.waiting { color: var(--c3); }
+.mark.done { color: var(--c2); }
+.mark.error { color: var(--c1); }
+.mark.working, .mark.monitoring { color: var(--c4); }
+@media (prefers-reduced-motion: no-preference) {
+  .mark.working { animation: working 1.6s ease-in-out infinite; }
+  @keyframes working { 50% { opacity: .35; } }
+}
+#leave { color: var(--quiet); font-size: 14px; min-height: 44px; padding: 0 18px; margin-top: 12px; text-align: left; align-self: start; }
+
+/* One session. */
+#session { position: relative; }
+#session > header { display: flex; align-items: center; gap: 2px; padding: calc(4px + env(safe-area-inset-top)) 6px 4px; border-bottom: 1px solid var(--faint); position: relative; }
+#back, #text { min-width: 48px; min-height: 48px; display: grid; place-items: center; flex: none; }
+#text { font-weight: 600; font-size: 17px; }
+#about { flex: 1; min-width: 0; }
+#name { font-size: 17px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#doing { color: var(--quiet); font-size: 13px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#doing:empty { display: none; }
+#text-options { position: absolute; z-index: 2; right: 8px; top: calc(100% + 4px); background: var(--bg); border: 1px solid var(--faint); border-radius: 12px; padding: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / .28); }
+#sizes { display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; text-align: center; font-variant-numeric: tabular-nums; }
+#sizes button { min-height: 48px; font-weight: 600; }
+#smaller { font-size: 14px; }
+#larger { font-size: 22px; }
+#text-options label { display: flex; gap: 12px; align-items: center; min-height: 48px; padding: 0 12px; }
+#text-options input { width: 22px; height: 22px; accent-color: var(--c4); }
+
+#view { flex: 1; min-height: 0; position: relative; }
+#screen { height: 100%; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; padding: 8px 10px; font: var(--text)/1.3 var(--mono); font-variant-ligatures: none; tab-size: 8; }
+#screen ::selection { background: var(--selection); }
+.row { white-space: pre; display: block; min-height: 1.3em; }
+/* A line the terminal wrapped flows on as one line of this page. */
+#screen.wrap .row { display: inline; white-space: pre-wrap; overflow-wrap: anywhere; }
+#screen.wrap .row:not(.goes-on)::after { content: "\a"; white-space: pre; }
+.wide { letter-spacing: var(--gap, calc(2ch - 1em)); }
+.cells { display: inline-block; overflow: hidden; white-space: pre; vertical-align: bottom; max-width: 100%; }
+.one { overflow: visible; }
+.picture { background: repeating-linear-gradient(135deg, var(--faint) 0 2px, transparent 2px 6px); }
+.cursor { outline: 1.5px solid var(--fg); outline-offset: -1px; }
+#screen a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+#newest { position: absolute; right: 12px; bottom: 12px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--fg); color: var(--bg); font-weight: 600; font-size: 14px; }
+
+/* Answering. What asks for an answer of its own (a card) goes above this form in #session. */
+#reply { border-top: 1px solid var(--faint); padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); }
+#keys { display: flex; gap: 5px; padding-bottom: 6px; }
+#keys button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0; background: var(--raised); font-size: 14px; font-weight: 550; display: grid; place-items: center; }
+#keys button:active { background: var(--faint); }
+#keys svg { width: 20px; height: 20px; }
+#keys .stops { color: var(--c1); }
+#write { display: flex; gap: 5px; align-items: flex-end; }
+#words { flex: 1; min-width: 0; resize: none; font: 16px/1.4 system-ui, sans-serif; color: inherit; background: var(--raised); border: 1px solid transparent; border-radius: 8px; padding: 11px 12px; min-height: 46px; max-height: 38vh; }
+#words::placeholder { color: var(--quiet); opacity: 1; }
+#words:focus { outline: none; border-color: var(--c4); }
+#with-enter { min-width: 44px; min-height: 46px; display: grid; place-items: center; color: var(--quiet); }
+#with-enter[aria-pressed=true] { color: var(--fg); background: var(--raised); }
+#with-enter[aria-pressed=false] svg { opacity: .55; }
+#send { min-height: 46px; min-width: 74px; padding: 0 14px; background: var(--fg); color: var(--bg); font-weight: 650; }
+#send:active { background: var(--quiet); }
+#reply[aria-busy=true] #send { opacity: .5; }
+#trouble { display: flex; gap: 8px; align-items: center; padding: 4px 4px 10px; font-size: 14px; }
+#trouble span { flex: 1; }
+#anyway { min-height: 44px; padding: 0 14px; background: var(--raised); font-weight: 600; }
+#reads { border-top: 1px solid var(--faint); color: var(--quiet); font-size: 14px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+#unchosen p { margin: auto; color: var(--quiet); }
+
+#link { position: fixed; left: 50%; top: calc(8px + env(safe-area-inset-top)); transform: translateX(-50%); background: var(--fg); color: var(--bg); font-size: 14px; font-weight: 600; padding: 8px 16px; border-radius: 18px; white-space: nowrap; z-index: 3; }
+
+/* Side by side where there is room: a tablet, a desktop. */
+@media (min-width: 800px) {
+  #app:not([data-view=start]) { grid-template-columns: minmax(280px, 340px) 1fr; }
+  #app:not([data-view=start]) > #list { display: flex; flex-direction: column; border-right: 1px solid var(--faint); }
+  #app[data-view=list] > #unchosen { display: flex; }
+  #back { display: none; }
+  #about { padding-left: 12px; }
+  #keys { max-width: 640px; }
+}
+/* A keyboard over a phone on its side leaves little: the name goes. */
+@media (max-height: 260px) {
+  #session > header { display: none; }
+}
+
+@media (max-width: 359px) {
+  #keys button { font-size: 12px; padding: 0; }
+}

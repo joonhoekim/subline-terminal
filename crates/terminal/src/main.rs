@@ -128,6 +128,21 @@ Another machine
   proxy                                       the other machine's end of a connection: joins
                                               standard input and output to the daemon
 
+A phone's browser
+  serve [--input] [--listen ADDRESS[:PORT]] [--origin URL]...
+                                              a page with the sessions, on 127.0.0.1:7780 until it
+                                              is stopped; prints a link and its QR code that let one
+                                              device in. Devices read; --input lets them type too.
+                                              To reach it from a phone, carry the port over ssh
+                                              (ssh -L 7780:127.0.0.1:7780 HOST), or have a private
+                                              network serve it with TLS (a VPN's own HTTPS proxy)
+                                              and name that address with --origin https://NAME.
+                                              --listen on a private network's address goes without
+                                              TLS: only where the network itself encrypts
+  serve pair [--read-only]                    another link, for one more device
+  serve devices                               the devices let in
+  serve revoke (NUMBER | --all)               a device no longer let in, at once
+
 The daemon
   daemon restart                              the daemon running becomes the one installed, its
                                               sessions kept (a hot restart)
@@ -324,6 +339,7 @@ fn main() {
         },
         ["image", path] if !path.starts_with('-') || *path == "-" => cli::image::run(path).map(done),
         ["msg", rest @ ..] => cli::msg::run(rest).map(done),
+        ["serve", rest @ ..] => cli::serve::run(rest),
         ["self"] => list::own().map(done),
         ["status", words @ ..] => status::status(words).map(done),
         ["say", words @ ..] => status::say(words).map(done),

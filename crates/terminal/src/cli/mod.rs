@@ -15,6 +15,7 @@ pub mod peers;
 pub mod prompt;
 pub mod remote;
 pub mod screen;
+pub mod serve;
 pub mod sessions;
 pub mod skill;
 pub mod status;

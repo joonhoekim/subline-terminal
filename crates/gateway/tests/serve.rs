@@ -1,0 +1,527 @@
+//! The page served over a daemon of the test's own, asked by a client that writes its requests
+//! itself: what a browser would never send is what the server has to refuse.
+
+#![cfg(unix)]
+
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpStream,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+
+use serde_json::{Value, json};
+use subline_terminal_proto::{Request, Size};
+use subline_terminal_testkit::{WITHIN, daemon::Daemon, output, wait};
+
+const GATEWAY: &str = env!("CARGO_BIN_EXE_subline-terminal-gateway");
+
+/// A program of another package beside the gateway, built now when only this package was.
+fn program(name: &str, package: &str) -> PathBuf {
+    let program = Path::new(GATEWAY).with_file_name(name);
+    if !program.is_file() {
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        assert!(Command::new(cargo).args(["build", "-p", package]).status().is_ok_and(|s| s.success()), "building {package}");
+    }
+    program
+}
+
+struct Served {
+    daemon: Daemon,
+    child: Child,
+    said: mpsc::Receiver<String>,
+    port: u16,
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+struct Answer {
+    status: u16,
+    /// In lower case.
+    headers: String,
+    cookie: String,
+    body: String,
+}
+
+impl Answer {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap_or_else(|e| panic!("{e}: {}", self.body))
+    }
+}
+
+/// A browser let in.
+#[derive(Clone)]
+struct Device {
+    cookie: String,
+    key: String,
+}
+
+impl Served {
+    fn start(name: &str, args: &[&str]) -> Self {
+        let daemon = Daemon::start(&format!("web-{name}"), &program("subline-terminald", "subline-terminald")).of_this_protocol();
+        program("subline-terminal", "subline-terminal");
+        let mut child = daemon.command(GATEWAY, &["--listen", "127.0.0.1:0"]).args(args).stdout(Stdio::piped()).spawn().unwrap();
+        let out = BufReader::new(child.stdout.take().unwrap());
+        let (tx, said) = mpsc::channel();
+        std::thread::spawn(move || out.lines().map_while(Result::ok).for_each(|line| drop(tx.send(line))));
+        let mut served = Self { daemon, child, said, port: 0 };
+        served.port = served.until("Serving").split(':').nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+        served
+    }
+
+    fn until(&self, text: &str) -> String {
+        let by = Instant::now() + WITHIN;
+        loop {
+            let line = self.said.recv_timeout(by.saturating_duration_since(Instant::now())).unwrap_or_else(|e| panic!("{e} waiting for {text}"));
+            if line.contains(text) {
+                return line;
+            }
+        }
+    }
+
+    fn token(&self) -> String {
+        self.until("#pair=").split_once("#pair=").unwrap().1.to_owned()
+    }
+
+    fn origin(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+
+    fn send(&self, request: &str) -> TcpStream {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream.set_read_timeout(Some(WITHIN)).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        stream
+    }
+
+    /// `METHOD PATH` with these headers and body, `Host` and the body's length added.
+    fn ask(&self, line: &str, headers: &[(&str, &str)], body: &str) -> Answer {
+        let host = headers.iter().any(|(name, _)| *name == "Host");
+        let mut request = format!("{line} HTTP/1.1\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
+        if !host {
+            request += &format!("Host: 127.0.0.1:{}\r\n", self.port);
+        }
+        for (name, value) in headers {
+            request += &format!("{name}: {value}\r\n");
+        }
+        let mut read = String::new();
+        self.send(&format!("{request}\r\n{body}")).read_to_string(&mut read).unwrap();
+        let (headers, body) = read.split_once("\r\n\r\n").unwrap_or_else(|| panic!("no answer: {read}"));
+        let cookie = headers.lines().find_map(|l| l.split_once("set-cookie: ").map(|(_, set)| set.split(';').next().unwrap().to_owned()));
+        Answer {
+            status: headers.split(' ').nth(1).unwrap().parse().unwrap(),
+            headers: headers.to_lowercase(),
+            cookie: cookie.unwrap_or_default(),
+            body: body.to_owned(),
+        }
+    }
+
+    fn post(&self, path: &str, device: Option<&Device>, body: &Value) -> Answer {
+        let origin = self.origin();
+        let mut headers = vec![("Origin", origin.as_str()), ("Content-Type", "application/json")];
+        if let Some(d) = device {
+            headers.extend([("Cookie", d.cookie.as_str()), ("X-Subline-Key", d.key.as_str())]);
+        }
+        self.ask(&format!("POST {path}"), &headers, &body.to_string())
+    }
+
+    fn pair(&self, token: &str) -> Device {
+        let let_in = self.post("/api/pair", None, &json!({ "token": token }));
+        assert_eq!(let_in.status, 200, "{}", let_in.body);
+        assert!(let_in.headers.contains("; path=/; httponly; samesite=strict; max-age="), "{}", let_in.headers);
+        Device { cookie: let_in.cookie.clone(), key: let_in.json()["key"].as_str().unwrap().to_owned() }
+    }
+
+    fn stream(&self, device: &Device, query: &str) -> Stream {
+        let head = format!("GET /api/stream{query} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n", self.port);
+        let stream = self.send(&format!("{head}Cookie: {}\r\nX-Subline-Key: {}\r\n\r\n", device.cookie, device.key));
+        let mut from = BufReader::new(stream);
+        let mut line = String::new();
+        from.read_line(&mut line).unwrap();
+        assert!(line.contains(" 200 "), "{line}");
+        while line != "\r\n" {
+            line.clear();
+            from.read_line(&mut line).unwrap();
+        }
+        Stream { from }
+    }
+
+    /// `subline-terminal ARGS` on the daemon.
+    fn cli(&self, args: &[&str]) -> String {
+        let out = output(&mut self.daemon.command(program("subline-terminal", "subline-terminal"), args));
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// `subline-terminal-gateway ARGS`: whether it did, and all it said.
+    fn gateway(&self, args: &[&str]) -> (bool, String) {
+        let out = output(&mut self.daemon.command(GATEWAY, args));
+        (out.status.success(), String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned())
+    }
+
+    fn session(&self, name: &str) -> u64 {
+        self.listed(name)["id"].as_u64().unwrap()
+    }
+
+    fn listed(&self, name: &str) -> Value {
+        let list: Value = serde_json::from_str(&self.cli(&["ls", "--json"])).unwrap();
+        list.as_array().unwrap().iter().find(|s| s["name"] == name).unwrap().clone()
+    }
+
+    fn shows(&self, name: &str, text: &str) {
+        wait(text, || self.cli(&["capture", name]).contains(text).then_some(()));
+    }
+}
+
+/// What a page is sent, a chunk of the response for each line.
+struct Stream {
+    from: BufReader<TcpStream>,
+}
+
+impl Stream {
+    /// The next message; none when the stream ended.
+    fn next(&mut self) -> Option<Value> {
+        let mut size = String::new();
+        self.from.read_line(&mut size).ok()?;
+        let size = usize::from_str_radix(size.trim(), 16).ok().filter(|n| *n > 0)?;
+        let mut chunk = vec![0; size + 2];
+        self.from.read_exact(&mut chunk).ok()?;
+        Some(serde_json::from_slice(&chunk).unwrap())
+    }
+
+    fn until(&mut self, what: &str, f: impl Fn(&Value) -> bool) -> Value {
+        let by = Instant::now() + WITHIN;
+        while Instant::now() < by {
+            let message = self.next().unwrap_or_else(|| panic!("the stream ended waiting for {what}"));
+            if f(&message) {
+                return message;
+            }
+        }
+        panic!("waited for {what}");
+    }
+
+    fn until_text(&mut self, text: &str) -> Value {
+        self.until(text, |m| m["type"] == "screen" && m["rows"].to_string().contains(text))
+    }
+}
+
+#[test]
+fn the_page_is_open_and_the_sessions_are_not() {
+    let s = Served::start("open", &[]);
+    let page = s.ask("GET /", &[], "");
+    assert_eq!(page.status, 200);
+    for header in [
+        "content-security-policy: default-src 'none'; script-src 'self'",
+        "x-content-type-options: nosniff",
+        "referrer-policy: no-referrer",
+        "cache-control: no-store",
+    ] {
+        assert!(page.headers.contains(header), "{header} in {}", page.headers);
+    }
+    assert!(!page.body.contains("<style") && !page.body.contains("style=") && !page.body.contains("http://") && !page.body.contains("https://"));
+    for path in ["/app.js", "/screen.js", "/words.js", "/style.css", "/icon.svg"] {
+        assert_eq!(s.ask(&format!("GET {path}"), &[], "").status, 200, "{path}");
+    }
+    assert_eq!(s.ask("GET /../Cargo.toml", &[], "").status, 404);
+    let forged = Device { cookie: "subline_x=y".into(), key: "z".into() };
+    assert_eq!(s.ask("GET /api/stream", &[], "").status, 401);
+    assert_eq!(s.ask("GET /api/stream", &[("Cookie", &forged.cookie), ("X-Subline-Key", "z")], "").status, 401);
+    assert_eq!(s.post("/api/input", Some(&forged), &json!({ "session": 1, "key": "enter" })).status, 401);
+}
+
+#[test]
+fn a_link_lets_one_device_in_and_both_its_secrets_are_needed() {
+    let s = Served::start("pair", &[]);
+    let token = s.token();
+    let device = s.pair(&token);
+    assert_eq!(s.post("/api/pair", None, &json!({ "token": token })).status, 403, "used");
+    s.stream(&device, "").until("the greeting", |m| m["type"] == "hello" && m["input"] == false);
+    assert_eq!(s.ask("GET /api/stream", &[("Cookie", &device.cookie)], "").status, 401, "the cookie alone");
+    assert_eq!(s.ask("GET /api/stream", &[("X-Subline-Key", &device.key)], "").status, 401, "the key alone");
+}
+
+#[test]
+fn another_host_or_origin_is_refused_even_with_the_secrets() {
+    let s = Served::start("origin", &["--input"]);
+    let d = s.pair(&s.token());
+    let own = s.origin();
+    let with = |more: &[(&'static str, &str)], line: &str| {
+        let mut headers = vec![("Cookie", d.cookie.as_str()), ("X-Subline-Key", d.key.as_str()), ("Content-Type", "application/json")];
+        headers.extend(more);
+        s.ask(line, &headers, r#"{"session":1,"key":"enter"}"#).status
+    };
+    assert_eq!(with(&[("Host", "evil.example"), ("Origin", "http://evil.example")], "GET /"), 421, "a name pointed here");
+    assert_eq!(with(&[("Host", "evil.example")], "GET /api/stream"), 421);
+    assert_eq!(with(&[("Origin", "http://evil.example")], "GET /api/stream"), 403);
+    assert_eq!(with(&[("Sec-Fetch-Site", "cross-site")], "GET /api/stream"), 403);
+    for origin in ["http://evil.example", "http://127.0.0.1:1", "null"] {
+        assert_eq!(with(&[("Origin", origin)], "POST /api/input"), 403, "{origin}");
+        assert_eq!(with(&[("Origin", origin)], "POST /api/pair"), 403, "{origin}");
+    }
+    assert_eq!(with(&[], "POST /api/input"), 403, "from nowhere");
+    assert_ne!(with(&[("Origin", &own)], "POST /api/input"), 403);
+    assert_eq!(with(&[("Origin", &own)], "GET /api/input"), 405);
+}
+
+#[test]
+fn many_wrong_tokens_close_pairing_and_not_the_devices_there_are() {
+    let s = Served::start("failures", &[]);
+    let (token, d) = (s.gateway(&["pair"]).1, s.pair(&s.token()));
+    let token = token.split_once("#pair=").unwrap().1.split_whitespace().next().unwrap().to_owned();
+    for _ in 0..10 {
+        assert_eq!(s.post("/api/pair", None, &json!({ "token": "wrong" })).status, 403);
+    }
+    let closed = s.post("/api/pair", None, &json!({ "token": token }));
+    assert_eq!(closed.status, 429);
+    assert!(closed.headers.contains("retry-after: "));
+    s.stream(&d, "").until("the greeting", |m| m["type"] == "hello");
+}
+
+#[test]
+fn a_device_revoked_is_cut_off() {
+    let s = Served::start("revoke", &[]);
+    let d = s.pair(&s.token());
+    let mut stream = s.stream(&d, "");
+    stream.until("the greeting", |m| m["type"] == "hello");
+    assert!(s.gateway(&["devices"]).1.starts_with("1\ta browser\treads\t"), "{}", s.gateway(&["devices"]).1);
+    assert!(s.gateway(&["revoke", "1"]).0);
+    stream.until("being out", |m| m["type"] == "out");
+    assert_eq!(stream.next(), None);
+    assert_eq!(s.ask("GET /api/stream", &[("Cookie", &d.cookie), ("X-Subline-Key", &d.key)], "").status, 401);
+    assert_eq!(s.gateway(&["revoke", "1"]), (false, "subline-terminal: no device 1\n".into()));
+}
+
+#[test]
+fn looking_changes_nothing_of_the_session_and_changes_are_pushed() {
+    let s = Served::start("look", &[]);
+    let d = s.pair(&s.token());
+    let mut user = s.daemon.client();
+    let size = Size { cols: 91, rows: 33, cell_width: 8, cell_height: 16 };
+    user.send(Request::New { name: Some("mine".into()), size, cwd: None, command: Vec::new() });
+    user.until_text("$");
+    s.cli(&["new", "-d", "other"]);
+    let id = s.session("other");
+    s.cli(&["send", "other", "echo be''fore\n"]);
+    wait("output nobody saw", || (s.listed("other")["unseen"] == true).then_some(()));
+
+    let mut stream = s.stream(&d, &format!("?session={id}"));
+    stream.until_text("before");
+    s.cli(&["send", "other", "echo af''ter\n"]);
+    let changed = stream.until_text("after");
+    assert_eq!(changed["whole"], false, "only what changed");
+    let other = s.listed("other");
+    assert_eq!((&other["unseen"], &other["windows"]), (&json!(true), &json!(0)));
+
+    let mut mine = s.stream(&d, &format!("?session={}", s.session("mine")));
+    assert_eq!(mine.until("the screen", |m| m["type"] == "screen")["cols"], 91);
+    s.cli(&["send", "mine", "stty size\n"]);
+    mine.until_text("33 91");
+    assert_eq!(s.listed("mine")["windows"], 1);
+}
+
+#[test]
+fn sessions_come_in_the_sidebars_order_without_what_is_private() {
+    let s = Served::start("list", &[]);
+    let d = s.pair(&s.token());
+    for args in [&["lead"][..], &["last"], &["--parent", "lead", "child"]] {
+        s.cli(&[&["new", "-d"], args].concat());
+    }
+    let mut stream = s.stream(&d, "");
+    let all = stream.until("the sessions", |m| m["type"] == "sessions" && m["order"].as_array().unwrap().len() == 3);
+    let names: Vec<_> = all["changed"].as_array().unwrap().iter().map(|c| (c["name"].as_str().unwrap(), c["depth"].as_u64().unwrap())).collect();
+    assert_eq!(names, [("lead", 0), ("child", 1), ("last", 0)]);
+    assert!(all["changed"][0].get("agents").is_none());
+}
+
+#[test]
+fn a_device_types_text_and_keys() {
+    let s = Served::start("types", &["--input"]);
+    let d = s.pair(&s.token());
+    s.stream(&d, "").until("the greeting", |m| m["type"] == "hello" && m["input"] == true);
+    s.cli(&["new", "-d", "sh"]);
+    let id = s.session("sh");
+    let input = |body: Value| s.post("/api/input", Some(&d), &body);
+    assert_eq!(input(json!({ "session": id, "text": "echo 한글 '<b>'", "enter": true })).status, 200);
+    s.shows("sh", "\n한글 <b>");
+    assert_eq!(input(json!({ "session": id, "text": "echo two", "enter": false })).status, 200);
+    assert_eq!(input(json!({ "session": id, "key": "enter" })).status, 200);
+    s.shows("sh", "\ntwo");
+
+    for wrong in [
+        json!({ "session": id }),
+        json!({ "session": id, "key": "f1" }),
+        json!({ "session": id, "key": "--file" }),
+        json!({ "session": id, "key": "enter", "text": "x" }),
+        json!({ "session": id, "text": "a\u{1b}[201~b", "enter": true }),
+        json!({ "session": id, "text": "one\ntwo", "enter": false }),
+        json!({ "session": id, "text": "x".repeat(40_000), "enter": true }),
+        json!({ "session": id, "text": "x", "more": true }),
+        json!({ "session": "sh", "key": "enter" }),
+    ] {
+        assert_eq!(input(wrong.clone()).status, 400, "{}", wrong.to_string().get(..60).unwrap_or_default());
+    }
+    assert_eq!(input(json!({ "session": id, "text": "x".repeat(100_000), "enter": true })).status, 413);
+    let gone = input(json!({ "session": 999, "key": "enter" }));
+    assert_eq!((gone.status, gone.json()["refused"].as_str()), (409, Some("terminal")));
+}
+
+#[test]
+fn what_is_sent_goes_in_whole_though_the_phone_is_gone() {
+    let s = Served::start("gone", &["--input"]);
+    let d = s.pair(&s.token());
+    // It draws nothing of what it is given, which `send` waits a second for before Enter.
+    s.cli(&["run", "-d", "--name", "silent", "--", "sh", "-c", "stty -echo; echo ready; read line; echo got $line; sleep 60"]);
+    s.shows("silent", "ready");
+    let body = json!({ "session": s.session("silent"), "text": "whole", "enter": true }).to_string();
+    let head = format!("POST /api/input HTTP/1.1\r\nHost: 127.0.0.1:{0}\r\nOrigin: http://127.0.0.1:{0}\r\nContent-Type: application/json\r\n", s.port);
+    let gone = s.send(&format!("{head}Cookie: {}\r\nX-Subline-Key: {}\r\nContent-Length: {}\r\n\r\n{body}", d.cookie, d.key, body.len()));
+    let socket = s.daemon.socket().to_owned();
+    wait("the command that types it", || {
+        let all = subline_terminal_testkit::processes_with("SUBLINE_TERMINAL_SOCKET", &socket);
+        let sends = |pid: &i32| std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|line| line.windows(6).any(|w| w == b"\0send\0"));
+        (!cfg!(target_os = "linux") || all.iter().any(sends)).then_some(())
+    });
+    drop(gone);
+    s.shows("silent", "got whole");
+}
+
+#[test]
+fn text_the_user_did_not_send_is_told_of_before_it_is_typed_over() {
+    let s = Served::start("draft", &["--input"]);
+    let d = s.pair(&s.token());
+    s.cli(&["run", "-d", "--name", "cat", "--", "cat"]);
+    let mut user = s.daemon.client();
+    user.send(Request::Attach { name: "cat".into(), size: Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 } });
+    user.send(Request::Input("mine ".into()));
+    user.sessions();
+    let body = |anyway: bool| json!({ "session": s.session("cat"), "text": "phone", "enter": true, "anyway": anyway });
+    let first = s.post("/api/input", Some(&d), &body(false));
+    assert_eq!((first.status, first.json()), (409, json!({ "refused": "draft" })));
+    assert!(!s.cli(&["capture", "cat"]).contains("phone"));
+    assert_eq!(s.post("/api/input", Some(&d), &body(true)).status, 200);
+    s.shows("cat", "mine phone");
+}
+
+#[test]
+fn typing_takes_both_the_server_and_the_device_that_may() {
+    let mut s = Served::start("read", &[]);
+    let key = json!({ "session": 1, "key": "enter" });
+    let reads = s.pair(&s.token());
+    let refused = s.post("/api/input", Some(&reads), &key);
+    assert_eq!((refused.status, refused.json()["refused"].as_str()), (403, Some("input")));
+
+    // Started again so that devices type, the one let in to read still only reads.
+    let _ = s.child.kill();
+    let _ = s.child.wait();
+    let mut again = s.daemon.command(GATEWAY, &["--input", "--listen", &s.port.to_string()]).stdout(Stdio::null()).spawn().unwrap();
+    wait("the server", || TcpStream::connect(("127.0.0.1", s.port)).ok());
+    s.stream(&reads, "").until("the greeting", |m| m["type"] == "hello" && m["input"] == false);
+    assert_eq!(s.post("/api/input", Some(&reads), &key).status, 403);
+    let link = |args: &[&str]| s.gateway(args).1.split_once("#pair=").unwrap().1.split_whitespace().next().unwrap().to_owned();
+    let types = s.pair(&link(&["pair"]));
+    assert_ne!(s.post("/api/input", Some(&types), &key).status, 403);
+    let another = s.pair(&link(&["pair", "--read-only"]));
+    assert_eq!(s.post("/api/input", Some(&another), &key).status, 403);
+    let _ = again.kill();
+    let _ = again.wait();
+}
+
+#[test]
+fn a_connection_that_never_asks_is_ended_and_there_is_an_end_to_them() {
+    let s = Served::start("limits", &[]);
+    let d = s.pair(&s.token());
+    let huge = s.send(&format!("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nX: {}\r\n\r\n", "x".repeat(20_000)));
+    let mut answer = String::new();
+    let _ = BufReader::new(huge).read_line(&mut answer);
+    assert!(!answer.contains(" 200 "), "{answer}");
+
+    // A device's fifth page ends its first.
+    let mut pages: Vec<Stream> = (0..5).map(|_| s.stream(&d, "")).collect();
+    let mut first = pages.remove(0);
+    while first.next().is_some() {}
+    pages[3].until("the greeting", |m| m["type"] == "hello");
+    drop(pages);
+
+    let mut idle: Vec<TcpStream> = (0..64).map(|_| s.send("GET / HTTP/1.1\r\n")).collect();
+    // One past the most is closed without an answer, while those there wait to be ended.
+    wait("a connection too many", || {
+        let mut one = s.send("");
+        one.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+        matches!(one.read(&mut [0; 1]), Ok(0)).then_some(())
+    });
+    idle[0].set_read_timeout(Some(WITHIN * 2)).unwrap();
+    let _ = idle[0].read_to_end(&mut Vec::new()).expect("ended by the server");
+    drop(idle);
+    wait("room again", || {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.ask("GET /", &[], "").status)).is_ok_and(|status| status == 200).then_some(())
+    });
+}
+
+#[test]
+fn a_page_that_goes_has_nothing_watched_for_it() {
+    let s = Served::start("goes", &[]);
+    let d = s.pair(&s.token());
+    s.cli(&["run", "-d", "--name", "quiet", "--", "sleep", "60"]);
+    let socket = s.daemon.socket().to_owned();
+    let watching = || {
+        let all = subline_terminal_testkit::processes_with("SUBLINE_TERMINAL_SOCKET", &socket);
+        all.iter()
+            .filter(|pid| {
+                std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|line| line.ends_with(b"--watch\0") || line.windows(8).any(|w| w == b"--watch\0"))
+            })
+            .count()
+    };
+    let mut stream = s.stream(&d, &format!("?session={}", s.session("quiet")));
+    stream.until("the screen", |m| m["type"] == "screen");
+    if cfg!(target_os = "linux") {
+        assert_eq!(watching(), 2, "the sessions and the screen");
+    }
+    drop(stream);
+    wait("nothing to be watched", || (watching() == 0).then_some(()));
+}
+
+#[test]
+fn it_goes_on_through_a_hot_restart_of_the_daemon() {
+    let s = Served::start("restart", &[]);
+    let d = s.pair(&s.token());
+    s.cli(&["new", "-d", "sh"]);
+    let mut stream = s.stream(&d, &format!("?session={}", s.session("sh")));
+    s.cli(&["send", "sh", "echo be''fore\n"]);
+    stream.until_text("before");
+    let new = s.daemon.dir.join("subline-terminald-new");
+    subline_terminal_testkit::reinstall(&s.daemon.program, &new);
+    let restarted = output(s.daemon.command(program("subline-terminal", "subline-terminal"), &["daemon", "restart"]).env("SUBLINE_TERMINALD", &new));
+    assert!(restarted.status.success());
+    s.cli(&["send", "sh", "echo af''ter\n"]);
+    stream.until_text("after");
+}
+
+#[test]
+fn what_it_starts_ends_with_it_and_one_is_served_at_a_time() {
+    let mut s = Served::start("ends", &[]);
+    assert_eq!(
+        s.gateway(&["--listen", "127.0.0.1:0"]),
+        (false, "subline-terminal: a page is served already: `subline-terminal serve pair` lets another device in\n".into())
+    );
+    let d = s.pair(&s.token());
+    s.cli(&["run", "-d", "--name", "quiet", "--", "sleep", "60"]);
+    let mut stream = s.stream(&d, &format!("?session={}", s.session("quiet")));
+    stream.until("the screen", |m| m["type"] == "screen");
+    // Killed, it cannot end them itself.
+    s.child.kill().unwrap();
+    s.child.wait().unwrap();
+    let socket = s.daemon.socket().to_owned();
+    s.cli(&["kill", "quiet"]);
+    wait("its commands to end", || {
+        let left = subline_terminal_testkit::processes_with("SUBLINE_TERMINAL_SOCKET", &socket);
+        (left.iter().all(|&pid| pid == s.daemon.child.id() as i32)).then_some(())
+    });
+    assert!(!s.gateway(&["pair"]).0, "nothing to pair with");
+}

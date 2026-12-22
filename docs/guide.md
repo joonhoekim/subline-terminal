@@ -72,6 +72,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Sending one key to a session | `subline-terminal send NAME --key KEY` |
 | Reading a session's text (the scrollback too, with `-n` that many of the last lines, with `--rows` the screen's rows as they are) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | Reading the screen with its colours as JSON (with `--watch` a line each time it changes) | `subline-terminal capture NAME --json [-n ROWS] [--watch]` |
+| Seeing the sessions in a phone's browser ([below](#seeing-the-sessions-from-a-phone-serve)) | `subline-terminal serve [--input]` |
 | The commands typed in a session (the exit code, the time taken, the command) | `subline-terminal history NAME` |
 | Running one line in a session and waiting for it to end | `subline-terminal exec NAME -- COMMAND...` |
 | Replacing the daemon with the new version on the disk | `subline-terminal daemon restart` |
@@ -775,9 +776,40 @@ subline-terminal remote myserver ls              # its sessions
 - New sessions start in that machine's home folder with its daemon's environment. This machine's variables and folder do not go along.
 - When the connection is lost, the window attaches again. The sessions stay on that machine.
 - On a slow line, `Compression yes` in the ssh settings makes much less pass.
+- In a phone's browser use [`serve`](#seeing-the-sessions-from-a-phone-serve).
 - From a phone, an ssh app runs `ssh -t HOST subline-terminal attach --here NAME` ([Attaching inside another terminal](#attaching-inside-another-terminal-vs-code-and-others)).
 
 How it attaches is in [Sessions on another machine](design/remote.md).
+
+### Seeing the sessions from a phone (`serve`)
+
+`serve` opens a page on which a phone's browser sees the sessions and answers an agent that waits. It runs only while you keep it running.
+
+```sh
+subline-terminal serve                 # reading alone
+subline-terminal serve --input         # text and keys too
+```
+
+It prints a link and a QR code. Opened once on the phone within 10 minutes, the link lets that browser in for 30 days. The list has the sidebar's order, and pressing a session shows its screen and scrollback. Looking from the phone leaves the size of the window on your desk and its mark of new output as they are.
+
+By default it listens on this machine's `127.0.0.1:7780` only. Two ways to reach it from the phone are recommended.
+
+- **An ssh tunnel**: keep `ssh -L 7780:127.0.0.1:7780 HOST` running in the phone's ssh app, and open the link as it is.
+- **A private network (a VPN)**: have that network's HTTPS proxy pass requests to `127.0.0.1:7780`, and start `serve --origin https://NAME`. The link then has that address.
+
+`--listen ADDRESS[:PORT]` listens on that address directly. There is no TLS, so use it only where the network itself encrypts, and not on the Wi-Fi of a home router or a café.
+
+| To do | The command |
+| --- | --- |
+| Let in one more device (with `--read-only` it only reads) | `subline-terminal serve pair [--read-only]` |
+| See the devices let in | `subline-terminal serve devices` |
+| Remove a device | `subline-terminal serve revoke (NUMBER \| --all)` |
+
+- A device let in with `--input` can type into every session. That is the same as handing over a shell, so when a phone is lost remove it with `serve revoke`.
+- When you send to a session that has text typed at the desk and not sent, the page asks first.
+- A hidden page closes its connection, and goes on when it is seen again. It sends no notifications.
+
+Who can do what, and what is not protected against, is in [The page in a phone's browser](design/web.md#threat-model).
 
 ### Shell integration
 

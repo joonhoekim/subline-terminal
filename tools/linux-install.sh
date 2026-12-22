@@ -49,12 +49,12 @@ while IFS= read -r name; do names+=("$name"); done < <(short_names "$short")
 short_names "$short" > /dev/null
 prefix=${PREFIX:-$HOME/.local}
 data=${XDG_DATA_HOME:-$HOME/.local/share}
-for program in subline-terminal subline-terminald; do
+for program in subline-terminal subline-terminald subline-terminal-gateway; do
     [ -x "$built/$program" ] || { echo "no $program in $built" >&2; exit 1; }
 done
 source "$here/install-daemon.sh"
 daemon_before_install "$built/subline-terminal" $end_sessions "$again"
-install -Dm755 -t "$prefix/bin" "$built/subline-terminal" "$built/subline-terminald"
+install -Dm755 -t "$prefix/bin" "$built/subline-terminal" "$built/subline-terminald" "$built/subline-terminal-gateway"
 link_short_names subline-terminal "$prefix/bin" ${names[@]+"${names[@]}"}
 install -Dm644 -t "$data/applications" "$here/io.github.joonhoekim.SublineTerminal.desktop"
 install -Dm644 -t "$data/icons/hicolor/scalable/apps" "$here/io.github.joonhoekim.SublineTerminal.svg"

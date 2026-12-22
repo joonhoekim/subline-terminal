@@ -24,9 +24,9 @@ test-group = "gpu"
 [profile.quick]
 default-filter = "kind(lib) | kind(bin)"
 
-# A daemon for each test, and the command line.
+# A daemon for each test, the command line, and the page served over one.
 [profile.sessions]
-default-filter = "binary(sessions) | binary(cli)"
+default-filter = "binary(sessions) | binary(cli) | binary(serve)"
 
 # A window in a headless compositor for each test.
 [profile.window]

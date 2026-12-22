@@ -11,7 +11,7 @@ short_names() {
     IFS=, read -r -a names <<< "$1"
     for name in ${names[@]+"${names[@]}"}; do
         case $name in
-            subline-terminal | subline-terminald | subline-terminalw | "" | .* | *[!A-Za-z0-9._-]*)
+            subline-terminal | subline-terminald | subline-terminalw | subline-terminal-gateway | "" | .* | *[!A-Za-z0-9._-]*)
                 echo "--short takes names with commas between them (slt,st), not '$name'" >&2
                 return 2
                 ;;

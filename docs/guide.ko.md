@@ -72,6 +72,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 세션에 키 하나 보내기 | `subline-terminal send NAME --key KEY` |
 | 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 줄, `--rows`면 화면의 행 그대로) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | 화면을 색까지 JSON으로 읽기 (`--watch`면 바뀔 때마다 한 줄씩) | `subline-terminal capture NAME --json [-n ROWS] [--watch]` |
+| 휴대폰의 브라우저에서 세션 보기 ([아래](#휴대폰에서-보기-serve)) | `subline-terminal serve [--input]` |
 | 세션에서 친 명령들 (종료 코드, 걸린 시간, 명령) | `subline-terminal history NAME` |
 | 세션에서 한 줄 실행하고 끝나기를 기다리기 | `subline-terminal exec NAME -- COMMAND...` |
 | 데몬을 디스크의 새 버전으로 바꾸기 | `subline-terminal daemon restart` |
@@ -775,9 +776,40 @@ subline-terminal remote myserver ls              # 그 기계의 세션 목록
 - 새 세션은 그 기계의 홈 폴더에서, 그 기계 데몬의 환경으로 시작한다. 이 기계의 환경 변수와 폴더는 가지 않는다.
 - 연결이 끊기면 창이 다시 붙는다. 세션은 그 기계에 남는다.
 - 느린 회선에서는 ssh 설정의 `Compression yes`가 오가는 양을 크게 줄인다.
-- 휴대폰에서는 ssh 앱으로 `ssh -t HOST subline-terminal attach --here NAME`을 쓴다([다른 터미널 안에서 붙기](#다른-터미널-안에서-붙기-vs-code-등)).
+- 휴대폰의 브라우저에서는 [`serve`](#휴대폰에서-보기-serve)를 쓴다.
+- 휴대폰의 ssh 앱에서는 `ssh -t HOST subline-terminal attach --here NAME`을 쓴다([다른 터미널 안에서 붙기](#다른-터미널-안에서-붙기-vs-code-등)).
 
 붙는 방법은 [다른 기계의 세션](design/remote.ko.md)에 있다.
+
+### 휴대폰에서 보기 (`serve`)
+
+`serve`는 휴대폰의 브라우저로 세션을 보고, 기다리는 에이전트에 답하는 페이지를 연다. 띄운 동안에만 돈다.
+
+```sh
+subline-terminal serve                 # 읽기만
+subline-terminal serve --input         # 글과 키도 보낸다
+```
+
+띄우면 링크와 QR 코드가 나온다. 휴대폰에서 10분 안에 한 번 열면 그 브라우저가 30일 동안 들어온다. 목록은 사이드바의 순서 그대로이고, 세션을 누르면 화면과 스크롤백이 보인다. 휴대폰으로 보아도 책상에 있는 창의 크기와 새 출력 표시는 그대로다.
+
+기본은 이 기계의 `127.0.0.1:7780`만 듣는다. 휴대폰에서 닿게 하는 길은 둘을 권한다.
+
+- **ssh 터널**: 휴대폰의 ssh 앱에서 `ssh -L 7780:127.0.0.1:7780 HOST`를 띄워 두고 링크를 그대로 연다.
+- **사설 네트워크(VPN)**: 그 네트워크의 HTTPS 프록시가 `127.0.0.1:7780`으로 넘기게 하고, `serve --origin https://NAME`으로 띄운다. 링크가 그 주소로 나온다.
+
+`--listen 주소[:포트]`는 그 주소를 바로 듣는다. TLS가 없으므로 네트워크가 스스로 암호화할 때만 쓴다. 공유기나 카페의 Wi-Fi에서는 쓰지 않는다.
+
+| 하려는 것 | 명령 |
+| --- | --- |
+| 기기 하나 더 들이기 (`--read-only`면 읽기만) | `subline-terminal serve pair [--read-only]` |
+| 들어온 기기 보기 | `subline-terminal serve devices` |
+| 기기 내보내기 | `subline-terminal serve revoke (NUMBER \| --all)` |
+
+- `--input`으로 들인 기기는 모든 세션에 입력할 수 있다. 셸을 넘기는 것과 같으므로 휴대폰을 잃으면 `serve revoke`로 내보낸다.
+- 책상에서 치다 만 글이 있는 세션에 보내면 페이지가 먼저 묻는다.
+- 페이지가 가려지면 연결을 닫고, 다시 보이면 이어진다. 알림은 보내지 않는다.
+
+누가 무엇을 할 수 있고 무엇을 막지 않는지는 [휴대폰 브라우저의 페이지](design/web.ko.md#위협-모델)에 있다.
 
 ### 셸 연동
 

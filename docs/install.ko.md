@@ -112,10 +112,10 @@ cargo build --release    # target/release
 nix build                # result (Linux)
 ```
 
-- `cargo build --release`는 workspace 전체를 빌드한다. `target/release`에 `subline-terminal`(창과 명령)과 `subline-terminald`(데몬)가 생기고, 둘 다 있어야 한다. 함께 생기는 `subline-terminalw`는 Windows의 시작 메뉴가 여는 프로그램이다(다른 플랫폼에서는 그렇다고 알리고 끝난다).
-- `subline-terminal`은 띄울 데몬을 `SUBLINE_TERMINALD`가 가리키는 프로그램, 제 파일과 같은 폴더의 `subline-terminald`, `PATH`의 `subline-terminald` 순으로 찾는다. 그래서 두 프로그램을 같은 폴더에 두면 된다.
+- `cargo build --release`는 workspace 전체를 빌드한다. `target/release`에 `subline-terminal`(창과 명령)과 `subline-terminald`(데몬)가 생기고, 둘 다 있어야 한다. `subline-terminal-gateway`는 휴대폰의 페이지([`serve`](guide.ko.md#휴대폰에서-보기-serve))를 제공하는 프로그램이고, 없으면 그 명령만 되지 않는다. 함께 생기는 `subline-terminalw`는 Windows의 시작 메뉴가 여는 프로그램이다(다른 플랫폼에서는 그렇다고 알리고 끝난다).
+- `subline-terminal`은 띄울 데몬을 `SUBLINE_TERMINALD`가 가리키는 프로그램, 제 파일과 같은 폴더의 `subline-terminald`, `PATH`의 `subline-terminald` 순으로 찾는다. 그래서 두 프로그램을 같은 폴더에 두면 된다. `subline-terminal-gateway`도 같은 폴더나 `PATH`에서 찾는다.
 - 빌드한 `subline-terminal`을 그대로 띄우면 설치한 것과 같은 소켓을 쓴다. 그 소켓에 다른 빌드의 데몬이 돌고 있으면 그 데몬을 제 옆의 데몬으로 핫 리스타트한다(프로토콜이 더 새 데몬이면 바꾸지 않고 그렇다고 알린다. Windows는 [아래](#windows)와 같다). 설치한 데몬을 그대로 두려면 `SUBLINE_TERMINAL_SOCKET`으로 다른 소켓을 준다([사용 안내](guide.ko.md#파일과-환경-변수)).
-- `nix build`는 flake의 패키지를 빌드한다([NixOS](#nixos)). `result/bin`에 두 프로그램이, `result/share`에 데스크톱 항목과 아이콘이 생긴다. 테스트는 돌리지 않는다.
+- `nix build`는 flake의 패키지를 빌드한다([NixOS](#nixos)). `result/bin`에 프로그램들이, `result/share`에 데스크톱 항목과 아이콘이 생긴다. 테스트는 돌리지 않는다.
 - `nix develop`은 그 패키지의 빌드 입력에 readline이 있는 bash와 libGL의 경로(`LD_LIBRARY_PATH`)를 더한 셸을 준다. 그 안에서 `cargo build`, `cargo test`를 돌린다.
 - release 프로필은 thin LTO다. Windows(MSVC)에서는 C 런타임을 프로그램 안에 링크한다(`.cargo/config.toml`).
 - Linux에서 빌드에 필요한 패키지는 [아래](#linux)에 있다. macOS의 앱 번들과 서명은 `tools/install.sh`가 만든다.
@@ -196,7 +196,7 @@ tools/install.sh
 
 `tools/install.sh`는 release로 빌드하고 다음을 설치한다(`tools/linux-install.sh`를 부른다).
 
-- `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`(`PREFIX`가 `~/.local`을 대신한다). `~/.local/bin`이 `PATH`에 있어야 한다.
+- `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`, `~/.local/bin/subline-terminal-gateway`(`PREFIX`가 `~/.local`을 대신한다). `~/.local/bin`이 `PATH`에 있어야 한다.
 - `$XDG_DATA_HOME/applications/io.github.joonhoekim.SublineTerminal.desktop`과 아이콘(`$XDG_DATA_HOME/icons/hicolor/scalable/apps`). `XDG_DATA_HOME`이 없으면 `~/.local/share`다.
 - 돌고 있는 데몬은 [위](#돌고-있는-데몬)와 같이 새 버전이 된다.
 
@@ -213,7 +213,7 @@ cargo install cargo-about --features cli    # 패키지에 넣는 라이선스 �
 tools/package-linux.sh                      # target/subline-terminal-linux-ARCH-VERSION.tar.gz
 ```
 
-- 빌드한 기계의 아키텍처(x86_64, aarch64)용 패키지다. 두 프로그램, `install.sh`(`tools/linux-install.sh`)와 그것이 읽는 `install-daemon.sh`, `install-names.sh`, 데스크톱 항목과 아이콘, `읽어보기.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`가 들어 있다.
+- 빌드한 기계의 아키텍처(x86_64, aarch64)용 패키지다. 세 프로그램, `install.sh`(`tools/linux-install.sh`)와 그것이 읽는 `install-daemon.sh`, `install-names.sh`, 데스크톱 항목과 아이콘, `읽어보기.txt`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`가 들어 있다.
 - 프로그램은 빌드한 기계의 glibc가 무엇이든 glibc 2.35에 맞춰 빌드된다(`cargo zigbuild`). 도는 배포판은 [위](#지원하는-linux-배포판)와 같다.
 - 받은 기계에서 압축을 풀고 그 폴더에서 `bash install.sh`를 돌린다. 설치하는 것과 자리는 위의 `tools/install.sh`와 같다. 돌고 있는 데몬은 [위](#돌고-있는-데몬)와 같이 다루고, `--end-sessions`는 `bash install.sh --end-sessions`로 준다.
 - `tools/package-linux-test.sh PACKAGE`가 패키지를 확인한다([테스트](testing.ko.md#릴리스)).
@@ -230,7 +230,7 @@ tools/install.sh
 `tools/install.sh`가 하는 일:
 
 - release로 빌드하고 `subline-terminal.app`을 만들어 `~/Applications`에 넣는다(`APPS`로 바꾼다). 새 앱을 옆에 놓고 이름을 바꿔 넣으므로, 돌고 있는 앱을 덮어쓰지 않는다.
-- `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`를 앱 안의 것에 링크한다(`PREFIX`가 `~/.local`을 대신한다). 이 폴더가 `PATH`에 없으면 그렇다고 알린다.
+- `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald`, `~/.local/bin/subline-terminal-gateway`를 앱 안의 것에 링크한다(`PREFIX`가 `~/.local`을 대신한다). 이 폴더가 `PATH`에 없으면 그렇다고 알린다.
 - 돌고 있는 데몬은 [위](#돌고-있는-데몬)와 같이 새 버전이 된다. 세션을 넘기지 못하는 데몬이면 앱도 링크도 바꾸지 않는다.
 - `codesign`, `lipo`, `sips`, `iconutil`, `qlmanage`과 링커는 macOS와 Xcode Command Line Tools의 것을 쓴다.
 
@@ -279,7 +279,7 @@ tools/install.sh
 
 `tools/install.sh`가 하는 일(`tools/windows-install.ps1`을 부른다):
 
-- release로 빌드하고 `subline-terminal.exe`, `subline-terminalw.exe`, `subline-terminald.exe`를 `%LOCALAPPDATA%\Programs\subline-terminal`에 넣는다(`PREFIX`로 바꾼다). 그 자리에 이미 있는 프로그램은 `.old`로 이름을 바꿔 두고(돌고 있는 프로그램은 덮어쓸 수 없다), 다음 설치가 지운다.
+- release로 빌드하고 `subline-terminal.exe`, `subline-terminalw.exe`, `subline-terminald.exe`, `subline-terminal-gateway.exe`를 `%LOCALAPPDATA%\Programs\subline-terminal`에 넣는다(`PREFIX`로 바꾼다). 그 자리에 이미 있는 프로그램은 `.old`로 이름을 바꿔 두고(돌고 있는 프로그램은 덮어쓸 수 없다), 다음 설치가 지운다.
 - 그 폴더를 사용자 `PATH`에 더하고(새로 연 셸부터 보인다. `%USERPROFILE%` 같은 항목은 그대로 둔다), 시작 메뉴에 `subline-terminal`을 만든다.
 - 돌고 있는 데몬은 [위](#돌고-있는-데몬)와 같이 묻는다. Windows에는 핫 리스타트가 없어서([Windows](design/windows.ko.md#핫-리스타트)), 세션을 넘길 수 있는 데몬도 도는 세션이 없을 때만 새 버전으로 바뀐다. 세션이 돌면 프로토콜이 같을 때는 옛 데몬을 그대로 쓰고 새 데몬은 그 세션들이 끝난 뒤에 뜬다. 프로토콜이 다를 때는 `installed, but`으로 시작하는 행에 끝낼 세션을 알리고 4로 끝난다.
 
