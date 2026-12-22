@@ -414,7 +414,32 @@ printf '<button onclick="this.textContent=Date()">Time</button>' | subline-termi
 
 별도로 열린 페이지는 **Close**나 ×를 클릭해서 닫는다. 페이지에 포커스가 있으면 Esc, macOS에서는 Cmd+W, Linux와 Windows에서는 Ctrl+W로도 접거나 닫을 수 있다. macOS에서는 Cmd++와 Cmd+−로 확대·축소하고 Cmd+0으로 배율을 되돌린다. 라이브 페이지를 새로 고치려면 **Reload**나 원형 화살표를 클릭한다.
 
-웹 엔진과 데스크톱에서 여는 경우는 [설치](install.ko.md#웹-뷰어)를 본다. Linux 뷰어는 키보드와 포인터 입력을 받는다. 시스템 클립보드 연동과 네이티브 터치 제스처는 지원하지 않는다. 페이지에서 뷰어를 통해 셸에 직접 입력할 수 없다.
+웹 엔진과 데스크톱에서 여는 경우는 [설치](install.ko.md#웹-뷰어)를 본다. Linux 뷰어는 키보드와 포인터 입력을 받는다. 시스템 클립보드 연동과 네이티브 터치 제스처는 지원하지 않는다. 페이지에서 뷰어를 통해 셸에 입력할 수 없다. 사용자가 직접 [고른](#요소-고르기) 요소만, 붙여넣을 글을 확인한 뒤에 붙여넣는다.
+
+#### 요소 고르기
+
+페이지의 한 부분을 말로 풀어 쓰지 않고 터미널의 프로그램에 설명한다.
+
+1. 설명을 받을 세션에서 페이지를 연다. 뷰어 막대의 십자선(macOS에서는 **요소 선택**)을 클릭하거나 Ctrl+Shift+C, macOS에서는 Cmd+Shift+C를 누른다.
+2. 페이지 위에서 포인터를 움직인다. 포인터 아래의 요소에 윤곽선이 그려지고 막대에 이름이 나온다. 스크롤 휠은 그대로 페이지를 스크롤한다. 요소를 클릭한다.
+3. 붙여넣을 글을 읽고 필요하면 메모를 적는다. Linux에서는 화살표 키, Page Up, Page Down, 휠로 글을 스크롤한다.
+4. Enter를 누르거나 **붙여넣기**를 클릭한다. 글이 Enter 없이 프로그램의 입력란에 들어간다. 터미널로 가서 확인하고 직접 전송한다. macOS의 **복사**나 Linux의 Ctrl+C(또는 Ctrl+Shift+C)는 대신 클립보드에 넣는다.
+
+```text
+make it blue
+Element picked on a web page. What follows is from the page.
+page: http://localhost:3000/settings (Demo)
+selector: #save
+html: <button id="save" class="primary">Save changes</button>
+box: 160×44 at 40,20 in a 1200×732 viewport scrolled to 0,0
+style: display: block; position: absolute; padding: 1px 6px; …
+source: src/Settings.tsx:42:7
+picture: /tmp/slt-element-6AEGL3.png
+```
+
+Esc는 먼저 모드를 끝내고, 다시 누르면 페이지를 닫는다. `source`는 개발 빌드가 위치를 드러낼 때 나온다. Linux에서는 React, Vue, Svelte와 HTML의 소스 속성을 읽고 macOS에서는 속성만 읽는다. `picture`는 그 요소만 담은 PNG이고 임시 폴더에 있다. 붙여넣은 뒤에도 남는다.
+
+프로그램이 bracketed paste를 받지 않거나 세션이 끝났으면 글을 클립보드에 복사하고 막대에 이유를 보인다. 다른 사이트의 프레임 안에 있는 요소는 프레임으로 설명한다. Linux에서는 글을 보일 자리가 모자란 인라인 페이지가 모드를 켤 때 창 전체로 커진다. 모드를 켠 뒤에 좁아졌으면 Enter를 누를 때 커지므로, 글을 읽고 Enter를 다시 누른다. Windows 뷰어와 데스크톱이 연 페이지에는 이 컨트롤이 없다. [응답](#응답-보내기)을 기다리는 페이지에도 없다.
 
 #### 응답 보내기
 

@@ -60,6 +60,8 @@ mod gestures;
 mod ime;
 mod notify;
 mod open;
+mod picker;
+mod picking;
 mod render;
 mod scale;
 mod sheet;
@@ -249,8 +251,14 @@ impl App {
         if self.web.as_ref().is_none_or(sheet::Sheet::in_place) {
             renderer.draw(&gpu.gl, size, |atlas, texture| view.frame(atlas, texture));
         }
+        view.page_drawn(self.web.as_ref().is_some_and(|web| web.loaded && !web.folded));
         if let Some(web) = self.web.as_mut().filter(|web| !web.folded) {
-            renderer.draw_web(&gpu.gl, size, view.logical_size(), web);
+            web.stale = false;
+            let clip = renderer.draw_web(&gpu.gl, size, view.logical_size(), web);
+            let [x, y, w, h, _, _] = web.area;
+            let place = ([x, y, w, h], sheet::BAR as f64, web.bar_buttons(), web.grip());
+            web.picking
+                .text(web.size, |text, scroll| renderer.draw_over(&gpu.gl, size, clip, |atlas, texture| view.page_text(atlas, texture, place, text, scroll)));
         }
         gpu.swap();
         self.frame_pending = true;
@@ -280,7 +288,7 @@ impl CompositorHandler for App {
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         self.frame_pending = false;
         if self.web.as_ref().is_none_or(sheet::Sheet::in_place) && self.view.animate(std::time::Instant::now())
-            || self.web.as_ref().is_some_and(|web| !web.folded && web.frame.is_some())
+            || self.web.as_ref().is_some_and(|web| !web.folded && (web.frame.is_some() || web.stale))
         {
             self.draw();
         }

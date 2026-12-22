@@ -13,6 +13,7 @@ mod local;
 pub use embedded::Embedded;
 mod menu_bar;
 mod notify;
+mod picking;
 mod render;
 mod sheet;
 mod view;
