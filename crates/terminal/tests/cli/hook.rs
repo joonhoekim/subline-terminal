@@ -9,9 +9,9 @@ use std::{
 
 use serde_json::{Value, json};
 use subline_terminal_proto::env::AGENT_TOOL_VARS;
-use subline_terminal_testkit::{daemon::Daemon, output};
+use subline_terminal_testkit::{Scratch, daemon::Daemon, output};
 
-use crate::helpers::{Cli, finish, id, listed, repository, said, start, text};
+use crate::helpers::{Cli, finish, id, listed, repository, said, start, terminal, text};
 
 /// Sessions `a` and `b` in the git work tree `repo`: the hooks run in `b`, with `a` at work.
 struct Tree {
@@ -226,6 +226,54 @@ fn what_config_prints_is_what_check_looks_for() {
     assert!(text(&shared.stdout).contains("daemon_auto_start"), "its windows share a server");
     std::fs::write(codex.join("config.toml"), "[features]\ndaemon_auto_start = false\n").unwrap();
     assert_eq!(run(&["hook", "codex", "--check"]).status.code(), Some(0));
+}
+
+/// `hook AGENT WORDS...` with a home folder of the test's own.
+#[cfg(unix)]
+fn at_home(home: &Scratch, words: &[&str]) -> (Option<i32>, String, String) {
+    let mut command = terminal();
+    command.arg("hook").args(words).env("HOME", &**home).stdin(Stdio::null());
+    for var in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"] {
+        command.env_remove(var);
+    }
+    let out = output(&mut command);
+    (out.status.code(), text(&out.stdout), text(&out.stderr))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_is_put_in_only_once_the_change_shown_is_wanted() {
+    let home = Scratch::new("hook-install");
+    let settings = home.join(".claude/settings.json");
+    std::fs::create_dir(home.join(".claude")).unwrap();
+    let mine = "{\n  // mine\n  \"model\": \"x\"\n}\n";
+    std::fs::write(&settings, mine).unwrap();
+    let read = || std::fs::read_to_string(&settings).unwrap();
+    let (code, shown, told) = at_home(&home, &["claude", "--install"]);
+    assert_eq!((code, read().as_str()), (Some(1), mine), "nobody could be asked");
+    assert!(shown.contains(settings.to_str().unwrap()) && shown.contains("+   \"hooks\": {") && told.contains("--yes"), "{shown}{told}");
+    assert_eq!(at_home(&home, &["claude", "--install", "--dry-run"]), (Some(0), shown, String::new()));
+    assert_eq!((at_home(&home, &["claude", "--install", "--yes"]).0, at_home(&home, &["claude", "--check"]).0), (Some(0), Some(0)));
+    assert!(read().starts_with("{\n  // mine\n"));
+    assert_eq!(std::fs::read_to_string(home.join(".claude/settings.json.before-subline-terminal")).unwrap(), mine);
+    let (code, shown, told) = at_home(&home, &["claude", "--install"]);
+    assert_eq!((code, shown.as_str()), (Some(0), ""), "there is no change to make: {told}");
+    assert_eq!(at_home(&home, &["claude", "--remove", "--yes"]).0, Some(0));
+    assert_eq!(read(), mine);
+}
+
+#[cfg(unix)]
+#[test]
+fn every_agents_hook_is_put_in_where_nothing_was_and_taken_out() {
+    let home = Scratch::new("hook-install-all");
+    for agent in ["claude", "codex", "gemini", "opencode"] {
+        let run = |word| at_home(&home, &[agent, word, "--yes"]);
+        assert_eq!(run("--install").0, Some(0), "{agent}");
+        assert_eq!(at_home(&home, &[agent, "--check"]).0, Some(0), "{agent}");
+        assert_eq!(run("--remove").0, Some(0), "{agent}");
+        assert_eq!(at_home(&home, &[agent, "--check"]).0, Some(1), "{agent}");
+    }
+    assert!(!home.join(".config/opencode/plugins/subline-terminal").exists());
 }
 
 #[cfg(unix)]

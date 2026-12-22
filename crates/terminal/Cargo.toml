@@ -19,6 +19,7 @@ serde_json = "1.0.154"
 subline-terminal-core = { path = "../core" }
 subline-terminal-proto = { path = "../proto" }
 toml = "1.1.8"
+toml_edit = "0.25"
 unicode-width = "0.2.2"
 
 [target.'cfg(unix)'.dependencies]

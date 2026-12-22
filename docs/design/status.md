@@ -343,4 +343,16 @@ That `send` ended with 0 says the text was typed, not that the program took it. 
 - **Gemini CLI** takes a hook's output as JSON only, so `peers` is printed in `additionalContext`. No event comes when a permission is dismissed with Esc: the session stays `waiting` until the next prompt. Nor does one tell a turn that ended on an API error.
 - **OpenCode** has no command hooks but plugins. A plugin of the server runs in the server the windows share and does not know which session an event is of, so the plugin of the window (`./tui`) is used. It tells the events of the conversation the window shows and of its subagents. OpenCode 1 has no such plugin, and tells no status. What a plugin prints does not go into the context, so it prints no `peers`.
 - Codex and OpenCode also tell their status themselves with OSC 7501. The hooks add the conversation, the prompt and the answer, and the files edited.
-- `hook NAME --config` prints what to add to the settings on standard output, and where it goes and how to take it back on standard error. `hook NAME --check` says whether it is there and ends with 0 or 1. Neither changes a file: the agent's settings are the user's, and have other hooks in them.
+- `hook NAME --config` prints what to add to the settings on standard output, and where it goes and how to take it back on standard error. `hook NAME --check` says whether it is there and ends with 0 or 1. Neither changes a file.
+
+### Putting it into the settings and taking it out
+
+`hook NAME --install` and `hook NAME --remove` change the agent's settings file. The settings are the user's and have other hooks in them, so they are changed only when the user calls the command, and in this way:
+
+- The lines that would change are printed first on standard output, for each file, and the command asks. `--yes` does not ask, and `--dry-run` only prints. When standard input is no terminal, nothing is changed without `--yes` and it ends with 1.
+- Only the text of what is added or taken is written. Comments, indentation and other hooks stay, and a file with the hook put in and taken out is the file it was.
+- The file as it was is kept beside it, one copy, with `.before-subline-terminal` after its name. The new file replaces the old one once it is written in full, so no agent reads half of one. A file that changed after it was shown, a read-only one and JSON that cannot be read are left as they are. A link stays a link, and the file it leads to is changed.
+- The command is written without a path, `subline-terminal hook NAME`, which stays right after an update that installs elsewhere. One written with a path is recognised too. When nothing is at that path, `--check` counts it as missing and `--install` corrects it.
+- Only a command that is this hook and nothing else is taken out. A script of the user's that calls it is the user's.
+- For Codex, `daemon_auto_start = false` goes into `config.toml` too. A comment above marks it, and it is taken out again only with that mark.
+- OpenCode's plugin folder is written by this program alone, so no copy of it is kept.

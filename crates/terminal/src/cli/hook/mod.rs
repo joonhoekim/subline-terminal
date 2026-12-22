@@ -5,6 +5,7 @@
 mod claude;
 mod codex;
 mod gemini;
+mod jsonc;
 mod opencode;
 pub mod setup;
 

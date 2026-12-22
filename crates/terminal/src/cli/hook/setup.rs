@@ -1,13 +1,16 @@
-//! What connects an agent to `hook AGENT`: `--config` prints it and where it goes, and
-//! `--check` says whether it is there. Neither changes a file.
+//! What connects an agent to `hook AGENT`: `--config` prints it and where it goes, `--check`
+//! says whether it is there, and `--install` and `--remove` put it in and take it out, each
+//! after showing the change.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 use subline_terminal_core::config::Config;
 
+use super::jsonc::{Step, Text};
 use super::{Agent, claude, codex, gemini, opencode};
 use crate::cli::Result;
+use crate::cli::change::{Change, Go, offer, text_of};
 
 /// The events `agent`'s settings call the hook at, each with the tools it is for when not
 /// all; none for one that has a plugin instead.
@@ -36,17 +39,217 @@ fn place(agent: Agent) -> Result<PathBuf> {
     })
 }
 
+/// The command the settings call. It has no path: one would be wrong after an update that
+/// installs elsewhere.
+fn command(agent: Agent) -> String {
+    format!("subline-terminal hook {}", agent.name())
+}
+
+/// What calls the hook at an event, for `tools` when not all.
+fn entry(agent: Agent, tools: Option<&str>) -> Value {
+    let mut entry = Map::new();
+    if let Some(tools) = tools {
+        entry.insert("matcher".into(), json!(tools));
+    }
+    entry.insert("hooks".into(), json!([{ "type": "command", "command": command(agent) }]));
+    Value::Object(entry)
+}
+
 /// The settings that call the hook at every event.
 fn hooks(agent: Agent) -> Value {
-    let entry = |(event, tools): &(&str, Option<&str>)| {
-        let mut entry = Map::new();
-        if let Some(tools) = tools {
-            entry.insert("matcher".into(), json!(tools));
-        }
-        entry.insert("hooks".into(), json!([{ "type": "command", "command": format!("subline-terminal hook {}", agent.name()) }]));
-        ((*event).to_owned(), json!([entry]))
-    };
+    let entry = |(event, tools): &(&str, Option<&str>)| ((*event).to_owned(), json!([entry(agent, *tools)]));
     json!({ "hooks": events(agent).iter().map(entry).collect::<Map<_, _>>() })
+}
+
+/// The program of `line` when the line is `agent`'s hook and nothing else, by whatever path.
+/// One within a script of the user's is the user's.
+fn program_of(line: &str, agent: Agent) -> Option<&Path> {
+    let program = line.trim().strip_suffix(agent.name())?.trim_end().strip_suffix("hook")?;
+    let program = Path::new(program.strip_suffix([' ', '\t'])?.trim().trim_matches(['"', '\'']));
+    let name = program.file_name()?.to_str()?;
+    matches!(name, "subline-terminal" | "subline-terminal.exe").then_some(program)
+}
+
+/// Whether `line` is the hook by a path where nothing is any more.
+fn gone(line: &str, agent: Agent) -> bool {
+    program_of(line, agent).is_some_and(|p| p.is_absolute() && !p.exists())
+}
+
+/// Where in the hooks at `event` the settings call exactly the hook: the entry, the place in
+/// its list, and the command.
+fn ours(agent: Agent, settings: &Value, event: &str) -> Vec<(usize, usize, String)> {
+    let mut found = Vec::new();
+    for (i, entry) in settings["hooks"][event].as_array().into_iter().flatten().enumerate() {
+        for (j, hook) in entry["hooks"].as_array().into_iter().flatten().enumerate() {
+            if let Some(line) = hook["command"].as_str().filter(|line| program_of(line, agent).is_some()) {
+                found.push((i, j, line.to_owned()));
+            }
+        }
+    }
+    found
+}
+
+/// Puts the hook in at the events without it, and its command right where its path is gone.
+fn put_in(agent: Agent, text: &mut Text) -> std::result::Result<(), String> {
+    let settings = text.value();
+    if !settings.is_object() {
+        return Err("the settings are no object".into());
+    }
+    if !matches!(settings["hooks"], Value::Null | Value::Object(_)) {
+        return Err("`hooks` is no object".into());
+    }
+    for (event, _) in events(agent) {
+        if !matches!(settings["hooks"][event], Value::Null | Value::Array(_)) {
+            return Err(format!("`hooks.{event}` is no list"));
+        }
+        for (i, j, line) in ours(agent, &settings, event) {
+            if gone(&line, agent) {
+                text.set(&[Step::Name("hooks"), Step::Name(event), Step::At(i), Step::Name("hooks"), Step::At(j), Step::Name("command")], &command(agent));
+            }
+        }
+    }
+    let lacking = missing(agent, &text.value());
+    let new = |event: &str| entry(agent, events(agent).iter().find(|(e, _)| *e == event).and_then(|(_, tools)| *tools));
+    if settings["hooks"].is_null() {
+        text.take(&[Step::Name("hooks")]);
+        text.add(&[], Some("hooks"), &hooks(agent)["hooks"]);
+        return Ok(());
+    }
+    for event in lacking {
+        if settings["hooks"][event].is_array() {
+            text.add(&[Step::Name("hooks"), Step::Name(event)], None, &new(event));
+        } else {
+            text.take(&[Step::Name("hooks"), Step::Name(event)]);
+            text.add(&[Step::Name("hooks")], Some(event), &json!([new(event)]));
+        }
+    }
+    Ok(())
+}
+
+/// Takes every call of the hook out, at events of another version too, with what is left
+/// empty by it.
+fn take_out(agent: Agent, text: &mut Text) {
+    let settings = text.value();
+    let Some(all) = settings["hooks"].as_object() else { return };
+    let mut taken = false;
+    for event in all.keys() {
+        let at = [Step::Name("hooks"), Step::Name(event)];
+        for (i, j, _) in ours(agent, &settings, event).into_iter().rev() {
+            text.take(&[at[0], at[1], Step::At(i), Step::Name("hooks"), Step::At(j)]);
+            taken = true;
+            if text.value()["hooks"][event][i]["hooks"].as_array().is_some_and(Vec::is_empty) {
+                text.take(&[at[0], at[1], Step::At(i)]);
+            }
+            if text.value()["hooks"][event].as_array().is_some_and(Vec::is_empty) {
+                text.take(&at);
+            }
+        }
+    }
+    if taken && text.value()["hooks"].as_object().is_some_and(Map::is_empty) {
+        text.take(&[Step::Name("hooks")]);
+    }
+}
+
+/// What stands over the line this program added to Codex's `config.toml`.
+const MARK: &str = "# Added by subline-terminal hook codex --install";
+
+/// Codex's `config.toml` with its windows kept apart, or without the line that did that when
+/// this program added it.
+fn windows(config: &str, apart: bool) -> std::result::Result<String, toml_edit::TomlError> {
+    let mut config: toml_edit::DocumentMut = config.parse()?;
+    let key = "daemon_auto_start";
+    if apart {
+        let features = config.entry("features").or_insert_with(toml_edit::table);
+        if let Some(features) = features.as_table_mut() {
+            let above = features.key(key).and_then(|k| k.leaf_decor().prefix()).and_then(|p| p.as_str()).unwrap_or_default().to_owned();
+            features.insert(key, toml_edit::value(false));
+            if let Some(mut key) = features.key_mut(key) {
+                key.leaf_decor_mut().set_prefix(format!("{above}{MARK}\n"));
+            }
+        } else if let Some(features) = features.as_table_like_mut() {
+            // Written within one line: there is none to mark.
+            features.insert(key, toml_edit::value(false));
+        }
+    } else if let Some(features) = config.get_mut("features").and_then(toml_edit::Item::as_table_mut) {
+        let prefix = features.key(key).and_then(|k| k.leaf_decor().prefix()).and_then(|p| p.as_str());
+        if prefix.is_some_and(|p| p.contains(MARK)) {
+            features.remove(key);
+            if features.is_empty() {
+                config.remove("features");
+            }
+        }
+    }
+    Ok(config.to_string())
+}
+
+/// The changes that put the hook in, or take it out.
+fn changes(agent: Agent, put: bool) -> Result<Vec<Change>> {
+    let place = place(agent)?;
+    let mut changes = Vec::new();
+    if agent == Agent::OpenCode {
+        for (file, text) in [("package.json", opencode::PACKAGE), ("tui.js", opencode::PLUGIN)] {
+            let path = place.join(file);
+            changes.push(Change { old: text_of(&path)?, new: put.then(|| text.to_owned()), path, copy: false });
+        }
+    } else {
+        let old = text_of(&place)?;
+        let mut text = Text::read(old.as_deref().unwrap_or_default()).map_err(|e| format!("{}: {e}", place.display()))?;
+        if put {
+            put_in(agent, &mut text).map_err(|e| format!("{}: {e}: left as it is", place.display()))?;
+        } else if old.is_some() {
+            take_out(agent, &mut text);
+        }
+        let new = if put || old.is_some() { Some(text.as_str().to_owned()) } else { None };
+        // A file of blanks alone is read as an object: that is no change to make.
+        let same = old.as_deref().is_some_and(|o| o.trim().is_empty()) && !put;
+        changes.push(Change { new: if same { old.clone() } else { new }, old, path: place.clone(), copy: true });
+    }
+    if agent == Agent::Codex {
+        let path = place.with_file_name("config.toml");
+        let old = text_of(&path)?;
+        let text = old.as_deref().unwrap_or_default();
+        let wrong = |e: String| format!("{}: {e}", path.display());
+        if !put || !windows_apart(text).map_err(|e| wrong(e.to_string()))? {
+            let new = windows(text, put).map_err(|e| wrong(e.to_string()))?;
+            changes.push(Change { new: if new.is_empty() { old.clone() } else { Some(new) }, old, path, copy: true });
+        }
+    }
+    changes.retain(|c| c.old != c.new);
+    Ok(changes)
+}
+
+/// `hook AGENT --install` and `--remove`: shows the change and makes it as far as `go` says.
+pub fn install(agent: Agent, put: bool, go: Go) -> Result<i32> {
+    let (changes, name) = (changes(agent, put)?, agent.name());
+    if changes.is_empty() {
+        eprintln!("hook {name} is {} already", if put { "set for every event" } else { "not set" });
+        return Ok(0);
+    }
+    if !offer(&changes, go)? {
+        return Ok(i32::from(go == Go::Ask));
+    }
+    if agent == Agent::OpenCode && !put {
+        // Only when nothing else is in it.
+        let _ = std::fs::remove_dir(place(agent)?);
+    }
+    if put {
+        eprintln!("hook {name} is set. An agent that runs already takes it when it starts next.");
+        if agent == Agent::Codex {
+            eprintln!("Codex asks to trust the hooks then.");
+        }
+        warn_of_path();
+    } else {
+        eprintln!("hook {name} is not set any more.");
+    }
+    Ok(0)
+}
+
+/// Says so when an agent could not find the command its settings name.
+fn warn_of_path() {
+    let path = std::env::var_os("PATH");
+    if subline_terminal_proto::program::which(Path::new("subline-terminal"), path.as_deref()).is_none() {
+        eprintln!("subline-terminal is not on PATH here: the hook runs only where the agent finds it there.");
+    }
 }
 
 /// `hook AGENT --config`: what to add on stdout, and on stderr where, and how to take it back.
@@ -67,7 +270,7 @@ pub fn config(agent: Agent) -> Result<i32> {
                 eprintln!("  [features]\n  daemon_auto_start = false");
                 eprintln!("Codex asks to trust the hooks when it starts next.");
             }
-            eprintln!("To take them back, remove them again.");
+            eprintln!("subline-terminal hook {} --install puts them in, and --remove takes them back.", agent.name());
         }
     }
     Ok(0)
@@ -86,7 +289,7 @@ fn plugin_script() -> String {
 fn missing(agent: Agent, settings: &Value) -> Vec<&'static str> {
     let calls = |entry: &Value| {
         let hooks = entry["hooks"].as_array().into_iter().flatten();
-        let ours = |c: &str| c.contains("subline-terminal") && c.contains(&format!("hook {}", agent.name()));
+        let ours = |c: &str| c.contains("subline-terminal") && c.contains(&format!("hook {}", agent.name())) && !gone(c, agent);
         hooks.filter_map(|h| h["command"].as_str()).any(ours)
     };
     let set = |event: &str| settings["hooks"][event].as_array().is_some_and(|entries| entries.iter().any(calls));
@@ -109,18 +312,18 @@ pub fn check(agent: Agent) -> Result<i32> {
         let there = is("tui.js", opencode::PLUGIN) && is("package.json", opencode::PACKAGE);
         println!(
             "{at}: {}",
-            if there { "the plugin is there" } else { "the plugin is not there, or is another version's (subline-terminal hook opencode --config)" }
+            if there { "the plugin is there" } else { "the plugin is not there, or is another version's (subline-terminal hook opencode --install)" }
         );
         return Ok(i32::from(!there));
     }
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) => {
-            println!("{at}: {e}: no hook is set");
+            println!("{at}: {e}: no hook is set (subline-terminal hook {name} --install sets it)");
             return Ok(1);
         }
     };
-    let settings: Value = serde_json::from_str(&text).map_err(|e| format!("{at}: {e}"))?;
+    let settings = Text::read(&text).map_err(|e| format!("{at}: {e}"))?.value();
     let mut missing = missing(agent, &settings);
     // Only holding a request needs it; the status is told without.
     if agent == Agent::Claude && !Config::load().0.holds_permissions() {
@@ -129,7 +332,7 @@ pub fn check(agent: Agent) -> Result<i32> {
     if missing.is_empty() {
         println!("{at}: hook {name} is set for every event");
     } else {
-        println!("{at}: hook {name} is not set for {} (subline-terminal hook {name} --config prints the settings)", missing.join(", "));
+        println!("{at}: hook {name} is not set for {} (subline-terminal hook {name} --install adds it)", missing.join(", "));
     }
     let mut set = missing.is_empty();
     if agent == Agent::Codex {
@@ -162,10 +365,13 @@ mod tests {
     #[test]
     fn a_hook_of_another_tool_or_agent_is_not_the_one_looked_for() {
         let hook = |command: &str| json!([{ "matcher": "", "hooks": [{ "type": "command", "command": command }] }]);
+        let dir = subline_terminal_testkit::Scratch::new("hook-elsewhere");
+        let elsewhere = dir.join("subline-terminal");
+        std::fs::write(&elsewhere, "").unwrap();
         let mut settings = hooks(Agent::Claude);
         settings["hooks"]["Stop"] = hook("other-tool hook");
         settings["hooks"]["SessionEnd"] = hook("subline-terminal hook codex");
-        settings["hooks"]["Notification"] = hook("/nix/store/x/bin/subline-terminal hook claude");
+        settings["hooks"]["Notification"] = hook(&format!("{} hook claude", elsewhere.display()));
         assert_eq!(missing(Agent::Claude, &settings), ["Stop", "SessionEnd"]);
     }
 
@@ -175,6 +381,75 @@ mod tests {
         assert!(!windows_apart("[features]\ndaemon_auto_start = true\n").unwrap());
         assert!(!windows_apart("").unwrap());
         assert!(windows_apart("[features").is_err());
+    }
+
+    /// The settings `text` with the hook of Claude Code put in.
+    fn with_hook(text: &str) -> Text {
+        let mut text = Text::read(text).unwrap();
+        put_in(Agent::Claude, &mut text).unwrap();
+        text
+    }
+
+    #[test]
+    fn the_hook_goes_in_beside_what_is_there_and_comes_out_alone() {
+        let before = "{\n  // mine\n  \"model\": \"x\",\n  \"hooks\": {\n    \"Stop\": [\n      { \"hooks\": [{ \"type\": \"command\", \"command\": \"beep\" }] } // beeps\n    ]\n  }\n}\n";
+        for before in [before, "{}\n", "{\n  \"model\": \"x\"\n}\n"] {
+            let mut text = with_hook(before);
+            assert_eq!(missing(Agent::Claude, &text.value()), Vec::<&str>::new(), "{}", text.as_str());
+            assert_eq!(with_hook(text.as_str()), text, "put in once");
+            take_out(Agent::Claude, &mut text);
+            assert_eq!(text.as_str(), before);
+        }
+    }
+
+    #[test]
+    fn an_entry_by_a_path_that_is_gone_is_made_right() {
+        let old = hooks(Agent::Claude).to_string().replace("subline-terminal hook", "/nix/store/none/bin/subline-terminal hook");
+        assert_eq!(missing(Agent::Claude, &serde_json::from_str(&old).unwrap()).len(), events(Agent::Claude).len(), "it runs nothing");
+        assert_eq!(with_hook(&old).value(), hooks(Agent::Claude));
+        let mut text = Text::read(&old).unwrap();
+        take_out(Agent::Claude, &mut text);
+        assert_eq!(text.value(), json!({}));
+    }
+
+    #[test]
+    fn a_script_of_the_users_that_calls_the_hook_is_not_taken_out() {
+        let program = |line| program_of(line, Agent::Claude).map(|p| p.to_str().unwrap());
+        assert_eq!(program("\"/a b/subline-terminal\" hook claude"), Some("/a b/subline-terminal"));
+        for other in
+            ["tee log | subline-terminal hook claude", "subline-terminal hook codex", "subline-terminal hook claude --check", "my-subline-terminal hook claude"]
+        {
+            assert_eq!(program(other), None, "{other}");
+        }
+        let own = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"tee log | subline-terminal hook claude"}]}]}}"#;
+        let mut text = with_hook(own);
+        assert_eq!(text.value()["hooks"]["Stop"].as_array().unwrap().len(), 1, "it calls the hook already");
+        take_out(Agent::Claude, &mut text);
+        assert_eq!(text.value(), serde_json::from_str::<Value>(own).unwrap());
+    }
+
+    #[test]
+    fn settings_of_another_shape_are_left_alone() {
+        for (odd, why) in [("[]", "no object"), ("{\"hooks\": []}", "`hooks` is"), ("{\"hooks\": {\"Stop\": {}}}", "`hooks.Stop`")] {
+            let mut text = Text::read(odd).unwrap();
+            assert!(put_in(Agent::Claude, &mut text).unwrap_err().contains(why), "{odd}");
+            assert_eq!(text.as_str(), odd);
+        }
+        assert_eq!(missing(Agent::Claude, &with_hook("{\"hooks\": null}").value()), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn codexs_line_is_taken_back_only_when_it_was_added_here() {
+        for before in ["", "model = \"x\" # mine\n", "[features]\nother = true\n\n[tui]\na = 1\n"] {
+            let apart = windows(before, true).unwrap();
+            assert!(windows_apart(&apart).unwrap(), "{apart}");
+            assert_eq!(windows(&apart, false).unwrap(), before, "{apart}");
+        }
+        let own = "[features]\ndaemon_auto_start = false\n";
+        assert_eq!(windows(own, false).unwrap(), own);
+        let changed = windows("[features]\n# why\ndaemon_auto_start = true\n", true).unwrap();
+        assert!(changed.contains("# why") && windows_apart(&changed).unwrap(), "{changed}");
+        assert!(windows_apart(&windows("features = { a = true }\n", true).unwrap()).unwrap());
     }
 
     #[test]

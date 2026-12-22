@@ -10,7 +10,9 @@ mod cli;
 mod platform;
 
 use cli::{
-    beside, daemon, events, here, hook, list, peers, sessions, status, wait,
+    beside,
+    change::Go,
+    daemon, events, here, hook, list, peers, sessions, status, wait,
     words::{BesideWords, Opt, beside_words, layout_words, new_words, options, warn_repeated},
 };
 use subline_terminal_core::{
@@ -134,6 +136,12 @@ The session a command runs in
   hook claude|codex|gemini|opencode           the agent's hook: tells the session's status
   hook claude|codex|gemini|opencode --config  prints what connects it, and where that goes
   hook claude|codex|gemini|opencode --check   whether the agent's settings have that
+  hook claude|codex|gemini|opencode --install [--yes | --dry-run]
+                                              puts it into the agent's settings, once the change
+                                              shown is confirmed; --yes does not ask, --dry-run
+                                              only shows it
+  hook claude|codex|gemini|opencode --remove [--yes | --dry-run]
+                                              takes it out again, the same way
 
 Another machine
   remote HOST [COMMAND...]                    COMMAND, or a window when none is given, on the
@@ -398,6 +406,10 @@ fn main() {
             (Some(agent), ["--check"]) => hook::setup::check(agent),
             _ => usage(&words),
         },
+            (Some(agent), [what @ ("--install" | "--remove"), rest @ ..]) => match Go::told(rest) {
+                Some(go) => hook::setup::install(agent, *what == "--install", go),
+                None => usage(&words),
+            },
         ["kill", rest @ ..] if rest.first() == Some(&"--tree") => match options(rest, &[Opt::value(&["--tree"])]).filter(|o| o.rest.is_empty()) {
             Some(o) => sessions::kill_tree(o.value("--tree").unwrap_or_default()).map(done),
             None => usage(&words),
