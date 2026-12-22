@@ -10,6 +10,27 @@ use subline_terminal_core::scene::{self, ATLAS, Atlas, FLOATS, PictureCache, Tex
 use wayland_client::{Proxy, protocol::wl_surface::WlSurface};
 use wayland_egl::WlEglSurface;
 
+/// A scissor: x, y from the bottom, width and height, buffer pixels.
+type Clip = (i32, i32, i32, i32);
+
+/// The picked element's frame and a light wash over it. `rect` is in the page's pixels, `page`
+/// their number, and the page is drawn `width` by `height` under the bar.
+fn outline(vertices: &mut Vec<f32>, [x, y, w, h]: [f32; 4], page: (f32, f32), (bar, width, height): (f32, f32, f32)) {
+    let (sx, sy) = (width / page.0.max(1.), height / page.1.max(1.));
+    let (x0, y0) = ((x * sx).clamp(0., width), bar + (y * sy).clamp(0., height));
+    let (x1, y1) = (((x + w) * sx).clamp(0., width), bar + ((y + h) * sy).clamp(0., height));
+    let mut quad = |x0: f32, y0: f32, x1: f32, y1: f32, alpha: f32| {
+        for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y0), (x1, y1), (x0, y1)] {
+            vertices.extend([x, y, 0., 0., 0.18, 0.52, 1., alpha, 0.]);
+        }
+    };
+    quad(x0, y0, x1, y1, 0.16);
+    let line = 2f32.min((x1 - x0) / 2.).min((y1 - y0) / 2.);
+    for (a, b, c, d) in [(x0, y0, x1, y0 + line), (x0, y1 - line, x1, y1), (x0, y0, x0 + line, y1), (x1 - line, y0, x1, y1)] {
+        quad(a, b, c, d, 1.);
+    }
+}
+
 const VERTEX: &str = r#"#version 100
 attribute vec2 pos;
 attribute vec2 uv;
@@ -240,7 +261,7 @@ impl Renderer {
     pub fn draw(&mut self, gl: &glow::Context, size: (i32, i32), build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> scene::Frame) {
         let frame = build(&mut self.atlas, &mut GlTexture { gl, texture: self.texture });
         self.keep_pictures(gl, &frame);
-        self.begin(gl, size, (size.0 as u32, size.1 as u32), frame.clear);
+        self.begin(gl, size, (size.0 as u32, size.1 as u32), Some(frame.clear));
         // Safety: the buffer, program and textures belong to the current context.
         unsafe {
             for pass in frame.passes() {
@@ -266,13 +287,14 @@ impl Renderer {
         }
     }
 
-    fn begin(&self, gl: &glow::Context, size: (i32, i32), logical: (u32, u32), clear: [f32; 4]) {
+    fn begin(&self, gl: &glow::Context, size: (i32, i32), logical: (u32, u32), clear: Option<[f32; 4]>) {
         // Safety: the buffer, program and texture belong to the current context.
         unsafe {
             gl.viewport(0, 0, size.0, size.1);
-            let [r, g, b, a] = clear;
-            gl.clear_color(r, g, b, a);
-            gl.clear(glow::COLOR_BUFFER_BIT);
+            if let Some([r, g, b, a]) = clear {
+                gl.clear_color(r, g, b, a);
+                gl.clear(glow::COLOR_BUFFER_BIT);
+            }
             gl.enable(glow::BLEND);
             gl.blend_func_separate(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA, glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
             gl.use_program(Some(self.program));
@@ -295,16 +317,17 @@ impl Renderer {
     }
 
     /// Clip in buffer pixels and draw the document in logical coordinates.
-    pub fn draw_web(&mut self, gl: &glow::Context, size: (i32, i32), logical: (u32, u32), sheet: &mut super::sheet::Sheet) {
+    pub fn draw_web(&mut self, gl: &glow::Context, size: (i32, i32), logical: (u32, u32), sheet: &mut super::sheet::Sheet) -> Clip {
         let [left, y, width, height, top, bottom] = sheet.area.map(|v| v as f32);
         let sx = size.0 as f32 / logical.0.max(1) as f32;
         let sy = size.1 as f32 / logical.1.max(1) as f32;
+        let clip = ((left * sx).round() as i32, size.1 - (bottom * sy).round() as i32, (width * sx).round() as i32, ((bottom - top) * sy).round() as i32);
         // Safety: the scissor applies only to this pass on the current context.
         unsafe {
             gl.enable(glow::SCISSOR_TEST);
-            gl.scissor((left * sx).round() as i32, size.1 - (bottom * sy).round() as i32, (width * sx).round() as i32, ((bottom - top) * sy).round() as i32);
+            gl.scissor(clip.0, clip.1, clip.2, clip.3);
         }
-        self.begin(gl, size, logical, [0.11, 0.13, 0.17, 1.]);
+        self.begin(gl, size, logical, Some([0.11, 0.13, 0.17, 1.]));
         let bar = super::sheet::BAR as f32;
         let mut vertices = Vec::new();
         let mut vertex = |x: f32, y: f32, u: f32, v: f32, mode: f32| vertices.extend([x, y, u, v, 0.9, 0.94, 1., 1., mode]);
@@ -318,7 +341,8 @@ impl Renderer {
         let c = bar * 0.5;
         let right = width - c;
         let grip = sheet.grip() as f32;
-        if sheet.inline.is_some() {
+        let (speaks, picking) = (sheet.picking.speaks(), sheet.picking.on());
+        if sheet.inline.is_some() && !picking {
             line((right - 7., c + 4.), (right + 7., c + 4.));
         } else {
             line((right - 6., c - 6.), (right + 6., c + 6.));
@@ -327,11 +351,11 @@ impl Renderer {
         if grip > 0. {
             let mid = width * 0.5;
             line((mid - 19., height - grip * 0.5), (mid + 19., height - grip * 0.5));
-            if sheet.loaded && !sheet.loading {
+            if sheet.loaded && !sheet.loading && !speaks {
                 line((mid - 19., c), (mid + 19., c));
             }
         }
-        if sheet.inline.is_some() {
+        if sheet.inline.is_some() && !picking {
             let (corner, tip) = if sheet.expanded { (2., 8.) } else { (8., 2.) };
             for (dx, dy) in [(1., 1.), (-1., 1.), (1., -1.), (-1., -1.)] {
                 let (x, y) = (right - bar + dx * corner, c + dy * corner);
@@ -339,7 +363,16 @@ impl Renderer {
                 line((x, y), (x, c + dy * tip));
             }
         }
-        if sheet.loading || !sheet.loaded {
+        if sheet.picking.offered() && sheet.loaded && !sheet.picking.reviewing() {
+            let x = right - bar * if picking { 1. } else { sheet.pick_slot() as f32 };
+            for (dx, dy) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
+                line((x + dx * 3., c + dy * 3.), (x + dx * 8., c + dy * 8.));
+            }
+            if picking {
+                line((x - 8., c + 11.), (x + 8., c + 11.));
+            }
+        }
+        if (sheet.loading && !speaks) || !sheet.loaded {
             let y = if sheet.loaded { c } else { (height + bar) * 0.5 };
             let step = (sheet.started.elapsed().as_millis() / 500) % 3;
             for i in 0..3 {
@@ -350,7 +383,7 @@ impl Renderer {
                 }
             }
         }
-        if sheet.live {
+        if sheet.live && !speaks {
             let point = |i: i32| {
                 let t = i as f32 * std::f32::consts::PI / 16.;
                 (c + t.cos() * 7., c + t.sin() * 7.)
@@ -376,6 +409,9 @@ impl Renderer {
                 vertex(w * u, bar + h * v, u, v, 2.);
             }
         }
+        if let Some([x, y, w, h]) = sheet.picking.outline() {
+            outline(&mut vertices, [x, y, w, h].map(|v| v as f32), (sheet.size.0 as f32, sheet.size.1 as f32), (bar, width, height - bar - grip));
+        }
         // Safety: the texture is on the current context and the image supplies all its RGBA pixels.
         unsafe {
             if let Some(frame) = sheet.frame.take() {
@@ -384,7 +420,7 @@ impl Renderer {
                 }
                 let Some(texture) = self.web else {
                     gl.disable(glow::SCISSOR_TEST);
-                    return;
+                    return clip;
                 };
                 gl.bind_texture(glow::TEXTURE_2D, Some(texture));
                 gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
@@ -403,6 +439,23 @@ impl Renderer {
             }
             gl.bind_texture(glow::TEXTURE_2D, Some(self.web.unwrap_or(self.texture)));
             self.pass(gl, &vertices, (1., left, y), self.web.is_some());
+            gl.disable(glow::SCISSOR_TEST);
+        }
+        clip
+    }
+
+    /// Draws a frame of words alone over what is there, inside `clip`.
+    pub fn draw_over(&mut self, gl: &glow::Context, size: (i32, i32), clip: Clip, build: impl FnOnce(&mut Atlas, &mut dyn scene::Texture) -> scene::Frame) {
+        let frame = build(&mut self.atlas, &mut GlTexture { gl, texture: self.texture });
+        self.begin(gl, size, (size.0 as u32, size.1 as u32), None);
+        // Safety: the buffer, program and texture belong to the current context.
+        unsafe {
+            gl.enable(glow::SCISSOR_TEST);
+            gl.scissor(clip.0, clip.1, clip.2, clip.3);
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
+            for pass in frame.passes() {
+                self.pass(gl, pass.vertices, pass.view, pass.smooth);
+            }
             gl.disable(glow::SCISSOR_TEST);
         }
     }

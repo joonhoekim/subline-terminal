@@ -1,6 +1,7 @@
 //! A single WebKit document, presented as a sheet or clipped to terminal
 //! rows. Enlarging an inline document moves the same live view.
 
+use super::picking::Overlay;
 use crate::web::{Page, Question};
 use objc2::{
     DefinedClass, MainThreadOnly, define_class, msg_send,
@@ -15,7 +16,8 @@ use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKScriptMessage, WKScriptMessageHandler, WKUserContentController,
     WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use subline_terminal_core::{lang, view::PageOrigin};
 
 define_class!(
     // Safety: WebKit calls the handler on the main thread.
@@ -47,6 +49,10 @@ define_class!(
 );
 
 struct Controls {
+    /// The window and the session a page to pick on was opened from.
+    origin: Option<(u64, PageOrigin)>,
+    pick: Option<Retained<NSButton>>,
+    picking: RefCell<Option<Retained<Overlay>>>,
     question: bool,
     source: Retained<NSTextField>,
     web: Retained<WKWebView>,
@@ -149,6 +155,11 @@ define_class!(
             self.toggle();
         }
 
+        #[unsafe(method(togglePicking:))]
+        fn toggle_picking(&self, _: Option<&AnyObject>) {
+            self.pick();
+        }
+
         #[unsafe(method(cancelOperation:))]
         fn dismiss(&self, _: Option<&AnyObject>) {
             self.end();
@@ -163,7 +174,11 @@ impl Sheet {
 
     fn shortcut(&self, event: &NSEvent) -> bool {
         if event.keyCode() == 53 {
-            self.end();
+            if self.ivars().picking.borrow().is_some() {
+                self.stop_pick();
+            } else {
+                self.end();
+            }
             return true;
         }
         let flags = event.modifierFlags();
@@ -174,6 +189,10 @@ impl Sheet {
             let edit = match key.to_string().as_str() {
                 "w" => {
                     self.end();
+                    return true;
+                }
+                "C" if self.ivars().pick.is_some() => {
+                    self.pick();
                     return true;
                 }
                 "c" => Some(sel!(copy:)),
@@ -207,6 +226,40 @@ impl Sheet {
         unsafe { msg_send![super(self), performKeyEquivalent: event] }
     }
 
+    /// Turns picking on, or off when it is on.
+    fn pick(&self) {
+        let c = self.ivars();
+        if c.picking.borrow().is_some() {
+            return self.stop_pick();
+        }
+        let Some((window, origin)) = &c.origin else { return };
+        let overlay = Overlay::over(&c.web, &c.source, *window, origin.clone());
+        self.addSubview(&overlay);
+        if let Some(window) = self.window() {
+            window.makeFirstResponder(Some(&overlay));
+        }
+        c.picking.replace(Some(overlay));
+        self.name_pick();
+    }
+
+    fn stop_pick(&self) {
+        let c = self.ivars();
+        let Some(overlay) = c.picking.take() else { return };
+        overlay.end();
+        if let Some(window) = self.window() {
+            window.makeFirstResponder(Some(&c.web));
+        }
+        self.name_pick();
+    }
+
+    fn name_pick(&self) {
+        let c = self.ivars();
+        if let Some(button) = &c.pick {
+            let t = lang::t();
+            button.setTitle(&NSString::from_str(if c.picking.borrow().is_some() { t.pick_cancel } else { t.pick_button }));
+        }
+    }
+
     fn toggle(&self) {
         let controls = self.ivars();
         if let Some(id) = controls.inline {
@@ -216,6 +269,7 @@ impl Sheet {
     }
 
     fn end(&self) {
+        self.stop_pick();
         if let Some(id) = self.ivars().inline {
             // AppKit is still delivering the event to a control we own.
             super::after(std::time::Duration::ZERO, move |app| {
@@ -248,7 +302,11 @@ impl Sheet {
         let width = frame.size.width;
         let height = (frame.size.height - 38.).max(1.);
         let grip = self.grip();
-        c.web.setFrame(rect(0., grip, width, (height - grip).max(1.)));
+        let page = rect(0., grip, width, (height - grip).max(1.));
+        c.web.setFrame(page);
+        if let Some(overlay) = &*c.picking.borrow() {
+            overlay.setFrame(page);
+        }
         let mut right = width - 6.;
         let mut place = |button: &NSButton, w: f64| {
             right -= w;
@@ -259,9 +317,16 @@ impl Sheet {
             expand.setTitle(&NSString::from_str(if c.expanded.get() { "Inline" } else { "Expand" }));
             place(expand, 80.);
         }
+        // Its key turns picking on where its button has no room.
+        if let Some(pick) = &c.pick {
+            pick.setHidden(width < 250.);
+            if width >= 250. {
+                place(pick, 76.);
+            }
+        }
         if let Some(reload) = &c.reload {
-            reload.setHidden(width < 330.);
-            if width >= 330. {
+            reload.setHidden(width < 410.);
+            if width >= 410. {
                 place(reload, 76.);
             }
         }
@@ -269,11 +334,20 @@ impl Sheet {
     }
 }
 
+/// Ends the mode `overlay` is of, from the overlay's own answer.
+pub(super) fn stop_picking(overlay: &Overlay) {
+    // Safety: the superview is read on the main thread, and only this module puts an overlay
+    // in a view.
+    if let Some(sheet) = unsafe { overlay.superview() }.and_then(|view| view.downcast::<Sheet>().ok()) {
+        sheet.stop_pick();
+    }
+}
+
 fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
 }
 
-fn document(parent: &NSWindow, page: Page, inline: Option<u64>, resizable: bool) -> Result<Retained<Sheet>, String> {
+fn document(parent: &NSWindow, page: Page, origin: (u64, PageOrigin), inline: Option<u64>, resizable: bool) -> Result<Retained<Sheet>, String> {
     let mtm = parent.mtm();
     let source = NSTextField::labelWithString(&NSString::from_str("HTML snapshot"), mtm);
     source.setSelectable(true);
@@ -298,7 +372,11 @@ fn document(parent: &NSWindow, page: Page, inline: Option<u64>, resizable: bool)
     }
     let expand = inline.map(|_| button("Expand", sel!(toggleSize:)));
     let reload = matches!(page, Page::Address(_)).then(|| button("Reload", sel!(reload:)));
+    let pick = (!question).then(|| button(lang::t().pick_button, sel!(togglePicking:)));
     let allocated = Sheet::alloc(mtm).set_ivars(Controls {
+        origin: (!question).then_some(origin),
+        pick,
+        picking: RefCell::new(None),
         question,
         web,
         source,
@@ -321,6 +399,9 @@ fn document(parent: &NSWindow, page: Page, inline: Option<u64>, resizable: bool)
         if let Some(b) = &c.expand {
             b.setTarget(Some(&doc));
         }
+        if let Some(b) = &c.pick {
+            b.setTarget(Some(&doc));
+        }
         if let Some(b) = &c.reload {
             b.setTarget(Some(&c.web));
         }
@@ -329,6 +410,9 @@ fn document(parent: &NSWindow, page: Page, inline: Option<u64>, resizable: bool)
     doc.addSubview(&c.close);
     doc.addSubview(&c.web);
     if let Some(b) = &c.expand {
+        doc.addSubview(b);
+    }
+    if let Some(b) = &c.pick {
         doc.addSubview(b);
     }
     if let Some(b) = &c.reload {
@@ -358,13 +442,13 @@ fn document(parent: &NSWindow, page: Page, inline: Option<u64>, resizable: bool)
     Ok(doc)
 }
 
-pub(super) fn show(parent: &NSWindow, page: Page) -> Result<(), String> {
+pub(super) fn show(parent: &NSWindow, page: Page, origin: (u64, PageOrigin)) -> Result<(), String> {
     if parent.attachedSheet().is_some() {
         return Ok(());
     }
     let size = parent.frame().size;
     let frame = rect(0., 0., (size.width - 40.).clamp(300., 1440.), (size.height - 80.).clamp(160., 1024.) + 44.);
-    let doc = document(parent, page, None, false)?;
+    let doc = document(parent, page, origin, None, false)?;
     // Safety: a new sheet retained by AppKit until dismissal.
     let window = unsafe {
         let window = NSWindow::initWithContentRect_styleMask_backing_defer(
@@ -426,9 +510,9 @@ impl super::Window {
             }
         }
         if !link.contains('#') || self.view.web_area(&link).is_none_or(|a| a[2] < 175. || a[3] < 65.) {
-            return if automatic { Ok(()) } else { show(&self.ns, page) };
+            return if automatic { Ok(()) } else { show(&self.ns, page, (id, self.view.page_origin())) };
         }
-        let document = document(&self.ns, page, Some(id), link.contains("#inline"))?;
+        let document = document(&self.ns, page, (id, self.view.page_origin()), Some(id), link.contains("#inline"))?;
         let clip = NSView::new(self.ns.mtm());
         clip.setClipsToBounds(true);
         clip.addSubview(&document);
