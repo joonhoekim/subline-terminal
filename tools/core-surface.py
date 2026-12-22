@@ -19,6 +19,8 @@ INTERFACE = {
     "bindings::Binding": "what bindings::ACTIONS holds; the menu bar reads its action",
     "panes::Restore": "what start::Start::Restore holds; the windows pass it on",
     "prompt::Theme": "what prompt::theme gives and prompt::render takes",
+    "view::FarAsk": "what view::Connector::asker takes",
+    "view::FarCame": "what view::Connector::asker gives",
 }
 
 ITEM = re.compile(r"^\s*pub (?:const |unsafe |async )*(fn|struct|enum|const|static|type|trait|mod) ([A-Za-z_][A-Za-z0-9_]*)")

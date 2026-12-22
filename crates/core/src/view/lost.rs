@@ -187,6 +187,22 @@ impl View {
         true
     }
 
+    /// What the ssh of the try `conn` asks through.
+    pub(super) fn try_talk(&self, conn: ConnId) -> Option<subline_terminal_proto::remote::ask::Talk> {
+        self.link.lost.as_ref()?.trying.as_ref().filter(|t| t.work.id == conn).map(|t| t.work.talk.clone())
+    }
+
+    /// The user would not answer what the ssh of the try `conn` asked: nothing is tried until
+    /// they ask for it.
+    pub(super) fn try_given_up(&mut self, conn: ConnId) {
+        let Some(lost) = &mut self.link.lost else { return };
+        if let Some(tried) = lost.trying.take_if(|t| t.work.id == conn) {
+            tried.work.talk.cancel();
+            lost.next = None;
+            lost.why = Some(Refusal::Asks(String::new()));
+        }
+    }
+
     fn attached_again(&mut self, again: Again) {
         if self.became_new() {
             return;
@@ -293,6 +309,7 @@ impl View {
         };
         let words = match (&lost.why, left) {
             _ if lost.trying.is_some() || lost.back.is_some() => (t.lost_trying)(host),
+            (Some(Refusal::Asks(why)), _) if why.contains("has changed") => return (why.clone(), Tone::Alarm),
             (Some(Refusal::Asks(_)), _) => return ((t.lost_asks)(host), Tone::Alarm),
             (Some(Refusal::Version(why)), _) => return (why.clone(), Tone::Alarm),
             (Some(Refusal::Failed(why)), Some(left)) => format!("{why} · {}", (t.lost_next)(left)),

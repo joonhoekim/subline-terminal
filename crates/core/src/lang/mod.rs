@@ -342,6 +342,14 @@ pub struct Words {
     pub(crate) remote_again: &'static str,
     /// There while the window is not attached to the machine and waits to try again.
     pub(crate) remote_lost: &'static str,
+    /// What ssh asks as a machine is reached: whose question it is, said again after an answer
+    /// that was not taken, and once ssh waits for none.
+    pub(crate) ask_title: fn(&str) -> String,
+    pub(crate) ask_again: fn(&str) -> String,
+    pub(crate) ask_elsewhere: fn(&str) -> String,
+    pub(crate) ask_over: fn(&str) -> String,
+    pub(crate) ask_yes: &'static str,
+    pub(crate) send_answer: &'static str,
     /// The palette's entry that tries the machine again, and what Enter does on the line.
     pub(crate) reconnect_now: &'static str,
     pub(crate) reconnect: &'static str,
@@ -377,6 +385,32 @@ pub struct Words {
     pub(crate) upload_nowhere: &'static str,
     /// Too much is typed while files are copied.
     pub(crate) upload_full: &'static str,
+    /// The machine, and the file being fetched from it.
+    pub(crate) far_fetching: fn(&str, &str) -> String,
+    /// Asked before a file that may be a program is opened, and before a port is opened for a
+    /// link: the machine, the port and the link.
+    pub(crate) far_ask_file: fn(&str, &str) -> String,
+    pub(crate) far_ask_port: fn(&str, u16, &str) -> String,
+    pub(crate) far_open: &'static str,
+    pub(crate) far_press: &'static str,
+    pub(crate) far_missing: fn(&str) -> String,
+    pub(crate) far_large: fn(&str, u64) -> String,
+    pub(crate) far_folder: fn(&str) -> String,
+    /// The machine, a port a program listens on, and its session.
+    pub(crate) port_offer: fn(&str, u16, &str) -> String,
+    pub(crate) port_offer_press: &'static str,
+    /// The machine, its port and the port here.
+    pub(crate) port_open: fn(&str, u16, u16) -> String,
+    pub(crate) port_failed: fn(u16, &str) -> String,
+    pub(crate) port_forward: fn(u16) -> String,
+    pub(crate) port_visit: fn(u16, u16) -> String,
+    pub(crate) port_stop: fn(u16) -> String,
+    pub(crate) open_in_editor: &'static str,
+    /// The folder picker: before what is typed, its keys, and its first row.
+    pub(crate) folder_label: &'static str,
+    pub(crate) folder_keys: &'static str,
+    pub(crate) new_in: fn(&str) -> String,
+    pub(crate) more_folders: &'static str,
     pub(crate) picture_fit: &'static str,
     pub(crate) slc_show: &'static str,
     pub(crate) slc_panes: &'static str,

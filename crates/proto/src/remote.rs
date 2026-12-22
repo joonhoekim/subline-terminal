@@ -18,6 +18,10 @@ use std::{
 use crate::{Listener, Stream, env::SessionEnv};
 
 mod again;
+pub mod ask;
+pub mod files;
+pub mod hosts;
+pub mod ports;
 pub mod upload;
 
 pub use again::{Again, Refusal, Signs, attach, uptime};
@@ -87,40 +91,62 @@ pub const PROGRAM: &str = "subline-terminal";
 /// or a host key; that connection stays up a while for the relay's ssh to share. Fails, saying
 /// why, when ssh cannot reach the machine or finds no [`PROGRAM`] there.
 pub fn reach(host: &str) -> io::Result<()> {
-    reached(host, false).map_err(io::Error::other)
+    reached(host, None).map_err(io::Error::other)
 }
 
-/// As [`reach`], from a window with no terminal: the error is the last line ssh said, else why
-/// it failed, and a password is asked only where ssh has a program to ask with.
-pub fn reach_quietly(host: &str) -> Result<(), String> {
-    reached(host, true)
+/// As [`reach`], from a window with no terminal: what ssh asks is asked through `talk`, and the
+/// error is the last line ssh said, else why it failed.
+pub fn reach_from_window(host: &str, talk: &ask::Talk) -> Result<(), String> {
+    reached(host, Some(talk))
 }
 
-fn reached(host: &str, quiet: bool) -> Result<(), String> {
+fn reached(host: &str, talk: Option<&ask::Talk>) -> Result<(), String> {
     let path = dir(&crate::paths::local_socket_path(), host).join("sock");
     let dir = crate::paths::made(&path).map_err(|e| e.to_string())?;
     let mut ssh = ssh(&dir, host);
-    ssh.arg(format!("{PROGRAM} --version")).stdout(Stdio::null());
-    if quiet {
-        ssh.stdin(Stdio::null()).stderr(Stdio::piped());
-    } else {
-        ssh.stdin(Stdio::inherit()).stderr(Stdio::inherit());
-    }
-    let out = ssh.output().map_err(|e| format!("ssh: {e}"))?;
-    let said = String::from_utf8_lossy(&out.stderr).lines().rev().find(|l| !l.trim().is_empty()).map(|l| l.trim().to_owned());
-    let why = match out.status.code() {
-        Some(0) => {
-            // Remembered among the machines reached ([`recent`]), the newest first.
-            let _ = std::fs::write(dir.join("host"), host);
-            return Ok(());
+    ssh.arg(format!("{PROGRAM} --version")).stdout(Stdio::piped());
+    let (code, out, said) = match talk {
+        None => {
+            let mut child = ssh.stdin(Stdio::inherit()).stderr(Stdio::inherit()).spawn().map_err(|e| format!("ssh: {e}"))?;
+            let mut out = Vec::new();
+            if let Some(from) = child.stdout.take() {
+                // A machine may write without end.
+                let _ = from.take(64 * 1024).read_to_end(&mut out);
+            }
+            let status = child.wait().map_err(|e| format!("ssh: {e}"))?;
+            (status.code(), String::from_utf8_lossy(&out).into_owned(), String::new())
         }
+        Some(talk) => {
+            ssh.stdin(Stdio::null()).stderr(Stdio::piped());
+            let Some((status, out, said)) = again::run_asking(&mut ssh, talk).map_err(|e| format!("ssh: {e}"))? else {
+                return Err(format!("{host} was not reached in {} seconds", again::ANSWERED_WITHIN.as_secs()));
+            };
+            (status.code(), out, said)
+        }
+    };
+    if code != Some(0) {
+        return Err(why_not(host, code, &said));
+    }
+    // Remembered among the machines reached ([`recent`]), the newest first.
+    let _ = std::fs::write(dir.join("host"), host);
+    hosts::keep(&dir, &out);
+    Ok(())
+}
+
+/// Why `host` did not say its version, from the code ssh ended with and what it `said`.
+fn why_not(host: &str, code: Option<i32>, said: &str) -> String {
+    if let Some(why) = again::changed_key(host, said) {
+        return why;
+    }
+    let said = again::last_line(said);
+    let why = match code {
         Some(127) => format!("{host} has no {PROGRAM} on the PATH an ssh command gets"),
         Some(255) | None => format!("ssh could not reach {host}"),
         Some(code) => format!("`{PROGRAM} --version` on {host} ended with {code}"),
     };
     // What ssh said names the machine and the reason already, but a shell's "not found" says
     // less than `why`.
-    Err(if out.status.code() == Some(127) { why } else { said.unwrap_or(why) })
+    if code == Some(127) { why } else { said.unwrap_or(why) }
 }
 
 /// The machines reached before ([`reach`]), the one reached last first.
@@ -177,6 +203,7 @@ pub fn relay(host: &str) -> io::Result<()> {
     let log = std::fs::File::create(dir.join("relay.log"))?;
     let _ = std::fs::remove_file(dir.join(LET_GO));
     let live = Arc::new(AtomicUsize::new(0));
+    let ports = ports::Keeper::start(&dir, host, live.clone())?;
     let last = Arc::new(Mutex::new(Instant::now()));
     {
         let (live, last, path, dir, host) = (live.clone(), last.clone(), path.clone(), dir.clone(), host.to_owned());
@@ -185,8 +212,11 @@ pub fn relay(host: &str) -> io::Result<()> {
                 std::thread::sleep(Duration::from_millis(200));
                 let let_go = dir.join(LET_GO).exists();
                 if live.load(Ordering::SeqCst) == 0 && (let_go || last.lock().is_ok_and(|t| t.elapsed() > IDLE)) {
-                    let _ = std::fs::remove_file(&path);
+                    // Before the socket: once that is gone another relay may start here, whose
+                    // files have the same names.
+                    ports.end();
                     let _ = std::fs::remove_file(dir.join(LET_GO));
+                    let _ = std::fs::remove_file(&path);
                     end_master(&dir, &host);
                     std::process::exit(0);
                 }

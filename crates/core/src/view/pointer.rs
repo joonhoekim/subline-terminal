@@ -107,8 +107,14 @@ impl View {
             if cancels {
                 self.cancel_upload(*id);
             }
-        } else if self.window_line() == Some(context::Line::Lost) {
-            self.attach_again(true);
+            return;
+        }
+        match self.window_line() {
+            Some(context::Line::Lost) => self.attach_again(true),
+            Some(context::Line::Offer) => self.take_offer(),
+            Some(context::Line::FarAsk) => self.far_answered(true),
+            Some(context::Line::Fetch) => self.stop_fetching(),
+            _ => {}
         }
     }
 
@@ -415,17 +421,25 @@ impl View {
         if !self.slc_pane(id) || !links::paths_taken(screen) {
             return self.link_at(id, at);
         }
+        if self.machine.is_some() {
+            // Which pictures are there is not known here.
+            let picture = |link: &links::Link| link.target.starts_with('/') && proto::is_image_path(std::path::Path::new(&link.target));
+            return links::at(screen, self.cell_at(id, at)?, &self.ground(id), &|_| false).filter(|link| link.tries.is_empty() || picture(link));
+        }
         links::at(screen, self.cell_at(id, at)?, &links::Ground::default(), &|path| proto::is_image_path(path) && path.is_file())
     }
 
     /// Where a path written in pane `id`'s session's text is looked for: its folder and the top
     /// of that folder's git tree. Under ssh the folder is this machine's and the text another's.
     pub(super) fn ground(&self, id: PaneId) -> links::Ground {
+        if self.machine.is_some() {
+            return links::Ground { away: true, ..links::Ground::default() };
+        }
         let info = self.info_of(id);
         let away = info.and_then(|s| s.program.as_deref()).is_some_and(|p| matches!(p, "ssh" | "mosh" | "mosh-client"));
         let folder = info.and_then(|s| s.cwd.as_deref()).filter(|_| !away).map(std::path::PathBuf::from);
         let top = folder.as_deref().and_then(crate::worktree::tree).map(|tree| tree.root).filter(|root| Some(root) != folder.as_ref());
-        links::Ground { home: std::env::home_dir(), bases: folder.into_iter().chain(top).collect(), spaced: false }
+        links::Ground { home: std::env::home_dir(), bases: folder.into_iter().chain(top).collect(), ..links::Ground::default() }
     }
 
     /// The pane under a surface point, when the list does not lie over it there.
@@ -476,6 +490,20 @@ impl View {
     }
 
     pub(super) fn open_link(&mut self, link: &links::Link) {
+        if self.machine.is_some() {
+            if !link.tries.is_empty() {
+                return self.open_far_file(link, false);
+            }
+            // A full path or a `file:` link of a program there names a file there, never one here.
+            match crate::opener::far_file(&link.target) {
+                Some(Some(target)) => return self.open_far_file(&links::Link { target, ..link.clone() }, false),
+                Some(None) => return self.failed((lang::t().far_missing)(&link.target)),
+                None => {}
+            }
+            if self.open_far_url(link) {
+                return;
+            }
+        }
         self.shared.open_at(&link.target, link.place);
     }
 
@@ -596,6 +624,8 @@ impl View {
                     if self.shared.config.link_click == config::LinkClick::Plain
                         && !(m.shift || m.ctrl || m.alt || m.logo)
                         && let Some(link) = self.link_at(id, position)
+                        // On another machine's screen much looks like a path and is none.
+                        && link.tries.is_empty()
                     {
                         self.open_link(&link);
                     }

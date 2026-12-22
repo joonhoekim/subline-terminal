@@ -448,6 +448,18 @@ pub(crate) const KNOBS: &[Knob] = &[
         "What opens a file (a full path, a file: link, a path written in the session's text, the settings file too): a program and its arguments, the path in place of {} or after them, {line} and {col} the place written after a path (code --goto {}:{line}:{col}). A folder keeps the desktop's. Empty: on Linux a known editor's new window, else xdg-open; on macOS the text editor (open -t); on Windows Notepad",
     ),
     knob(
+        "open.remote_file",
+        field!(Text: open_remote_file),
+        "",
+        "What opens a file of another machine (remote HOST) in place, such as an editor's own remote mode: a program and its arguments, {host} the machine, {} the path there, {line} and {col} the place (code --remote ssh-remote+{host} --goto {}:{line}:{col}). Empty: the file is copied here and opened read-only as open.file says",
+    ),
+    knob(
+        "open.remote_folder",
+        field!(Text: open_remote_folder),
+        "",
+        "What opens a session's folder on another machine (Open the folder in the editor): a program and its arguments, {host} the machine and {} the folder (code --remote ssh-remote+{host} {})",
+    ),
+    knob(
         "language",
         field!(Choice lang::Choice: language),
         "",
@@ -549,6 +561,18 @@ pub(crate) const KNOBS: &[Knob] = &[
         field!(Number 1.0, 4096.0, 50.0: upload_limit),
         "MB",
         "The largest file copied to another machine when it is pasted into or dropped on a session there (remote HOST), megabytes of 1024 KB",
+    ),
+    knob(
+        "remote.fetch_limit",
+        field!(Number 1.0, 4096.0, 10.0: fetch_limit),
+        "MB",
+        "The largest file copied here from another machine when a path on its session's screen is opened, megabytes of 1024 KB",
+    ),
+    knob(
+        "remote.offer_ports",
+        field!(Bool: offer_ports),
+        "",
+        "Offers on the window's line to open a port here when a program of a session shown starts to listen on it on another machine. Nothing is opened unless you choose it",
     ),
     knob(
         "notify.command_after",
@@ -782,6 +806,8 @@ pub struct Config {
     pub(crate) link_click: LinkClick,
     /// Mebibytes.
     pub(crate) upload_limit: f32,
+    pub(crate) fetch_limit: f32,
+    pub(crate) offer_ports: bool,
     pub(crate) hint_style: hints::Style,
     pub(crate) hint_color: hints::Tint,
     /// Times the text's size.
@@ -839,6 +865,8 @@ pub struct Config {
     pub(crate) web_auto_open: bool,
     pub(crate) link_previews: bool,
     pub(crate) open_file: String,
+    pub(crate) open_remote_file: String,
+    pub(crate) open_remote_folder: String,
     pub(crate) answers: Answers,
     pub(crate) drafts: Drafts,
     pub(crate) hold_permissions: bool,
@@ -886,6 +914,8 @@ impl Default for Config {
             copy_on_select: false,
             link_click: LinkClick::Ctrl,
             upload_limit: 100.0,
+            fetch_limit: 20.0,
+            offer_ports: true,
             hint_style: hints::Style::Box,
             hint_color: hints::Tint::Yellow,
             line_height: 1.3,
@@ -923,6 +953,8 @@ impl Default for Config {
             web_auto_open: true,
             link_previews: true,
             open_file: String::new(),
+            open_remote_file: String::new(),
+            open_remote_folder: String::new(),
             answers: Answers::Agent,
             drafts: Drafts::Keep,
             hold_permissions: false,

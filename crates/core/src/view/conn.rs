@@ -6,7 +6,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
-    time::Instant,
+    time::{Instant, SystemTime},
 };
 
 use subline_terminal_proto::{
@@ -14,6 +14,9 @@ use subline_terminal_proto::{
     env::SessionEnv,
     remote::{
         Again, Refusal, Signs,
+        ask::Talk,
+        files::{self, Folders, Found, Miss},
+        ports::{self, Ports},
         upload::{self, Content, Progress, Trouble},
     },
 };
@@ -39,6 +42,54 @@ pub enum ConnKind {
     Pane,
 }
 
+/// What a window asks of the machine it is on, another or this one.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FarAsk {
+    /// [`files::find`].
+    Find {
+        cwd: Option<String>,
+        tries: Vec<String>,
+        limit: Option<u64>,
+    },
+    /// [`files::folders`].
+    Folders(String),
+    /// [`files::top`].
+    Top {
+        cwd: Option<String>,
+    },
+    /// [`ports::forward`], not held.
+    Forward {
+        port: u16,
+        local: u16,
+    },
+    Stop(u16),
+}
+
+/// What came of a [`FarAsk`], in the same order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FarCame {
+    Found(Result<Found, Miss>),
+    Folders(Result<Folders, Miss>),
+    Top(Result<String, Miss>),
+    Forwarded(Result<u16, String>),
+    Stopped(Result<(), String>),
+}
+
+/// `ask` put to `host`, or to this machine, which has no ports to open.
+fn far(host: Option<&str>, ask: FarAsk, progress: &Progress) -> FarCame {
+    match (ask, host) {
+        (FarAsk::Folders(path), host) => FarCame::Folders(files::folders(host, path)),
+        (FarAsk::Find { cwd, tries, limit }, Some(host)) => FarCame::Found(files::find(host, cwd, tries, limit, progress)),
+        (FarAsk::Top { cwd }, Some(host)) => FarCame::Top(files::top(host, cwd)),
+        (FarAsk::Forward { port, local }, Some(host)) => FarCame::Forwarded(ports::forward(host, port, local, false).map(|(local, _)| local)),
+        (FarAsk::Stop(port), Some(host)) => FarCame::Stopped(ports::stop(host, port)),
+        (FarAsk::Find { .. }, None) => FarCame::Found(Err(Miss::Missing)),
+        (FarAsk::Top { .. }, None) => FarCame::Top(Err(Miss::Missing)),
+        (FarAsk::Forward { .. }, None) => FarCame::Forwarded(Err(String::new())),
+        (FarAsk::Stop(_), None) => FarCame::Stopped(Err(String::new())),
+    }
+}
+
 /// What opens the window's connections (`View::new`'s).
 pub trait Connector {
     /// A connection whose sessions are started in `env`.
@@ -55,16 +106,17 @@ pub trait Connector {
     /// The machines a window may be opened on, not the window's own.
     fn machines(&self) -> Vec<String>;
 
-    /// What reaches `host` with ssh, run on a thread of its own: why it could not.
-    fn reacher(&self, host: &str) -> Box<dyn FnOnce() -> Result<(), String> + Send>;
+    /// What reaches `host` with ssh, which asks through `talk`, run on a thread of its own: why
+    /// it could not.
+    fn reacher(&self, host: &str, talk: Talk) -> Box<dyn FnOnce() -> Result<(), String> + Send>;
 
     /// The connection to `host` let go: it ends once nothing uses it ([`proto::remote::let_go`]).
     fn let_go(&self, host: &str);
 
     /// What opens `count` connections to `host`'s daemon again after they were lost, run on a
-    /// thread of its own; `asked`, when the user asked for it, who then may be asked in turn.
+    /// thread of its own; with `talk` when the user asked for it, who then may be asked in turn.
     /// One that knows this machine alone refuses.
-    fn attacher(&self, host: &str, _count: usize, _asked: bool) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
+    fn attacher(&self, host: &str, _count: usize, _talk: Option<Talk>) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
         let refusal = Refusal::Failed(format!("{host} is not attached to from here"));
         Box::new(move || Err(refusal))
     }
@@ -78,6 +130,16 @@ pub trait Connector {
     fn sender(&self, host: &str, _files: Vec<Content>, _limit: u64, _progress: Arc<Progress>) -> Box<dyn FnOnce() -> Result<Vec<String>, Trouble> + Send> {
         let trouble = Trouble::Refused(String::new(), format!("{host} is not attached to from here"));
         Box::new(move || Err(trouble))
+    }
+
+    /// What puts `ask` to `host`, or to this machine, run on a thread of its own.
+    fn asker(&self, host: Option<String>, ask: FarAsk, progress: Arc<Progress>) -> Box<dyn FnOnce() -> FarCame + Send> {
+        Box::new(move || far(host.as_deref(), ask, &progress))
+    }
+
+    /// The ports of `host`, when they changed since `seen` ([`ports::changed`]).
+    fn ports(&self, host: &str, seen: &mut Option<(SystemTime, u64)>) -> Option<Ports> {
+        ports::changed(host, seen)
     }
 }
 
@@ -105,9 +167,9 @@ impl Connector for Daemon {
         crate::machines::known(proto::remote::host().as_deref())
     }
 
-    fn reacher(&self, host: &str) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
+    fn reacher(&self, host: &str, talk: Talk) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
         let host = host.to_owned();
-        Box::new(move || proto::remote::reach_quietly(&host))
+        Box::new(move || proto::remote::reach_from_window(&host, &talk))
     }
 
     fn let_go(&self, host: &str) {
@@ -116,9 +178,9 @@ impl Connector for Daemon {
         }
     }
 
-    fn attacher(&self, host: &str, count: usize, asked: bool) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
+    fn attacher(&self, host: &str, count: usize, talk: Option<Talk>) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
         let host = host.to_owned();
-        Box::new(move || proto::remote::attach(&host, count, asked))
+        Box::new(move || proto::remote::attach(&host, count, talk.as_ref()))
     }
 
     fn signs(&self, host: &str) -> Signs {
@@ -192,13 +254,20 @@ impl Conns {
         Ok(held.collect())
     }
 
+    pub(super) fn ask_far(&mut self, host: Option<String>, ask: FarAsk, progress: Arc<Progress>, out: &mut Vec<Effect>) -> io::Result<Apart<FarCame>> {
+        self.apart(|connector, _| connector.asker(host, ask, progress), out)
+    }
+
+    pub(super) fn ports(&self, host: &str, seen: &mut Option<(SystemTime, u64)>) -> Option<Ports> {
+        self.opener.connector.ports(host, seen)
+    }
+
     pub(super) fn signs(&self, host: &str) -> Signs {
         self.opener.connector.signs(host)
     }
 
     pub(super) fn attach_again(&mut self, host: &str, panes: usize, asked: bool, out: &mut Vec<Effect>) -> io::Result<Apart<Result<Again, Refusal>>> {
-        let work = self.opener.connector.attacher(host, panes + 1, asked);
-        self.apart(work, out)
+        self.apart(|connector, talk| connector.attacher(host, panes + 1, asked.then_some(talk)), out)
     }
 
     pub(super) fn send_files(
@@ -209,8 +278,7 @@ impl Conns {
         progress: Arc<Progress>,
         out: &mut Vec<Effect>,
     ) -> io::Result<Apart<Result<Vec<String>, Trouble>>> {
-        let work = self.opener.connector.sender(host, files, limit, progress);
-        self.apart(work, out)
+        self.apart(|connector, _| connector.sender(host, files, limit, progress), out)
     }
 
     /// `work` done with a connection of its own, on a thread of its own.
@@ -224,22 +292,35 @@ impl Conns {
             return Err(io::Error::other(why.clone()));
         }
         let mut daemon = self.opener.connector.connect(ConnKind::Pane, env)?;
-        self.apart(Box::new(move || work(&mut daemon)), out)
+        self.apart(|_, _| Box::new(move || work(&mut daemon)), out)
     }
 
-    /// `work` done on a thread of its own. The window hears its end as a connection's
-    /// (`Effect::Listen`), and what it came to is there then.
-    fn apart<T: Send + 'static>(&mut self, work: Box<dyn FnOnce() -> T + Send>, out: &mut Vec<Effect>) -> io::Result<Apart<T>> {
+    /// The work `of` gives, done on a thread of its own. The window hears its end as a
+    /// connection's (`Effect::Listen`), and what it came to is there then; a `Notice::Bell`
+    /// before it is a question of ssh's come or gone ([`Apart::talk`]).
+    pub(super) fn apart<T: Send + 'static>(
+        &mut self,
+        of: impl FnOnce(&dyn Connector, Talk) -> Box<dyn FnOnce() -> T + Send>,
+        out: &mut Vec<Effect>,
+    ) -> io::Result<Apart<T>> {
         let (ours, theirs) = proto::Stream::pair()?;
+        let bell = std::sync::Mutex::new(theirs.try_clone()?);
+        let talk = Talk::new(move || {
+            if let Ok(mut bell) = bell.lock() {
+                let _ = proto::write(&mut *bell, &proto::Notice::Bell);
+            }
+        });
+        let work = of(&*self.opener.connector, talk.clone());
         let (gives, comes) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = gives.send(work());
-            drop(theirs);
+            // Not dropped alone: the bell holds it too.
+            let _ = theirs.shutdown(std::net::Shutdown::Both);
         });
         self.opener.made += 1;
         let id = ConnId(self.opener.made);
         out.push(Effect::Listen(id, ours));
-        Ok(Apart { id, comes })
+        Ok(Apart { id, comes, talk })
     }
 
     /// The window's connection opened again and `panes` more, their sessions started in `env`:
@@ -279,21 +360,9 @@ impl Conns {
         self.opener.connector.let_go(host);
     }
 
-    /// `host` reached with ssh on a thread of its own, what it comes to read as a connection's
-    /// (`Effect::Listen`): `Notice::Error` with why it could not, then the end; the end alone
-    /// when it was reached.
-    pub(super) fn reach(&mut self, host: &str, out: &mut Vec<Effect>) -> io::Result<ConnId> {
-        let (ours, mut theirs) = proto::Stream::pair()?;
-        let reach = self.opener.connector.reacher(host);
-        std::thread::spawn(move || {
-            if let Err(why) = reach() {
-                let _ = proto::write(&mut theirs, &proto::Notice::Error(why));
-            }
-        });
-        self.opener.made += 1;
-        let id = ConnId(self.opener.made);
-        out.push(Effect::Listen(id, ours));
-        Ok(id)
+    /// `host` reached with ssh on a thread of its own: why it could not be.
+    pub(super) fn reach(&mut self, host: &str, out: &mut Vec<Effect>) -> io::Result<Apart<Result<(), String>>> {
+        self.apart(|connector, talk| connector.reacher(host, talk), out)
     }
 }
 
@@ -301,6 +370,8 @@ impl Conns {
 pub(super) struct Apart<T> {
     pub(super) id: ConnId,
     comes: mpsc::Receiver<T>,
+    /// What its ssh asks.
+    pub(super) talk: Talk,
 }
 
 impl<T> Apart<T> {

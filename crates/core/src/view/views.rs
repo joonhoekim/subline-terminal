@@ -73,9 +73,14 @@ impl View {
 
     /// A new view of a new session alone, named `name` when given, the view shown left.
     pub(super) fn new_view(&mut self, name: Option<String>) {
+        self.new_view_in(name, self.cwd());
+    }
+
+    /// As [`Self::new_view`], the session started in `cwd`.
+    pub(super) fn new_view_in(&mut self, name: Option<String>, cwd: Option<std::path::PathBuf>) {
         self.page = None;
         self.leave_view();
-        let (size, cwd) = (self.grid_of(self.panes.focus), self.cwd());
+        let size = self.grid_of(self.panes.focus);
         self.show_session(Request::New { name, size, cwd, command: Vec::new() });
     }
 
