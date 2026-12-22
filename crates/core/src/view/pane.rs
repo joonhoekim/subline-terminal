@@ -447,6 +447,12 @@ impl Pane {
         shared.set_clipboard(sel.text(screen));
     }
 
+    /// As `copy_selection`, without the indentation the lines share.
+    pub(super) fn copy_without_indent(&self, shared: &mut Shared) {
+        let (Some(sel), Some(screen)) = (&self.selection, &self.screen) else { return };
+        shared.set_clipboard(sel.text_without_indent(screen));
+    }
+
     /// A selection made: it is the primary selection, for a middle click to paste.
     pub(super) fn selected(&self, shared: &mut Shared) {
         let (Some(sel), Some(screen)) = (&self.selection, &self.screen) else { return };

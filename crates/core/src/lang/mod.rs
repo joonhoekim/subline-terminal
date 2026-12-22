@@ -79,6 +79,7 @@ pub struct Words {
     pub(crate) close: &'static str,
     pub(crate) open_link: &'static str,
     pub(crate) copy: &'static str,
+    pub(crate) copy_without_indent: &'static str,
     pub(crate) paste: &'static str,
     pub(crate) new_window: &'static str,
 

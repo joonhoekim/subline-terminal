@@ -14,6 +14,7 @@ pub(crate) static JA: Words = Words {
     close: "閉じる",
     open_link: "リンクを開く",
     copy: "コピー",
+    copy_without_indent: "インデントなしでコピー",
     paste: "貼り付け",
     new_window: "新しいウィンドウ",
 
@@ -304,6 +305,7 @@ pub(crate) static JA: Words = Words {
     },
     action: |a| match a {
         Action::Copy => "コピー",
+        Action::CopyWithoutIndent => "選択を共通のインデントなしでコピー",
         Action::Paste => "貼り付け",
         Action::FontBigger => "文字を大きく",
         Action::FontSmaller => "文字を小さく",
@@ -382,7 +384,7 @@ pub(crate) static JA: Words = Words {
     cancel: "キャンセル",
     hints_bar: "文字を打つと開く · Shiftと一緒ならコピー",
     select_bar: "選択モード",
-    select_keys: "hjkl 移動 · v V 選択 · y コピー · Esc 終了",
+    select_keys: "hjkl 移動 · v V 選択 · y コピー · Y インデントなし · Esc 終了",
     go: "移動",
     copy_output: "出力をコピー",
     history_empty: "まだコマンドがない · シェル統合 (OSC 133) が記録する",

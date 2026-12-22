@@ -790,6 +790,7 @@ pub mod key {
     pub const MINUS: u32 = 12;
     pub const EQUAL: u32 = 13;
     pub const ZERO: u32 = 11;
+    pub const SPACE: u32 = 57;
     pub const HOME: u32 = 102;
     pub const UP: u32 = 103;
     pub const LEFT: u32 = 105;

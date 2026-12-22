@@ -197,8 +197,14 @@ impl View {
             items.push(context_menu::Item::Reply(link.to_owned()));
         }
         let pane = self.pane();
-        if pane.selection.zip(pane.screen.as_ref()).is_some_and(|(sel, s)| !sel.text(s).is_empty()) {
-            items.push(context_menu::Item::Copy);
+        if let Some((sel, screen)) = pane.selection.zip(pane.screen.as_ref()) {
+            let text = sel.text(screen);
+            if !text.is_empty() {
+                items.push(context_menu::Item::Copy);
+            }
+            if sel.text_without_indent(screen) != text {
+                items.push(context_menu::Item::CopyWithoutIndent);
+            }
         }
         items.extend([context_menu::Item::Paste, context_menu::Item::NewWindow]);
         if !self.slc_mode() {
@@ -278,6 +284,10 @@ impl View {
             Some(context_menu::Item::Copy) => {
                 let (pane, shared) = self.parts();
                 pane.copy_selection(shared);
+            }
+            Some(context_menu::Item::CopyWithoutIndent) => {
+                let (pane, shared) = self.parts();
+                pane.copy_without_indent(shared);
             }
             Some(context_menu::Item::Paste) => self.paste_clipboard(),
             Some(context_menu::Item::NewWindow) => self.pane_mut().ask_cwd(CwdFor::NewWindow),

@@ -173,6 +173,45 @@ fn y_copies_what_is_selected_and_ends_selecting() {
     assert_eq!(copied.as_deref(), Some("one two\none"));
 }
 
+/// What was put on the clipboard last.
+fn clipboard(rig: &mut Rig) -> Option<String> {
+    rig.view.effects().into_iter().rev().find_map(|e| if let Effect::Clipboard(text) = e { Some(text) } else { None })
+}
+
+#[test]
+fn a_capital_y_copies_without_the_indentation_the_rows_share() {
+    let mut rig = selecting("kVj");
+    rig.requests();
+    rig.key(&key('Y'));
+    assert_eq!(rig.requests(), [Request::TextRows { top: 2, bottom: 0 }], "the row above is asked for too: its line may go on");
+    assert!(rig.view.pane().select.is_none(), "copying ends it");
+    rig.notice(Notice::TextRows(vec![("$ cat a     ".into(), false), ("  if a      ".into(), false), ("    b       ".into(), false)]));
+    assert_eq!(clipboard(&mut rig).as_deref(), Some("if a\n  b\n"));
+}
+
+#[test]
+fn the_menu_copies_without_indentation_when_the_lines_selected_share_some() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["  if a {", "    b", "  }", "end"], Modes::default());
+    let select = |rig: &mut Rig, last: usize| {
+        let mut all = selection::Selection::new((0, 0), selection::Unit::Line);
+        all.head = (last, 0);
+        rig.view.pane_mut().selection = Some(all);
+        rig.view.show_menu((20.0, 20.0), None);
+        let items: Vec<context_menu::Item> = rig.view.pointer.menu.take().unwrap().items.into_iter().map(|(item, _)| item).collect();
+        items.contains(&context_menu::Item::CopyWithoutIndent)
+    };
+    assert!(!select(&mut rig, 3), "the last line has none");
+    assert!(select(&mut rig, 2));
+    rig.view.menu_do(Some(context_menu::Item::CopyWithoutIndent));
+    assert_eq!(clipboard(&mut rig).as_deref(), Some("if a {\n  b\n}"));
+    select(&mut rig, 2);
+    rig.view.perform(bindings::Action::Copy);
+    assert_eq!(clipboard(&mut rig).as_deref(), Some("  if a {\n    b\n  }"), "the plain copy is as it was");
+    rig.view.perform(bindings::Action::CopyWithoutIndent);
+    assert_eq!(clipboard(&mut rig).as_deref(), Some("if a {\n  b\n}"), "and by a key or the command palette");
+}
+
 #[test]
 fn a_capital_v_marks_whole_rows_and_o_goes_to_the_other_end() {
     let rig = selecting("kVko");

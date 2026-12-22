@@ -14,6 +14,7 @@ pub(crate) static KO: Words = Words {
     close: "닫기",
     open_link: "링크 열기",
     copy: "복사",
+    copy_without_indent: "들여쓰기 없이 복사",
     paste: "붙여넣기",
     new_window: "새 창",
 
@@ -304,6 +305,7 @@ pub(crate) static KO: Words = Words {
     },
     action: |a| match a {
         Action::Copy => "복사",
+        Action::CopyWithoutIndent => "고른 글을 공통 들여쓰기 없이 복사",
         Action::Paste => "붙여넣기",
         Action::FontBigger => "글자 크게",
         Action::FontSmaller => "글자 작게",
@@ -382,7 +384,7 @@ pub(crate) static KO: Words = Words {
     cancel: "취소",
     hints_bar: "글자를 치면 열기 · Shift와 함께 치면 복사",
     select_bar: "선택 모드",
-    select_keys: "hjkl 이동 · v V 선택 · y 복사 · Esc 끝",
+    select_keys: "hjkl 이동 · v V 선택 · y 복사 · Y 들여쓰기 없이 · Esc 끝",
     go: "가기",
     copy_output: "출력 복사",
     history_empty: "아직 명령이 없다 · 셸 통합(OSC 133)이 있어야 남는다",

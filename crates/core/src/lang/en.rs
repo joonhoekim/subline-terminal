@@ -14,6 +14,7 @@ pub(crate) static EN: Words = Words {
     close: "close",
     open_link: "Open link",
     copy: "Copy",
+    copy_without_indent: "Copy without indentation",
     paste: "Paste",
     new_window: "New window",
 
@@ -307,6 +308,7 @@ pub(crate) static EN: Words = Words {
     },
     action: |a| match a {
         Action::Copy => "Copy",
+        Action::CopyWithoutIndent => "Copy the selection without its lines' shared indentation",
         Action::Paste => "Paste",
         Action::FontBigger => "Bigger text",
         Action::FontSmaller => "Smaller text",
@@ -385,7 +387,7 @@ pub(crate) static EN: Words = Words {
     cancel: "cancel",
     hints_bar: "Type a label to open · with Shift to copy",
     select_bar: "Selecting",
-    select_keys: "hjkl move · v V select · y copy · Esc end",
+    select_keys: "hjkl move · v V select · y copy · Y without indentation · Esc end",
     go: "go",
     copy_output: "copy the output",
     history_empty: "No commands yet · the shell's integration (OSC 133) records them",
