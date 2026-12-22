@@ -103,6 +103,7 @@ Writers lock the board, assign increasing IDs and publish one complete JSON file
 
   - `~/.agents/skills` is the folder several agents share. Claude Code and FreeHand do not read it, so no one folder reaches all of them.
   - When no agent is found it says to give DIR and ends with 1. DIR is given for an agent not in the table and for a folder in a repository ([Guide](../guide.md#the-skill-for-agents)).
+- `skill check` shows the copies `skill update` would replace, before it does. It says for each whether it is as in this version, prints the lines that differ and ends with 1 when any does. What the user changed in a copy shows there.
 - `skill update` replaces only the copies of this skill that are already in the folders above and in those of one agent (`~/.gemini/skills`, `~/.copilot/skills`, `~/.config/opencode/skills`). It prints the paths of those it replaced, and ends with 0 when there are none to replace.
 - What is in `DIR/subline-terminal` decides whether it is written:
 
