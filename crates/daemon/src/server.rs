@@ -147,7 +147,7 @@ pub(crate) fn serve(daemon: Arc<Mutex<Daemon>>, id: ClientId, mut stream: Stream
     let paced = Arc::new(AtomicBool::new(false));
     let pace = paced.clone();
     thread::spawn(move || writer(out, rx, pace));
-    locked(&daemon).connect(id, tx, paced);
+    locked(&daemon).connect(id, proto::client::peer_pid(&stream), tx, paced);
     while let Ok(Some(request)) = proto::read::<Request>(&mut stream) {
         locked(&daemon).handle(id, request);
     }

@@ -114,13 +114,13 @@ impl Session {
         }
     }
 
-    /// What its program tells of itself ([`proto::Act::SetStatus`]).
-    pub(crate) fn told(&mut self, told: proto::Told) {
+    /// What its program tells of itself ([`proto::Act::SetStatus`]) through process `pid`.
+    pub(crate) fn told(&mut self, told: proto::Told, pid: Option<u32>) {
         let proto::Told { status, by, dir, agent, taken } = told;
         self.program.tell(status, by, dir);
         if by == proto::Teller::Hook {
             self.hook_ms = Some(now_ms());
-            self.program.hook_told(taken);
+            self.program.hook_told(taken, pid);
         }
         if let Some((transcript, resume)) = agent.filter(|(t, r)| t.is_some() || r.is_some()) {
             let cwd = self.program.dir.as_ref().map(|(d, _)| d.clone()).or_else(|| self.folder().map(|p| p.to_string_lossy().into_owned()));
@@ -289,6 +289,7 @@ impl Session {
             started_by_session: Some(self.started_by_session),
             held: self.attention.holds(),
             draft: self.program.draft.saved(self.program.front.group),
+            agent: self.program.agent.clone(),
             program: self.program.saved(),
         }
     }
@@ -315,13 +316,14 @@ impl Session {
             started_by_session,
             held,
             draft,
+            agent,
         } = saved;
         let SavedTold { dir, said_ms, by, hook_ms, agents } = told;
         let id = SessionId(id);
         let mut program = Program::taken_over(Source::of(id), size, events, program);
         let teller = [proto::Teller::Command, proto::Teller::Report, proto::Teller::Hook].get(by.0 as usize).copied().unwrap_or(proto::Teller::Command);
         (program.dir, program.said_ms, program.told_by) = (dir, said_ms, (teller, by.1));
-        program.taken = taken;
+        (program.taken, program.agent) = (taken, agent);
         if let Some(draft) = draft {
             program.draft = Draft::taken_over(&draft);
             // Another program that came in front since does not have it.
