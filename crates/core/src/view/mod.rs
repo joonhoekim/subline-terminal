@@ -153,6 +153,8 @@ struct Shared {
     /// What the window's line says for a while: why something was not done, what a change to
     /// the panes did, a hint.
     told: Option<Told>,
+    /// How this window last looked for something: a find opened later looks so too.
+    find_by: proto::FindBy,
 }
 
 /// Only paint changes during a transition. The first animation frame supplies the clock.
@@ -339,6 +341,7 @@ impl View {
             copied: None,
             selected: None,
             told: None,
+            find_by: proto::FindBy::default(),
             config,
         };
         let env = shared.config.session_env();

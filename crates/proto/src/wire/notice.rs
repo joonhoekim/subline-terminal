@@ -65,7 +65,7 @@ pub enum Notice {
     /// keys when `focus`; answered with [`Request::Shown`] and `ticket`.
     ShowBeside { name: String, focus: bool, ticket: Ticket, place: Option<Place> },
     /// What [`Request::Find`] found, the newest first.
-    Found(Vec<Match>),
+    Found(Found),
     /// The prompts' lines, the newest first: the answer to [`Request::Prompts`].
     Prompts(Vec<usize>),
     /// The commands typed at the prompts, the newest first: the answer to
@@ -168,6 +168,22 @@ pub struct Redrawn {
     pub next: Vec<String>,
     /// No integration seen: the prompt stays as the shell has it.
     pub without: Vec<String>,
+}
+
+/// The answer to [`Request::Find`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Found {
+    pub matches: Vec<Match>,
+    /// Why these are not all of them.
+    pub why: Option<Unfound>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Unfound {
+    /// What was asked for is no regular expression, and why.
+    Pattern(String),
+    /// The pattern's time was over before the oldest lines were looked at.
+    TooLong,
 }
 
 /// Text found: `line` up from the bottom of the screen (0 is its last row), `len` cells from

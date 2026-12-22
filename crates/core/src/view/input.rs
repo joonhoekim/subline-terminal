@@ -405,8 +405,8 @@ impl View {
         }
         if let Some(find) = &mut pane.find {
             find.query.push_str(&String::from_utf8_lossy(&bytes));
-            let query = find.query.clone();
-            return pane.send(Request::Find { query });
+            let ask = find.ask();
+            return pane.send(ask);
         }
         pane.back_to_live(&self.shared, &place);
         pane.follow_cursor = match bytes.iter().any(|b| matches!(b, b'\r' | b'\n')) {

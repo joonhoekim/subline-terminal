@@ -49,6 +49,8 @@ The keys that run only while one of the terminal's own screens (the list of sess
 | | `history-insert` | Ctrl+Enter | Puts the command at the prompt (does not run it) |
 | Find | `find-older` | Enter | Goes to the match before (the older one) |
 | | `find-newer` | Shift+Enter | Goes to the match after (the newer one) |
+| | `find-regex` | Ctrl+R | Reads the words to find as a regular expression, or as they are |
+| | `find-case` | Ctrl+S | Always heeds case, or only when the words have a capital |
 | Resizing panes | `resize-left`, `-right`, `-up`, `-down`, `resize-move-…`, `resize-promote`, `resize-equalize` | ←→↑↓, Ctrl+←→↑↓, M, S and = | [Changing size and place with keys](panes.md#changing-size-and-place-with-keys) |
 
 - The hints on the screens (the list's line of keys, the settings' buttons, the lines of find, the command history and resizing panes) show the keys bound now, and leave out the keys turned off.

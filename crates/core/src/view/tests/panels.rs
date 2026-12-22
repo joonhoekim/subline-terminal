@@ -34,9 +34,10 @@ fn the_keys_of_finding_and_of_the_history_are_the_settings() {
     rig.key(&key('F'));
     rig.hold(Modifiers::default());
     let right = rig.view.context().unwrap().right;
-    assert_eq!(right, format!("F3 {} · ⇧⏎ {} · Esc {}", lang::t().find_older, lang::t().find_newer, lang::t().close));
+    let t = lang::t();
+    assert_eq!(right, format!("F3 {} · ⇧⏎ {} · ^R {} · ^S {} · Esc {}", t.find_older, t.find_newer, t.find_regex, t.find_case, t.close));
     let found = |line| proto::Match { line, col: 0, len: 1 };
-    rig.notice(Notice::Found(vec![found(0), found(1), found(2)]));
+    rig.notice(Notice::Found(proto::Found { matches: vec![found(0), found(1), found(2)], why: None }));
     let at = |rig: &Rig| rig.view.pane().find.as_ref().unwrap().current;
     press_key(&mut rig, Keysym::F3);
     assert_eq!(at(&rig), 1, "the key set goes on");
@@ -50,6 +51,34 @@ fn the_keys_of_finding_and_of_the_history_are_the_settings() {
     rig.view.open_history();
     rig.notice(Notice::History(vec![]));
     assert!(rig.view.context().unwrap().right.contains(&format!("⌥C {}", lang::t().copy_output)));
+}
+
+#[test]
+fn find_looks_for_a_pattern_or_the_case_typed_and_opens_again_as_it_was() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    let toggle = |rig: &mut Rig| {
+        rig.hold(ctrl_shift());
+        rig.key(&key('F'));
+        rig.hold(Modifiers::default());
+    };
+    let asked = |rig: &mut Rig| {
+        rig.requests().into_iter().filter_map(|r| if let Request::Find { query, by } = r { Some((query, by.regex, by.case)) } else { None }).collect::<Vec<_>>()
+    };
+    let ctrl = |rig: &mut Rig, sym| {
+        rig.hold(Modifiers { ctrl: true, ..Modifiers::default() });
+        rig.key(&Key { keysym: sym, utf8: None });
+        rig.hold(Modifiers::default());
+    };
+    toggle(&mut rig);
+    rig.key(&key('a'));
+    ctrl(&mut rig, Keysym::r);
+    ctrl(&mut rig, Keysym::s);
+    assert_eq!(asked(&mut rig), [("a".into(), false, false), ("a".into(), true, false), ("a".into(), true, true)], "looked for again at once");
+    toggle(&mut rig);
+    toggle(&mut rig);
+    rig.key(&key('b'));
+    assert_eq!(asked(&mut rig), [("b".into(), true, true)]);
 }
 
 fn command(line: usize, text: &str) -> proto::Command {

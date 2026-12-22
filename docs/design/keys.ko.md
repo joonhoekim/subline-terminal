@@ -49,6 +49,8 @@
 | | `history-insert` | Ctrl+Enter | 명령을 프롬프트에 넣는다(실행하지 않는다) |
 | 찾기 | `find-older` | Enter | 앞의(더 오래된) 찾은 곳으로 간다 |
 | | `find-newer` | Shift+Enter | 뒤의(더 새) 찾은 곳으로 간다 |
+| | `find-regex` | Ctrl+R | 찾는 말을 정규식으로 읽거나 글자 그대로 읽는다 |
+| | `find-case` | Ctrl+S | 대소문자를 늘 가리거나, 찾는 말에 대문자가 있을 때만 가린다 |
 | pane 크기 바꾸기 | `resize-left`·`-right`·`-up`·`-down`, `resize-move-…`, `resize-promote`, `resize-equalize` | ←→↑↓, Ctrl+←→↑↓, M, S·= | [키로 크기와 위치 바꾸기](panes.ko.md#키로-크기와-위치-바꾸기) |
 
 - 화면의 안내(목록의 키 줄, 설정의 단추, 찾기·명령 기록·pane 크기 바꾸기의 줄)는 지금 걸린 키를 보이고, 꺼 둔 키는 빼고 보인다.

@@ -77,7 +77,11 @@ pub struct Words {
     pub(crate) state_done: &'static str,
     pub(crate) state_error: &'static str,
     pub(crate) find_none: &'static str,
-    pub(crate) find_label: fn(&str, &str) -> String,
+    /// How it looks, what for, and how many it found.
+    pub(crate) find_label: fn(&str, &str, &str) -> String,
+    pub(crate) find_regex: &'static str,
+    pub(crate) find_case: &'static str,
+    pub(crate) find_slow: &'static str,
     pub(crate) find_older: &'static str,
     pub(crate) find_newer: &'static str,
     pub(crate) close: &'static str,

@@ -43,7 +43,7 @@ impl Daemon {
             Request::Unwrap(on) => self.unwrap(client, on),
             Request::Focus(focused) => self.focus(client, focused),
             Request::Colors(colors) => self.colors(client, colors),
-            Request::Find { query } => self.find(client, &query),
+            Request::Find { query, by } => self.find(client, &query, by),
             Request::Prompts => self.prompts(client),
             Request::History => self.history(client),
             Request::CommandOutput { below } => self.command_output(client, below),

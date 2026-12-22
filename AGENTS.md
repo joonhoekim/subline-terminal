@@ -34,7 +34,7 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 | A session (what stays when the program changes) and its program (the PTY's process, the terminal its output is read into, the text typed and not sent), starting a shell, the locks on what the threads share | `session.rs`, `program.rs`, `draft.rs`, `shell.rs`, `ids.rs`, `sync.rs` |
 | The PTY, the loop that reads the PTY into `alacritty_terminal::Term` | `pty.rs`, on Windows `pty_windows.rs`, `event_loop.rs` |
 | Recognising in the output what the parser drops (notifications, status, prompts), the answers to queries, pictures | `output.rs`, `scan.rs`, `answers.rs`, `pictures/` |
-| Cutting the screen, reading lines as text (prompts, the command history, the last lines), a client attached by bytes | `screen.rs`, `text.rs`, `tap.rs` |
+| Cutting the screen, reading lines as text (prompts, the command history, the last lines), finding in the history, a client attached by bytes | `screen.rs`, `text.rs`, `find.rs`, `tap.rs` |
 | Clients and sessions, what requests and events do to them, starting beside and asking a window for its layout, the layouts of closed windows, the locks and the permission requests clients hold | `daemon/`, `server.rs`, `layouts.rs`, `locks.rs`, `permissions.rs` |
 | Hot restart: the format of the state handed over and the exec, the bytes that draw a terminal again | `hot_restart/`, `daemon/hot_restart.rs`, `dump.rs` |
 | The daemon tests (one file for each topic, what they share in `helpers.rs`) | `tests/sessions/` |

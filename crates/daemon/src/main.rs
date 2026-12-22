@@ -9,6 +9,7 @@ mod daemon;
 mod draft;
 mod dump;
 mod event_loop;
+mod find;
 #[cfg(unix)]
 mod hot_restart;
 mod ids;

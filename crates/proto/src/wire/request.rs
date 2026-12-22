@@ -75,9 +75,9 @@ pub enum Request {
     Focus(bool),
     /// The window's colours, which the session answers programs' questions with.
     Colors(Colors),
-    /// Where `query` is in the session's lines, history and screen; small letters alone match
-    /// either case. Answered with [`Notice::Found`].
-    Find { query: String },
+    /// Where `query` is in the session's lines, history and screen, looked for as `by` says.
+    /// Answered with [`Notice::Found`].
+    Find { query: String, by: FindBy },
     /// The lines the shell marked as prompts (OSC 133), answered with [`Notice::Prompts`].
     Prompts,
     /// The commands typed at the prompts, their lines counted as this client's view counts
@@ -255,6 +255,15 @@ pub enum Act {
     /// what their sessions are: the daemon tells one window's pane ([`Notice::Arrange`]) and hands
     /// its answer on ([`Notice::Layout`]).
     Arrange,
+}
+
+/// How [`Request::Find`] reads what it looks for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindBy {
+    /// A regular expression, matched within each line, rather than the words as they are.
+    pub regex: bool,
+    /// The case as typed. Otherwise small letters alone match either case.
+    pub case: bool,
 }
 
 #[cfg(test)]

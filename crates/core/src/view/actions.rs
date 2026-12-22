@@ -163,10 +163,10 @@ impl View {
 
     /// Finding begins, or ends.
     fn toggle_find(&mut self) {
-        let pane = self.pane_mut();
+        let (pane, shared) = self.parts();
         pane.find = match pane.find.take() {
             Some(_) => None,
-            None => Some(find::Find::default()),
+            None => Some(find::Find { by: shared.find_by, ..Default::default() }),
         };
         self.changed();
     }

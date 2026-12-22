@@ -289,10 +289,9 @@ impl Pane {
             }
             Notice::Screen(screen) => self.screen_came(shared, place, screen),
             Notice::Clipboard(text) => shared.set_clipboard(text),
-            Notice::Found(matches) => {
+            Notice::Found(found) => {
                 if let Some(find) = &mut self.find {
-                    find.matches = matches;
-                    find.current = 0;
+                    find.came(found);
                     self.show_found(shared, place);
                     shared.changed();
                 }

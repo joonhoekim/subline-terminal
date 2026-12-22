@@ -142,6 +142,8 @@ pub(crate) enum Local {
     HistoryInsert,
     FindOlder,
     FindNewer,
+    FindRegex,
+    FindCase,
     ResizeLeft,
     ResizeRight,
     ResizeUp,
@@ -181,7 +183,7 @@ impl Local {
             | Local::SettingsClashes => Place::Settings,
             Local::SettingsColorUp | Local::SettingsColorDown | Local::SettingsColorLess | Local::SettingsColorMore => Place::Color,
             Local::HistoryCopy | Local::HistoryCopyCommand | Local::HistoryCopyBoth | Local::HistoryInsert => Place::History,
-            Local::FindOlder | Local::FindNewer => Place::Find,
+            Local::FindOlder | Local::FindNewer | Local::FindRegex | Local::FindCase => Place::Find,
             Local::ResizeLeft
             | Local::ResizeRight
             | Local::ResizeUp
@@ -394,6 +396,13 @@ pub(crate) const LOCALS: &[Binding<Local>] = &[
     ),
     Binding::new(Local::FindOlder, "find-older", "While finding: goes to the match before, the older", &["Enter"]),
     Binding::new(Local::FindNewer, "find-newer", "While finding: goes to the match after, the newer", &["Shift+Enter"]),
+    Binding::new(Local::FindRegex, "find-regex", "While finding: takes what is typed for a regular expression, or for words again", &["Ctrl+R"]),
+    Binding::new(
+        Local::FindCase,
+        "find-case",
+        "While finding: matches the case as typed, or either case again where only small letters are typed",
+        &["Ctrl+S"],
+    ),
     Binding::new(
         Local::ResizeLeft,
         "resize-left",

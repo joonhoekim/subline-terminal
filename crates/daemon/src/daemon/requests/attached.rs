@@ -3,7 +3,7 @@
 use subline_terminal_proto::{self as proto, Notice, Size};
 
 use super::super::Daemon;
-use crate::{answers, ids::ClientId, session::now_ms, sync::locked, text};
+use crate::{answers, find, ids::ClientId, session::now_ms, sync::locked, text};
 
 impl Daemon {
     /// What was typed: the client used its session, whose program reads it.
@@ -74,8 +74,8 @@ impl Daemon {
         self.may_be_away();
     }
 
-    pub(super) fn find(&self, client: ClientId, query: &str) {
-        self.reply(client, Notice::Found(self.read_term(client, |t, lines| text::find(t, query, lines))));
+    pub(super) fn find(&self, client: ClientId, query: &str, by: proto::FindBy) {
+        self.reply(client, Notice::Found(self.read_term(client, |t, lines| find::find(t, query, by, lines))));
     }
 
     pub(super) fn history(&self, client: ClientId) {

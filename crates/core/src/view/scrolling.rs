@@ -50,8 +50,15 @@ impl Pane {
     pub(super) fn find_key(&mut self, shared: &mut Shared, place: &Place, event: &Key, local: Option<bindings::Local>) {
         use bindings::Local;
         let Some(find) = &mut self.find else { return };
-        let mut search = None;
+        let mut search = false;
         match event.keysym {
+            _ if matches!(local, Some(Local::FindRegex | Local::FindCase)) => {
+                let by = &mut find.by;
+                let option = if local == Some(Local::FindRegex) { &mut by.regex } else { &mut by.case };
+                *option = !*option;
+                shared.find_by = *by;
+                search = true;
+            }
             _ if matches!(local, Some(Local::FindOlder | Local::FindNewer)) => {
                 let n = find.matches.len();
                 if n > 0 {
@@ -62,17 +69,18 @@ impl Pane {
             Keysym::Escape => self.find = None,
             Keysym::BackSpace => {
                 find.query.pop();
-                search = Some(find.query.clone());
+                search = true;
             }
             _ => {
                 if let Some(t) = event.utf8.as_deref().filter(|t| !t.is_empty() && !t.chars().any(char::is_control)) {
                     find.query.push_str(t);
-                    search = Some(find.query.clone());
+                    search = true;
                 }
             }
         }
-        if let Some(query) = search {
-            self.send(Request::Find { query });
+        if search && let Some(find) = &self.find {
+            let ask = find.ask();
+            self.send(ask);
         }
         shared.changed();
     }

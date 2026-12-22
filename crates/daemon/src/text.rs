@@ -1,5 +1,5 @@
-//! A session's lines as text, history and screen together, counted up from the bottom: finding
-//! in them, the prompts the shell marked, and a command's output.
+//! A session's lines as text, history and screen together, counted up from the bottom:
+//! the prompts the shell marked, and a command's output.
 
 use alacritty_terminal::{
     Term,
@@ -7,12 +7,8 @@ use alacritty_terminal::{
     index::{Column, Line},
     term::cell::Flags,
 };
-use subline_terminal_proto::Match;
 
 use crate::scan::{Mark, mark};
-
-/// At most this many matches are told.
-const MOST: usize = 10_000;
 
 /// Line `up` from the bottom as the grid counts it.
 fn line<T>(term: &Term<T>, up: usize) -> Line {
@@ -25,7 +21,7 @@ fn lines<T>(term: &Term<T>) -> usize {
 
 /// The characters of `n` rows from `start` as one line, and the column each starts at in it
 /// (as `screen::unwrapped` lays the cells: a wide character's leading spacer has no cell).
-fn text<T>(term: &Term<T>, (start, n): (Line, usize)) -> (Vec<char>, Vec<u16>) {
+pub(crate) fn text<T>(term: &Term<T>, (start, n): (Line, usize)) -> (Vec<char>, Vec<u16>) {
     let (mut chars, mut cols) = (Vec::new(), Vec::new());
     let mut at = 0u16;
     for k in 0..n {
@@ -55,40 +51,11 @@ pub enum Lines {
 }
 
 /// The lines counted from the top.
-fn units<T>(term: &Term<T>, by: Lines) -> Vec<(Line, usize)> {
+pub(crate) fn units<T>(term: &Term<T>, by: Lines) -> Vec<(Line, usize)> {
     if by == Lines::Joined {
         return crate::screen::logical(term);
     }
     (0..lines(term)).rev().map(|up| (line(term, up), 1)).collect()
-}
-
-pub fn find<T>(term: &Term<T>, query: &str, by: Lines) -> Vec<Match> {
-    let fold = !query.chars().any(char::is_uppercase);
-    let query: Vec<char> = query.chars().map(|c| if fold { c.to_lowercase().next().unwrap_or(c) } else { c }).collect();
-    let mut found = Vec::new();
-    if query.is_empty() {
-        return found;
-    }
-    let units = units(term, by);
-    for (i, &unit) in units.iter().enumerate().rev() {
-        let up = units.len() - 1 - i;
-        let (chars, cols) = text(term, unit);
-        let chars: Vec<char> = chars.into_iter().map(|c| if fold { c.to_lowercase().next().unwrap_or(c) } else { c }).collect();
-        let mut i = 0;
-        while i + query.len() <= chars.len() {
-            if chars[i..i + query.len()] == query[..] {
-                let end = cols.get(i + query.len()).copied().unwrap_or(cols[i + query.len() - 1] + 1);
-                found.push(Match { line: up, col: cols[i], len: end - cols[i] });
-                if found.len() == MOST {
-                    return found;
-                }
-                i += query.len();
-            } else {
-                i += 1;
-            }
-        }
-    }
-    found
 }
 
 /// Whether row `up` has cells of a prompt's mark.
@@ -345,14 +312,18 @@ mod tests {
         t
     }
 
+    fn found(t: &Term<VoidListener>, query: &str, by: Lines) -> Vec<(usize, u16, u16)> {
+        crate::find::find(t, query, Default::default(), by).matches.iter().map(|m| (m.line, m.col, m.len)).collect()
+    }
+
     const P: &str = "\x1b]133;A\x07$ \x1b]133;B\x07";
 
     #[test]
     fn found_in_the_history_too_and_by_case_when_asked() {
         let t = term(b"needle 1\r\nNeedle 2\r\na\r\nb\r\nc\r\nd\r\n\xed\x95\x9cneedle");
-        let all: Vec<_> = find(&t, "needle", Lines::Rows).iter().map(|m| (m.line, m.col, m.len)).collect();
+        let all = found(&t, "needle", Lines::Rows);
         assert_eq!(all, [(0, 2, 6), (5, 0, 6), (6, 0, 6)], "after a wide character, the column it is drawn in");
-        assert_eq!(find(&t, "Needle", Lines::Rows).len(), 1);
+        assert_eq!(found(&t, "Needle", Lines::Rows).len(), 1);
     }
 
     #[test]
@@ -444,8 +415,8 @@ mod tests {
     #[test]
     fn joined_lines_are_found_across_their_wrap_and_counted_as_one() {
         let t = term(b"x\r\n0123456needle\r\ny");
-        assert!(find(&t, "needle", Lines::Rows).is_empty(), "split by the wrap");
-        let joined: Vec<_> = find(&t, "needle", Lines::Joined).iter().map(|m| (m.line, m.col, m.len)).collect();
+        assert!(found(&t, "needle", Lines::Rows).is_empty(), "split by the wrap");
+        let joined = found(&t, "needle", Lines::Joined);
         assert_eq!(joined, [(1, 7, 6)]);
         assert_eq!(row_below(&t, 1, Lines::Joined), 1, "the joined line's lowest row");
         assert_eq!(row_below(&t, 2, Lines::Joined), 3);

@@ -217,7 +217,14 @@ impl View {
                 let caret = words[..words.find('▏').unwrap_or(words.len())].trim_end_matches(preedit).to_owned();
                 let key = |local| self.shared.config.keys.short_of_local(local);
                 let (older, newer) = (key(bindings::Local::FindOlder), key(bindings::Local::FindNewer));
-                let right = lang::hints(&[(older.as_deref(), t.find_older), (newer.as_deref(), t.find_newer), (Some("Esc"), t.close)]);
+                let (regex, case) = (key(bindings::Local::FindRegex), key(bindings::Local::FindCase));
+                let right = lang::hints(&[
+                    (older.as_deref(), t.find_older),
+                    (newer.as_deref(), t.find_newer),
+                    (regex.as_deref(), t.find_regex),
+                    (case.as_deref(), t.find_case),
+                    (Some("Esc"), t.close),
+                ]);
                 Context { words, right, tone: Tone::Plain, caret: Some(caret) }
             }
             Line::Upload => {
