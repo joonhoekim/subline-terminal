@@ -29,6 +29,9 @@ pub fn without_place(mut bytes: Vec<u8>) -> Result<Cleaned, &'static str> {
         png(&bytes)
     } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         webp(&bytes)
+    } else if bytes.get(4..12) == Some(b"ftypcrx ") {
+        // A camera's raw format, which has its place where the others have none.
+        return Ok(Cleaned::Other(bytes));
     } else if bytes.get(4..8) == Some(b"ftyp") || tiff_order(&bytes).is_some() {
         overwrite(&mut bytes).map(|()| bytes)
     } else {
@@ -272,7 +275,10 @@ fn entries(tiff: &[u8], order: Order, at: usize) -> Option<impl Iterator<Item = 
     Some((0..count).map(move |i| at + 2 + i * 12))
 }
 
-/// Overwrites the coordinates the TIFF structure `tiff` points to.
+/// The words of IPTC in a TIFF, which can name the place, and Photoshop's block that has them too.
+const WORDS: [u16; 2] = [0x83bb, 0x8649];
+
+/// Overwrites the coordinates the TIFF structure `tiff` points to, and its [`WORDS`].
 fn no_gps(tiff: &mut [u8]) {
     let Some(order) = tiff_order(tiff) else { return };
     let mut directory = order.u32(tiff, 4);
@@ -287,8 +293,28 @@ fn no_gps(tiff: &mut [u8]) {
             {
                 forget(tiff, order, gps as usize);
             }
+            if order.u16(tiff, *entry).is_some_and(|tag| WORDS.contains(&tag)) {
+                erase(tiff, order, *entry);
+            }
         }
         directory = order.u32(tiff, at + 2 + all.len() * 12);
+    }
+}
+
+/// Overwrites what the entry at `entry` points to, when that is not in the entry itself.
+fn erase(tiff: &mut [u8], order: Order, entry: usize) {
+    let size = match order.u16(tiff, entry + 2) {
+        Some(3 | 8) => 2,
+        Some(4 | 9 | 11) => 4,
+        Some(5 | 10 | 12) => 8,
+        _ => 1,
+    };
+    let len = order.u32(tiff, entry + 4).map_or(0, |count| (count as usize).saturating_mul(size));
+    if (5..=VALUE).contains(&len)
+        && let Some(value) = order.u32(tiff, entry + 8).map(|at| at as usize)
+        && let Some(value) = value.checked_add(len).and_then(|end| tiff.get_mut(value..end))
+    {
+        value.fill(0);
     }
 }
 
@@ -296,19 +322,7 @@ fn no_gps(tiff: &mut [u8]) {
 fn forget(tiff: &mut [u8], order: Order, at: usize) {
     let Some(all) = entries(tiff, order, at) else { return };
     for entry in all.collect::<Vec<_>>() {
-        let size = match order.u16(tiff, entry + 2) {
-            Some(3 | 8) => 2,
-            Some(4 | 9 | 11) => 4,
-            Some(5 | 10 | 12) => 8,
-            _ => 1,
-        };
-        let len = order.u32(tiff, entry + 4).map_or(0, |count| (count as usize).saturating_mul(size));
-        if (5..=VALUE).contains(&len)
-            && let Some(value) = order.u32(tiff, entry + 8).map(|at| at as usize)
-            && let Some(value) = value.checked_add(len).and_then(|end| tiff.get_mut(value..end))
-        {
-            value.fill(0);
-        }
+        erase(tiff, order, entry);
         tiff[entry..entry + 12].fill(0);
     }
     // A directory with nothing in it is an error to some readers: it says its version alone.
@@ -426,6 +440,17 @@ mod tests {
     }
 
     #[test]
+    fn a_tiff_loses_the_words_that_can_name_the_place() {
+        for tag in WORDS {
+            let mut tiff = b"MM\0\x2a\0\0\0\x08\0\x01".to_vec();
+            tiff.extend(tag.to_be_bytes());
+            tiff.extend(b"\0\x07\0\0\0\x05\0\0\0\x1a\0\0\0\0Seoulpixels");
+            let out = cleaned(&tiff);
+            assert!(!has(&out, b"Seoul") && out.ends_with(b"\0\0\0\0\0pixels"), "{tag:x}");
+        }
+    }
+
+    #[test]
     fn a_file_made_to_mislead_ends_in_an_answer() {
         // Directories that point at themselves, past the end, and at more than there is.
         for second in [&b"\0\0\0\x08"[..], b"\xff\xff\xff\xff", b"\0\0\0\x0a"] {
@@ -443,7 +468,7 @@ mod tests {
 
     #[test]
     fn a_file_of_another_kind_stays_as_it_is() {
-        for other in [&b""[..], b"text +37.5665+126.9780/", b"GIF89a", b"\xff\xd8", b"RIFF1234WAVE"] {
+        for other in [&b""[..], b"text +37.5665+126.9780/", b"GIF89a", b"\xff\xd8", b"RIFF1234WAVE", b"\0\0\0\x18ftypcrx \0\0\0\x01"] {
             assert_eq!(without_place(other.to_vec()), Ok(Cleaned::Other(other.to_vec())));
         }
     }
