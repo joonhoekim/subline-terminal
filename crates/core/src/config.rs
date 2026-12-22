@@ -462,6 +462,12 @@ pub(crate) const KNOBS: &[Knob] = &[
         "Asks before pasting text of more than one line (Enter pastes, any other key does not): unbracketed, when the program has not turned bracketed paste on and each line would run; multiline, always; never",
     ),
     knob(
+        "remote.upload_limit",
+        field!(Number 1.0, 4096.0, 50.0: upload_limit),
+        "MB",
+        "The largest file copied to another machine when it is pasted into or dropped on a session there (remote HOST), megabytes of 1024 KB",
+    ),
+    knob(
         "notify.command_after",
         field!(Number 0.0, 3600.0, 5.0: command_after),
         "s",
@@ -677,6 +683,8 @@ pub struct Config {
     pub(crate) start: StartOn,
     pub(crate) shift_enter_newline: bool,
     pub(crate) paste_confirm: PasteConfirm,
+    /// Mebibytes.
+    pub(crate) upload_limit: f32,
     pub(crate) hint_style: hints::Style,
     pub(crate) hint_color: hints::Tint,
     /// Times the text's size.
@@ -769,6 +777,7 @@ impl Default for Config {
             start: StartOn::Recent,
             shift_enter_newline: true,
             paste_confirm: PasteConfirm::Unbracketed,
+            upload_limit: 100.0,
             hint_style: hints::Style::Box,
             hint_color: hints::Tint::Yellow,
             line_height: 1.3,

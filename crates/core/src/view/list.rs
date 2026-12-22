@@ -153,6 +153,9 @@ impl View {
     /// Ends session `name`, or removes it when it has ended. A pane that shows it goes on once
     /// the list has come without it ([`View::list_came`]).
     pub(super) fn kill(&mut self, name: String) {
+        if self.away() {
+            return self.untyped();
+        }
         self.conns.window.send(&Request::named(name, Act::Kill));
     }
 }

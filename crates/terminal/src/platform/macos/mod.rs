@@ -307,9 +307,8 @@ impl App {
             }
             Effect::Paste(_) => {
                 let board = NSPasteboard::generalPasteboard();
-                if let Some(source) = view::picture(&board)
-                    && source.paste(&mut w.view, None)
-                {
+                let sources = view::attached(&board, w.view.on_another_machine());
+                if crate::attachment::paste_all(sources, &mut w.view, None) {
                     return;
                 }
                 // Safety: the pasteboard type is AppKit's constant.

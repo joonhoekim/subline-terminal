@@ -788,6 +788,7 @@ Opening connections:
 - In a window the window's connection is opened with `connect_or_start` of the protocol crate (it starts the daemon or has it hot restarted), and the panes' connections after it with `connect`. Both take the session environment (`SessionEnv`) and tell it on that connection.
 - It is the same when attaching again: the window's connection is opened first and the panes' connections after it. When any one cannot be opened, those opened are dropped and it is all opened again from the start at the next tick (every 0.5 seconds). It does not wait, so the window takes input and draws during that time.
 - While opening again, the window's context line shows "Connecting to the daemon again". When it still cannot open after 10 seconds, the window is closed.
+- A window on another machine's daemon does not close and opens the connections on a thread, for as long as it takes. Its panes wait for the list of sessions before they attach ([Sessions on another machine](remote.md#when-the-connection-is-lost)).
 - A pane that attached again sends `Attach` to its session, and the focused pane sends `Focus` too. A `Cwd` whose answer did not come before the loss is dropped.
 - In the core tests it is a pair of sockets.
 

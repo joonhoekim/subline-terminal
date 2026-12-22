@@ -235,10 +235,20 @@ It is done in this order.
 ### Selection and copying
 
 - `v` starts selecting by the character, `V` by the row. While selecting, the same key ends the selection and the other key changes the unit. `o` goes to the other end of the selection.
-- `y` or Enter copies and leaves. When nothing is selected, it copies the character at the cursor.
+- `y` or Enter copies and leaves. `Y` copies without the indentation the lines share. When nothing is selected, it copies the character at the cursor.
 - Esc ends the selection. Pressed once more, it ends the mode.
 - A place is remembered as a row counted upward from the bottom row of the screen, and a column. So a selection can be longer than the screen.
 - On copying, the daemon is asked for the text of those rows (`Request::TextRows`). The window cuts it at the columns, and the lines the terminal wrapped are joined again.
+
+### Copying without the shared indentation
+
+Code and answers of agents are often shown indented as a whole, and pasted elsewhere they carry that indentation. The right-click menu's [Copy without indentation], the action `copy-without-indent` and `Y` while selecting with the keyboard drop it.
+
+- It is an action of its own, not a setting: the same selection is wanted one way or the other each time, and `copy` always copies what is selected. The menu shows it only when the selected lines share some indentation. It has no default key, and one can be given in `[keys]`.
+- What a line is indented by beyond the shared part is kept. Blank lines do not count.
+- When the selection begins inside the first line's indentation, that line counts from its own first column. When it begins after words, or in a row that carries on a wrapped line, the first line stays as it is and does not count.
+- Indentation is counted in columns, a tab as the columns it takes. When the lines move by whole tab stops (8 columns), the tabs left over stay tabs. Otherwise they become spaces.
+- The primary selection is what was selected, indentation included.
 
 ### What it does not have
 
@@ -251,6 +261,8 @@ It is done in this order.
 
 ## Pasting a picture
 
-Pasting a clipboard picture or dropping a picture file into a local session inserts its path without pressing Enter. The pane keeps up to four recent pictures within 64 MiB of pixels. Right-click hides a thumbnail. Enter or Esc clears them. Paths in program output never trigger a file read.
+Pasting a clipboard picture or dropping a picture file into a local session inserts its path without pressing Enter. The pane keeps up to four recent pictures within 64 MiB of pixels. Right-click hides a thumbnail. Enter or Esc clears them. Paths in program output never trigger a file read. A PNG written for a clipboard picture is removed after 7 days, when the next one is written.
+
+On a window on another machine files of any kind are copied there first ([Sessions on another machine](remote.md#pasting-and-dropping-files)).
 
 A plain left click on a thumbnail or a picture cell in the focused pane opens the viewer before mouse reporting. The viewer shares the pixels as they were when clicked. Later output cannot replace them. It takes the keys, pointer and pinch until dismissed.

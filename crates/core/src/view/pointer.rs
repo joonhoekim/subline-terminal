@@ -96,11 +96,19 @@ impl PointerState {
 }
 
 impl View {
-    /// A press on a pane's context line gives it the keys.
+    /// A press on a pane's context line gives it the keys, and at the right of one that says how
+    /// far files are gives them up; on the window's saying that the
+    /// machine is not attached to, it is tried again.
     pub(super) fn context_press(&mut self, at: (f64, f64)) {
         let lines = self.context_lines(&self.arrangement());
-        if let Some(ShownLine { pane: Some(id), .. }) = lines.iter().find(|l| self.inside(at, l.labels[0].rect)) {
+        if let Some(ShownLine { pane: Some(id), labels, .. }) = lines.iter().find(|l| self.inside(at, l.labels[0].rect)) {
+            let cancels = self.pane_line(*id) == Some(context::Line::Upload) && labels.get(2).is_some_and(|l| self.inside(at, l.rect));
             self.focus_pane(*id);
+            if cancels {
+                self.cancel_upload(*id);
+            }
+        } else if self.window_line() == Some(context::Line::Lost) {
+            self.attach_again(true);
         }
     }
 
@@ -189,8 +197,14 @@ impl View {
             items.push(context_menu::Item::Reply(link.to_owned()));
         }
         let pane = self.pane();
-        if pane.selection.zip(pane.screen.as_ref()).is_some_and(|(sel, s)| !sel.text(s).is_empty()) {
-            items.push(context_menu::Item::Copy);
+        if let Some((sel, screen)) = pane.selection.zip(pane.screen.as_ref()) {
+            let text = sel.text(screen);
+            if !text.is_empty() {
+                items.push(context_menu::Item::Copy);
+            }
+            if sel.text_without_indent(screen) != text {
+                items.push(context_menu::Item::CopyWithoutIndent);
+            }
         }
         items.extend([context_menu::Item::Paste, context_menu::Item::NewWindow]);
         if !self.slc_mode() {
@@ -270,6 +284,10 @@ impl View {
             Some(context_menu::Item::Copy) => {
                 let (pane, shared) = self.parts();
                 pane.copy_selection(shared);
+            }
+            Some(context_menu::Item::CopyWithoutIndent) => {
+                let (pane, shared) = self.parts();
+                pane.copy_without_indent(shared);
             }
             Some(context_menu::Item::Paste) => self.paste_clipboard(),
             Some(context_menu::Item::NewWindow) => self.pane_mut().ask_cwd(CwdFor::NewWindow),

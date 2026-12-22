@@ -5,10 +5,18 @@
 use std::{
     io,
     path::{Path, PathBuf},
+    sync::{Arc, mpsc},
     time::Instant,
 };
 
-use subline_terminal_proto::{self as proto, Request, env::SessionEnv};
+use subline_terminal_proto::{
+    self as proto, Request,
+    env::SessionEnv,
+    remote::{
+        Again, Refusal, Signs,
+        upload::{self, Content, Progress, Trouble},
+    },
+};
 
 use super::Effect;
 
@@ -52,6 +60,25 @@ pub trait Connector {
 
     /// The connection to `host` let go: it ends once nothing uses it ([`proto::remote::let_go`]).
     fn let_go(&self, host: &str);
+
+    /// What opens `count` connections to `host`'s daemon again after they were lost, run on a
+    /// thread of its own; `asked`, when the user asked for it, who then may be asked in turn.
+    /// One that knows this machine alone refuses.
+    fn attacher(&self, host: &str, _count: usize, _asked: bool) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
+        let refusal = Refusal::Failed(format!("{host} is not attached to from here"));
+        Box::new(move || Err(refusal))
+    }
+
+    /// What tells cheaply that `host` may be reached again.
+    fn signs(&self, _host: &str) -> Signs {
+        Signs::default()
+    }
+
+    /// What copies files to `host`, run on a thread of its own ([`upload::send`]).
+    fn sender(&self, host: &str, _files: Vec<Content>, _limit: u64, _progress: Arc<Progress>) -> Box<dyn FnOnce() -> Result<Vec<String>, Trouble> + Send> {
+        let trouble = Trouble::Refused(String::new(), format!("{host} is not attached to from here"));
+        Box::new(move || Err(trouble))
+    }
 }
 
 /// The daemon of a window on the desktop: the window's connection starts it when none answers
@@ -88,6 +115,20 @@ impl Connector for Daemon {
             eprintln!("subline-terminal: the connection to {host} is not let go: {err}");
         }
     }
+
+    fn attacher(&self, host: &str, count: usize, asked: bool) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
+        let host = host.to_owned();
+        Box::new(move || proto::remote::attach(&host, count, asked))
+    }
+
+    fn signs(&self, host: &str) -> Signs {
+        Signs::of(host)
+    }
+
+    fn sender(&self, host: &str, files: Vec<Content>, limit: u64, progress: Arc<Progress>) -> Box<dyn FnOnce() -> Result<Vec<String>, Trouble> + Send> {
+        let host = host.to_owned();
+        Box::new(move || upload::send(&host, &files, limit, &progress))
+    }
 }
 
 /// What opens the connections and how many it has opened, the window's own, and until when
@@ -96,8 +137,11 @@ pub(super) struct Conns {
     opener: Opener,
     /// The window's own connection: the list, and what is done to sessions not shown.
     pub(super) window: Conn,
-    /// The daemon went and no connection is open: until when they are tried again.
+    /// This machine's daemon went and no connection is open: until when they are tried again.
+    /// Another machine's is `View::lost`'s.
     pub(super) reconnecting: Option<Instant>,
+    /// Why no connection can be opened now: another machine's daemon is not attached to.
+    pub(super) cut: Option<String>,
 }
 
 struct Opener {
@@ -108,6 +152,10 @@ struct Opener {
 impl Opener {
     fn open(&mut self, kind: ConnKind, env: &SessionEnv, out: &mut Vec<Effect>) -> io::Result<Conn> {
         let stream = self.connector.connect(kind, env)?;
+        self.hold(stream, out)
+    }
+
+    fn hold(&mut self, stream: proto::Stream, out: &mut Vec<Effect>) -> io::Result<Conn> {
         let reader = stream.try_clone()?;
         self.made += 1;
         let id = ConnId(self.made);
@@ -122,12 +170,62 @@ impl Conns {
     pub(super) fn new(connector: Box<dyn Connector>, env: &SessionEnv, out: &mut Vec<Effect>) -> io::Result<Self> {
         let mut opener = Opener { connector, made: 0 };
         let window = opener.open(ConnKind::Window, env, out)?;
-        Ok(Self { opener, window, reconnecting: None })
+        Ok(Self { opener, window, reconnecting: None, cut: None })
     }
 
     /// A pane's connection, its sessions started in `env`: the window is asked to read it.
     pub(super) fn open_pane(&mut self, env: &SessionEnv, out: &mut Vec<Effect>) -> io::Result<Conn> {
-        self.opener.open(ConnKind::Pane, env, out)
+        // Not tried: it would hold the window up for as long as ssh takes to give up.
+        match &self.cut {
+            Some(why) => Err(io::Error::other(why.clone())),
+            None => self.opener.open(ConnKind::Pane, env, out),
+        }
+    }
+
+    /// The connections opened again ([`Connector::attacher`]) taken: the first is the window's,
+    /// the others the panes'. The window is asked to read them.
+    pub(super) fn adopt(&mut self, streams: Vec<proto::Stream>, out: &mut Vec<Effect>) -> io::Result<Vec<Conn>> {
+        let before = out.len();
+        let held = streams.into_iter().map(|stream| self.opener.hold(stream, out)).collect::<io::Result<Vec<_>>>();
+        let mut held = held.inspect_err(|_| out.truncate(before))?.into_iter();
+        self.window = held.next().ok_or_else(|| io::Error::other("no connection was opened"))?;
+        Ok(held.collect())
+    }
+
+    pub(super) fn signs(&self, host: &str) -> Signs {
+        self.opener.connector.signs(host)
+    }
+
+    pub(super) fn attach_again(&mut self, host: &str, panes: usize, asked: bool, out: &mut Vec<Effect>) -> io::Result<Apart<Result<Again, Refusal>>> {
+        let work = self.opener.connector.attacher(host, panes + 1, asked);
+        self.apart(work, out)
+    }
+
+    pub(super) fn send_files(
+        &mut self,
+        host: &str,
+        files: Vec<Content>,
+        limit: u64,
+        progress: Arc<Progress>,
+        out: &mut Vec<Effect>,
+    ) -> io::Result<Apart<Result<Vec<String>, Trouble>>> {
+        let work = self.opener.connector.sender(host, files, limit, progress);
+        self.apart(work, out)
+    }
+
+    /// `work` done on a thread of its own. The window hears its end as a connection's
+    /// (`Effect::Listen`), and what it came to is there then.
+    fn apart<T: Send + 'static>(&mut self, work: Box<dyn FnOnce() -> T + Send>, out: &mut Vec<Effect>) -> io::Result<Apart<T>> {
+        let (ours, theirs) = proto::Stream::pair()?;
+        let (gives, comes) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = gives.send(work());
+            drop(theirs);
+        });
+        self.opener.made += 1;
+        let id = ConnId(self.opener.made);
+        out.push(Effect::Listen(id, ours));
+        Ok(Apart { id, comes })
     }
 
     /// The window's connection opened again and `panes` more, their sessions started in `env`:
@@ -185,6 +283,19 @@ impl Conns {
     }
 }
 
+/// Work on a thread of its own: the number its end is heard under, and what it came to.
+pub(super) struct Apart<T> {
+    pub(super) id: ConnId,
+    comes: mpsc::Receiver<T>,
+}
+
+impl<T> Apart<T> {
+    /// What it came to, once its end was heard; none when it ended without.
+    pub(super) fn came(&self) -> Option<T> {
+        self.comes.try_recv().ok()
+    }
+}
+
 /// A connection to the daemon, or one closed: what is sent on it then goes nowhere.
 pub(super) struct Conn {
     id: ConnId,
@@ -207,6 +318,10 @@ impl Conn {
         if let Some(stream) = &mut self.stream {
             let _ = proto::write(stream, request);
         }
+    }
+
+    pub(super) fn is_open(&self) -> bool {
+        self.stream.is_some()
     }
 
     /// Closed: its reader ends, and what it read is no longer this window's.

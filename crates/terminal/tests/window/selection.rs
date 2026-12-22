@@ -49,6 +49,34 @@ fn pasting_goes_in_brackets_when_asked() {
 }
 
 #[test]
+fn lines_are_copied_without_the_indentation_they_share() {
+    let Some((rig, win)) = shell("indent") else { return };
+    rig.type_text("clear; printf '\\tif a\\n\\t\\tb\\n\\n\\tend\\n'\n");
+    let s = win.until("the lines", |s| Win::lines(s).iter().any(|l| l.trim() == "end") && Win::at_prompt(s));
+    let row = Win::lines(&s).iter().position(|l| l.trim() == "if a").unwrap();
+    // Four rows by the keys: the prompt is on the row below them.
+    rig.chord(&[key::CTRL, key::SHIFT, key::SPACE]);
+    rig.type_text("kVkkk");
+    win.until("the rows selected", |s| s["select"].is_object() || !s["context"].is_null());
+    rig.shot("indent-keys");
+    rig.type_text("Y");
+    win.until("copied by the keys", |s| s["copied"] == "if a\n\tb\n\nend\n");
+
+    // The same with the mouse, from inside the first line's indentation, by the menu.
+    rig.point(Win::cell(&s, row, 2));
+    rig.button(true);
+    rig.point(Win::cell(&s, row + 1, 5));
+    rig.point(Win::cell(&s, row + 3, 12));
+    rig.button(false);
+    win.until("the lines selected", |s| s["selection"].as_str().is_some_and(|t| t.contains("end")));
+    rig.right_click(Win::cell(&s, row + 1, 5));
+    let m = win.until("the menu", |s| !s["menu"].is_null());
+    rig.shot("indent-menu");
+    rig.click(menu_item(&m, "들여쓰기 없이 복사"));
+    win.until("copied by the menu", |s| s["copied"] == "if a\n\tb\n\nend");
+}
+
+#[test]
 fn select_all_then_copy() {
     let Some((rig, win)) = shell("all") else { return };
     rig.type_text("echo one; echo two\n");

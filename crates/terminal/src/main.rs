@@ -142,6 +142,8 @@ Another machine
                                               which remote starts
   proxy                                       the other machine's end of a connection: joins
                                               standard input and output to the daemon
+  proxy --check | --receive                   how long the machine has been up; a file a window
+                                              sends, kept in the temporary folder, and its path
 
 A phone's browser
   serve [--input] [--listen ADDRESS[:PORT]] [--origin URL]...
@@ -411,6 +413,16 @@ fn main() {
         ["remote", host, "--relay"] => proto::remote::relay(host).map(done).map_err(Into::into),
         ["remote", host, rest @ ..] if !host.starts_with('-') => cli::remote::run(host, rest),
         ["proxy"] => proto::remote::proxy().map(done).map_err(Into::into),
+        ["proxy", "--check"] => {
+            proto::remote::check();
+            Ok(0)
+        }
+        ["proxy", "--receive"] => proto::remote::upload::receive(&mut std::io::stdin().lock())
+            .map(|path| {
+                println!("{}", path.display());
+                0
+            })
+            .map_err(|err| format!("the file is not kept: {err}").into()),
         ["daemon", "restart", rest @ ..] => match options(rest, &[Opt::flag(&["--end-sessions"])]).filter(|o| o.rest.is_empty()) {
             Some(o) if o.has("--end-sessions") => daemon::end_sessions().map(done),
             Some(_) => daemon::restart().map(done),

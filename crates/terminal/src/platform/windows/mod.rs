@@ -173,9 +173,11 @@ impl App {
             // The view keeps the primary selection itself (`Primary::Kept`).
             Effect::Primary(_) => {}
             Effect::Paste(_) => {
-                if let Some(pic) = clipboard::picture(self.hwnd)
-                    && pic.paste(&mut self.view, None)
-                {
+                let mut sources = if self.view.on_another_machine() { clipboard::files(self.hwnd) } else { Vec::new() };
+                if sources.is_empty() {
+                    sources.extend(clipboard::picture(self.hwnd));
+                }
+                if crate::attachment::paste_all(sources, &mut self.view, None) {
                     return;
                 }
                 if let Some(text) = clipboard::get(self.hwnd) {
@@ -701,7 +703,7 @@ fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
             Some(0)
         }
         WM_DROPFILES => {
-            use windows_sys::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
+            use windows_sys::Win32::UI::Shell::{DragFinish, DragQueryPoint, HDROP};
             let drop = wparam as HDROP;
             if sheet::modal() {
                 // Safety: WM_DROPFILES transfers the handle to the window.
@@ -709,18 +711,16 @@ fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
                 return Some(0);
             }
             let mut point = POINT::default();
-            // Safety: WM_DROPFILES supplies the handle. Query its first path into a sized buffer before releasing the handle.
-            let path = unsafe {
-                let len = DragQueryFileW(drop, 0, std::ptr::null_mut(), 0);
-                let mut path = vec![0u16; len as usize + 1];
-                let n = DragQueryFileW(drop, 0, path.as_mut_ptr(), len + 1);
+            // Safety: WM_DROPFILES supplies the handle, which is released after its last use.
+            let files = unsafe {
+                let files = clipboard::files_of(drop);
                 DragQueryPoint(drop, &mut point);
                 DragFinish(drop);
-                String::from_utf16(&path[..n as usize]).ok()?
+                files
             };
             with_app(|app| {
                 let at = (point.x as f64 / app.scale, point.y as f64 / app.scale);
-                crate::attachment::Source::File(path.into()).paste(&mut app.view, Some(at));
+                crate::attachment::paste_all(files, &mut app.view, Some(at));
             })
             .map(|()| 0)
         }

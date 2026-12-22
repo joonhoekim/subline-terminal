@@ -164,7 +164,12 @@ impl View {
         // window on another machine (and that it connects again), an icon on this machine's.
         let remote = match &self.machine {
             Some(host) => {
-                let again = if self.conns.reconnecting.is_some() { format!(" · {}", lang::t().remote_again) } else { String::new() };
+                let t = lang::t();
+                let again = match () {
+                    _ if !self.away() => String::new(),
+                    _ if self.trying() => format!(" · {}", t.remote_again),
+                    _ => format!(" · {}", t.remote_lost),
+                };
                 let text = format!("⇄ {host}{again}");
                 let rect = Rect::new(lead + step, 0.0, width(&text) + 2.0 * cw, h);
                 let accent = if self.styled() { ui.accent } else { p.rgb(proto::Color::Indexed(12)) };
