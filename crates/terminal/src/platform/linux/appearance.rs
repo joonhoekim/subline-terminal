@@ -8,7 +8,7 @@ use smithay_client_toolkit::reexports::calloop::channel::Sender;
 use subline_terminal_core::config::Appearance;
 use zbus::{
     MatchRule,
-    blocking::{Connection, MessageIterator, connection::Builder},
+    blocking::{Connection, MessageIterator, connection::Builder, fdo::DBusProxy},
     message,
     zvariant::{OwnedValue, Value},
 };
@@ -38,25 +38,51 @@ pub fn watch(changes: Sender<Appearance>) -> Appearance {
 
 fn follow(first: &mpsc::Sender<Appearance>, changes: &Sender<Appearance>) -> zbus::Result<()> {
     let bus = Builder::session()?.method_timeout(WITHIN).build()?;
-    // Before it is read: a change in between is not missed.
+    // Before it is read: a change in between is not missed. A portal that starts late, or again,
+    // may have another mode than was read.
+    let signals = MessageIterator::from(&bus);
     let changed = MatchRule::builder().msg_type(message::Type::Signal).interface(SETTINGS)?.member("SettingChanged")?.path(PATH)?.add_arg(NAMESPACE)?.build();
-    let signals = MessageIterator::for_match_rule(changed, &bus, Some(8))?;
+    let started = MatchRule::builder().msg_type(message::Type::Signal).sender("org.freedesktop.DBus")?.member("NameOwnerChanged")?.add_arg(SERVICE)?.build();
+    let rules = DBusProxy::new(&bus)?;
+    rules.add_match_rule(changed)?;
+    rules.add_match_rule(started)?;
     match now(&bus) {
         Ok(mode) => {
             let _ = first.send(mode);
             let _ = changes.send(mode);
         }
-        // One that starts later tells of its changes all the same.
-        Err(err) => eprintln!("subline-terminal: the desktop's light or dark mode is not known: {err}"),
+        Err(err) => {
+            // The window need not wait for one that is not there.
+            let _ = first.send(Appearance::Unknown);
+            eprintln!("subline-terminal: the desktop's light or dark mode is not known: {err}");
+        }
     }
     for signal in signals {
-        let body = signal?.body();
-        let Ok((namespace, key, value)) = body.deserialize::<(String, String, Value<'_>)>() else { continue };
-        if namespace == NAMESPACE && key == KEY && changes.send(mode_of(&value)).is_err() {
+        let signal = signal?;
+        if signal.message_type() == message::Type::Signal
+            && let Some(mode) = told(&bus, &signal)
+            && changes.send(mode).is_err()
+        {
             break;
         }
     }
     Ok(())
+}
+
+/// The mode a signal tells of: a change of it, or a portal that has started.
+fn told(bus: &Connection, signal: &zbus::Message) -> Option<Appearance> {
+    let (header, body) = (signal.header(), signal.body());
+    match header.member()?.as_str() {
+        "SettingChanged" => {
+            let (namespace, key, value) = body.deserialize::<(String, String, Value<'_>)>().ok()?;
+            (namespace == NAMESPACE && key == KEY).then(|| mode_of(&value))
+        }
+        "NameOwnerChanged" => {
+            let (name, _, owner) = body.deserialize::<(String, String, String)>().ok()?;
+            if name == SERVICE && !owner.is_empty() { now(bus).ok() } else { None }
+        }
+        _ => None,
+    }
 }
 
 fn now(bus: &Connection) -> zbus::Result<Appearance> {

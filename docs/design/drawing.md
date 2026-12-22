@@ -119,7 +119,7 @@ When `ui.font` names an installed family, labels such as the top bar and pane ti
 | --- | --- | --- |
 | macOS | The app's and the view's `effectiveAppearance`. The nearer of Aqua and Dark Aqua (high contrast is one of the two as well) | The view's `viewDidChangeEffectiveAppearance` |
 | Windows | `AppsUseLightTheme` in the registry key `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`. 0 is dark mode; no value is not known | Read again at every `WM_SETTINGCHANGE` |
-| Linux | `color-scheme` of `org.freedesktop.appearance`, told by the XDG desktop portal on the session bus (`org.freedesktop.portal.Settings`). 1 is dark mode and 2 is light mode; any other value, and no portal, is not known | The portal's signal `SettingChanged` |
+| Linux | `color-scheme` of `org.freedesktop.appearance`, told by the XDG desktop portal on the session bus (`org.freedesktop.portal.Settings`). 1 is dark mode and 2 is light mode; any other value, and no portal, is not known | The portal's signal `SettingChanged`. Read again when the portal starts |
 
 ## Choosing a colour
 

@@ -119,7 +119,7 @@
 | --- | --- | --- |
 | macOS | 앱과 뷰의 `effectiveAppearance`. Aqua와 Dark Aqua 가운데 가까운 쪽(고대비도 그 둘 가운데 하나다) | 뷰의 `viewDidChangeEffectiveAppearance` |
 | Windows | 레지스트리 `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`의 `AppsUseLightTheme`. 0이면 어두운 모드, 값이 없으면 모른다 | `WM_SETTINGCHANGE`를 받을 때마다 다시 읽는다 |
-| Linux | 세션 버스의 XDG 데스크톱 포털(`org.freedesktop.portal.Settings`)이 알리는 `org.freedesktop.appearance`의 `color-scheme`. 1이면 어두운 모드, 2면 밝은 모드, 그 밖의 값과 포털이 없는 것은 모르는 것이다 | 포털의 시그널 `SettingChanged` |
+| Linux | 세션 버스의 XDG 데스크톱 포털(`org.freedesktop.portal.Settings`)이 알리는 `org.freedesktop.appearance`의 `color-scheme`. 1이면 어두운 모드, 2면 밝은 모드, 그 밖의 값과 포털이 없는 것은 모르는 것이다 | 포털의 시그널 `SettingChanged`. 포털이 시작하면 다시 읽는다 |
 
 ## 색 고르기
 

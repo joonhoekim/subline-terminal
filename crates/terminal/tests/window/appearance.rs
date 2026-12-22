@@ -37,3 +37,19 @@ fn the_window_takes_the_desktops_mode_and_follows_it() {
     portal.emit_signal(None::<&str>, PATH, SETTINGS, "SettingChanged", &told).unwrap();
     background(&win, "the light theme", "fbfaf7");
 }
+
+#[test]
+fn a_portal_that_starts_after_the_window_or_again_is_asked() {
+    let Some(mut rig) = Rig::start("appearance-late") else { return };
+    let Some(bus) = Bus::start(&rig) else { return };
+    rig.configure("[colors]\ntheme = \"paper\"\ntheme_dark = \"golden-tree-dark\"\n");
+    let win = rig.open_in(env!("CARGO_BIN_EXE_subline-terminal").as_ref(), &["new", "s"], &[("DBUS_SESSION_BUS_ADDRESS", &bus.address)]);
+    let background = |what: &str, colour: &str| drop(win.until(what, |s| s["background"] == colour));
+    background("no portal yet", "fbfaf7");
+    let start = |mode| bus.service("org.freedesktop.portal.Desktop", |built| built.serve_at(PATH, Portal(mode)).unwrap());
+    let portal = start(1);
+    background("the dark theme", "13271b");
+    portal.close().unwrap();
+    let _portal = start(LIGHT);
+    background("the light theme", "fbfaf7");
+}
