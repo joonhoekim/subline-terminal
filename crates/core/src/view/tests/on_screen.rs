@@ -788,3 +788,22 @@ fn a_notch_of_the_wheel_moves_as_the_settings_say_apart_for_the_history_and_for_
     rig.pointer(at(0, 0), notch);
     assert_eq!(rig.inputs().len(), 2, "arrows to a full-screen program");
 }
+
+#[test]
+fn the_cursor_blinks_as_the_settings_say_until_the_program_chooses_a_shape() {
+    let (mut rig, _) = pointed(config::Config { cursor_blink: true, ..alone() }, &["$ "], Modes::default());
+    rig.view.focus(true);
+    let shaped = |shape| {
+        let mut s = screen(&["$ "], Modes::default());
+        s.cursor.shape = shape;
+        Notice::Screen(s)
+    };
+    rig.notice(shaped(CursorShape::Default));
+    rig.view.blink();
+    assert!(!rig.view.blink_on, "off half the time");
+    rig.notice(shaped(CursorShape::Block));
+    rig.view.blink();
+    assert!(rig.view.blink_on, "the program's own steady block, shown at once");
+    rig.view.blink();
+    assert!(rig.view.blink_on);
+}

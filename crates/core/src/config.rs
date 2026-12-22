@@ -177,6 +177,16 @@ choice! {
 }
 
 choice! {
+    /// The cursor's shape where the program chose none.
+    pub(crate) enum CursorStyle {
+        #[default]
+        Block = "block",
+        Beam = "beam",
+        Underline = "underline",
+    }
+}
+
+choice! {
     /// The click that opens a link.
     pub(crate) enum LinkClick {
         #[default]
@@ -462,6 +472,25 @@ pub(crate) const KNOBS: &[Knob] = &[
         "The color of hints' labels and boxes: one of the color theme's named colors, so it follows the theme",
     ),
     knob(
+        "text.minimum_contrast",
+        field!(Number 1.0, 21.0, 0.5: minimum_contrast),
+        ":1",
+        "The least contrast between a program's text and what is behind it: text closer than that is drawn lighter or darker until it reads (4.5 is the usual least for text, 7 for small text). 1 leaves the colors as the program chose them. Pictures, block characters and powerline shapes keep theirs",
+    ),
+    knob(
+        "cursor.style",
+        field!(Choice CursorStyle: cursor_style),
+        "",
+        "The cursor's shape where the program chose none, as at most shells' prompts. A program that chooses one (an editor's insert mode) keeps its own",
+    ),
+    knob("cursor.blink", field!(Bool: cursor_blink), "", "Blink the cursor where the program chose no shape of its own"),
+    knob(
+        "cursor.opacity",
+        field!(Number 0.1, 1.0, 0.05: cursor_opacity),
+        "",
+        "How solid the cursor is drawn: 1 covers what is behind it, less lets it show through",
+    ),
+    knob(
         "scroll.lines",
         field!(Number 1.0, 50.0, 1.0: scroll_lines),
         "rows",
@@ -726,6 +755,11 @@ pub struct Config {
     pub(crate) shift_enter_newline: bool,
     pub(crate) paste_confirm: PasteConfirm,
     pub(crate) strip_hidden: bool,
+    /// WCAG's ratio; 1 leaves every colour as it is.
+    pub(crate) minimum_contrast: f32,
+    pub(crate) cursor_style: CursorStyle,
+    pub(crate) cursor_blink: bool,
+    pub(crate) cursor_opacity: f32,
     /// Rows a notch of the wheel moves in the history, and steps it sends a program.
     pub(crate) scroll_lines: f32,
     pub(crate) scroll_program_lines: f32,
@@ -826,6 +860,10 @@ impl Default for Config {
             shift_enter_newline: true,
             paste_confirm: PasteConfirm::Unbracketed,
             strip_hidden: true,
+            minimum_contrast: 1.0,
+            cursor_style: CursorStyle::Block,
+            cursor_blink: false,
+            cursor_opacity: 1.0,
             scroll_lines: 3.0,
             scroll_program_lines: 3.0,
             copy_on_select: false,
@@ -1032,6 +1070,23 @@ impl Config {
             Some(Value::String(s)) => s,
             value => value.map(|v| v.to_string()).unwrap_or_default(),
         })
+    }
+
+    /// How a program's screen is drawn where the program leaves it to the window.
+    pub(crate) fn look(&self) -> crate::scene::Look {
+        use subline_terminal_proto::CursorShape;
+        let cursor = match self.cursor_style {
+            CursorStyle::Block => CursorShape::Block,
+            CursorStyle::Beam => CursorShape::Beam,
+            CursorStyle::Underline => CursorShape::Underline,
+        };
+        crate::scene::Look { contrast: self.minimum_contrast, cursor, opacity: self.cursor_opacity }
+    }
+
+    /// Whether `cursor` blinks: as the program asked, else as the settings do where it chose
+    /// no shape.
+    pub(crate) fn blinks(&self, cursor: &subline_terminal_proto::Cursor) -> bool {
+        cursor.blinking || (self.cursor_blink && cursor.shape == subline_terminal_proto::CursorShape::Default)
     }
 
     /// What a session an agent started waits at is left to the user.

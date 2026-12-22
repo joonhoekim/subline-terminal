@@ -589,8 +589,11 @@ impl View {
 
     /// Every BLINK: a blinking cursor's phase.
     pub fn blink(&mut self) {
-        if self.focused && self.pane().screen.as_ref().is_some_and(|s| s.cursor.blinking && s.cursor.visible) {
+        if self.focused && self.pane().screen.as_ref().is_some_and(|s| s.cursor.visible && self.shared.config.blinks(&s.cursor)) {
             self.blink_on = !self.blink_on;
+            self.changed();
+        } else if !std::mem::replace(&mut self.blink_on, true) {
+            // It stopped blinking while it was off.
             self.changed();
         }
     }

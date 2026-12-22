@@ -89,6 +89,12 @@ When `ui.font` names an installed family, labels such as the top bar and pane ti
 
 - Selected text and the text of a match are drawn in whichever of the text's own colour and the colour theme's background has the higher contrast (WCAG) on the colour behind it at that place (the selection colour, the colour that marks a match).
 
+## The least contrast of text
+
+- Text whose contrast (WCAG) with what is behind it is lower than `text.minimum_contrast` is mixed with white or black, no further than it takes to have that contrast. Text lighter than what is behind it tries white first. When neither gets there, it is drawn in whichever of white and black has the higher contrast.
+- Shapes that fill a cell (block characters, box drawing, powerline) and pictures are left alone. Their colours are not text to read but surfaces that join the background of the next cell.
+- With 1 (the default) nothing is computed.
+
 ## Colour themes and the OS's light or dark mode
 
 - Three keys set the colour theme: `colors.theme`, `colors.theme_light` and `colors.theme_dark`.

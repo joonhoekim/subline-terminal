@@ -280,6 +280,7 @@ impl View {
         }
         let focused = self.focused && !(self.sidebar.focused && (over.side.is_some() || over.panel.is_some())) && self.sidebar.browse.is_none();
         let composed = |at: TypingAt| if typing == at { self.ime.preedit.as_str() } else { "" };
+        let look = self.shared.config.look();
         let panes = dressed
             .iter()
             .zip(placed)
@@ -300,6 +301,7 @@ impl View {
                     box_color: hint.1,
                     pictures: &self.panes.all[&d.id].pictures,
                     pictured: d.live,
+                    look: if here && paged { scene::Look::default() } else { look },
                 }
             })
             .collect();

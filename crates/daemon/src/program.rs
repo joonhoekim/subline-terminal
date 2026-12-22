@@ -18,9 +18,9 @@ use alacritty_terminal::{
     grid::{Dimensions, Scroll},
     sync::FairMutex,
     term::{Config, test::TermSize},
-    vte::ansi::{Processor, StdSyncHandler},
+    vte::ansi::{CursorStyle, Processor, StdSyncHandler},
 };
-use subline_terminal_proto::{self as proto, Size, Status};
+use subline_terminal_proto::{self as proto, Size, Status, settings::HISTORY};
 
 #[cfg(unix)]
 use crate::hot_restart::{SavedLife, SavedPictures, SavedProgram};
@@ -32,12 +32,17 @@ use crate::{
     ids::Source,
     pictures::Pictures,
     pty, scan,
+    screen::UNCHOSEN,
     session::now_ms,
     sync::locked,
     tap::Tap,
 };
 
-const HISTORY: usize = 10_000;
+/// How the daemon's terminals are set, with a history of `rows`.
+pub(crate) fn configured(rows: usize) -> Config {
+    let default_cursor_style = CursorStyle { shape: UNCHOSEN, blinking: false };
+    Config { scrolling_history: rows, kitty_keyboard: true, default_cursor_style, ..Config::default() }
+}
 
 /// What a program tells the daemon: its terminal's events, and what was found in its output.
 pub(crate) enum Ev {
@@ -228,8 +233,7 @@ impl Program {
     /// A program that is not read: an empty terminal of `size`, and how it ended.
     pub(crate) fn ended_with(source: Source, size: Size, events: &Events, code: Option<i32>) -> Self {
         let proxy = Proxy { source, events: events.clone() };
-        let config = Config { scrolling_history: HISTORY, kitty_keyboard: true, ..Config::default() };
-        let term = Term::new(config, &TermSize::new(size.cols as usize, size.rows as usize), proxy);
+        let term = Term::new(configured(HISTORY), &TermSize::new(size.cols as usize, size.rows as usize), proxy);
         Self {
             source,
             term: Arc::new(FairMutex::new(term)),
