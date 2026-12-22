@@ -172,9 +172,14 @@ fn a_watcher_is_told_each_request_and_how_it_ended_through_a_hot_restart() {
         hot_restart(&daemon);
         wait("the hook holding on under its number", || pending(&daemon).iter().any(|p| p["id"] == number).then_some(()));
     }
-    daemon.run_in(lead, &["answer", &number.to_string(), "allow"]).unwrap();
-    assert_eq!(decision(hook)["behavior"], "allow");
-    // Over and back between the two daemons, when the watcher was there before the hook.
-    let last = std::iter::repeat_with(|| watch.next()).find(|e| e["event"] == "over" && !e["how"].is_null()).unwrap();
-    assert_eq!((&last["id"], &last["how"]), (&number, &json!("allowed")));
+    // Told of another, the watcher is with the new daemon: what ends before that, it does not
+    // know how. The first may be over and back until then, when the watcher was there before
+    // the hook.
+    let other = asks(&daemon, member, "Bash", &json!({ "command": "y" }));
+    let second = std::iter::repeat_with(|| watch.next()).find(|e| e["event"] == "pending" && e["id"] != number).unwrap();
+    for (number, hook) in [(&number, hook), (&second["id"], other)] {
+        daemon.run_in(lead, &["answer", &number.to_string(), "allow"]).unwrap();
+        assert_eq!(decision(hook)["behavior"], "allow");
+        assert_eq!(watch.next(), json!({ "event": "over", "id": number, "how": "allowed" }));
+    }
 }
