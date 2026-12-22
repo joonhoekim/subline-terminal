@@ -475,6 +475,33 @@ fn text_the_user_did_not_send_is_told_of_before_it_is_typed_over() {
 }
 
 #[test]
+fn words_go_with_the_file_before_them_and_not_with_text_typed_at_the_desk_since() {
+    let s = Served::start("after", &["--input"]);
+    let d = s.pair(&s.token());
+    s.cli(&["run", "-d", "--name", "cat", "--", "cat"]);
+    let of = s.session("cat");
+    let mut user = s.daemon.client();
+    user.send(Request::Attach { name: "cat".into(), size: Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 } });
+    user.sessions();
+    let attach = || {
+        let put = s.post("/api/input", Some(&d), &json!({ "session": of, "text": "/a.jpg", "paste": true }));
+        assert_eq!(put.status, 200);
+        put.json()["used"].as_u64().unwrap()
+    };
+    let words = |text: &str, used: u64| s.post("/api/input", Some(&d), &json!({ "session": of, "text": text, "enter": true, "after": used }));
+    assert_eq!(words(" is this", attach()).status, 200);
+    s.shows("cat", "/a.jpg is this");
+
+    let used = attach();
+    // Sent at the desk, where another text is begun.
+    user.send(Request::Input("\r".into()));
+    user.send(Request::Input("half a thought".into()));
+    user.sessions();
+    assert_eq!(words("and this", used).json(), json!({ "refused": "draft" }));
+    assert!(!s.cli(&["capture", "cat"]).contains("and this"));
+}
+
+#[test]
 fn typing_takes_both_the_server_and_the_device_that_may() {
     let mut s = Served::start("read", &[]);
     let key = json!({ "session": 1, "key": "enter" });
