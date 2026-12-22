@@ -1,6 +1,7 @@
 //! A web offer is plain text and a short OSC 8 link. Only the local command
 //! writes the cache. Terminal output cannot name a file for the window to read.
 
+pub mod grab;
 mod reply;
 pub use reply::Question;
 

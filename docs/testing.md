@@ -174,9 +174,13 @@ Use the [response example](guide.md#sending-a-response). Verify that changing th
 
 On Linux, `cargo test -p subline-terminal --bin subline-terminal chromium::tests::browser_click -- --ignored` checks that an installed browser changes pixels in response to a click. It uses a temporary profile and an in-memory page. Use compositor input to test routing through the whole window. The probe sends input straight to the terminal core.
 
+`browser_pick`, run the same way, picks elements on pages from a local server: under a strict Content-Security-Policy, in shadow roots and frames, and in pages that mimic a development build. The window tests in `web.rs` pick with the compositor's pointer and keys and check what the session receives. They are skipped when no Chromium or Chrome is on PATH. A browser for one run comes from `nix shell nixpkgs#chromium`. They share a font list in `target/tmp/web-fonts`, because a browser that builds one in an empty home can start too late for the viewer.
+
+macOS has no automatic test for picking. Pick in a separate page and in an inline one, scroll while the mode is on, and check Esc, **Copy** and pasting into a program with and without bracketed paste.
+
 ## probe
 
-When a window is opened with a socket path in `$SUBLINE_TERMINAL_PROBE`, the window listens on that socket. It answers each connection with one line and closes it. When the one line `state` is written to a connection, it answers at once with the window's state as one line of JSON. A connection that nothing is written to gets the state after a wait of 0.1 seconds. The state holds each pane's session, rectangle, rows and columns and scroll, the focus, the layout's tree and the sidebar's state.
+When a window is opened with a socket path in `$SUBLINE_TERMINAL_PROBE`, the window listens on that socket. It answers each connection with one line and closes it. When the one line `state` is written to a connection, it answers at once with the window's state as one line of JSON. A connection that nothing is written to gets the state after a wait of 0.1 seconds. The state holds each pane's session, rectangle, rows and columns and scroll, the focus, the layout's tree and the sidebar's state. On Linux `page` is what the web viewer's bar says over a loaded page, empty when it says nothing, and `null` without one.
 
 Input is put in with a line, on every platform. It goes to the view past the window system and is answered `ok`, or with what was wrong with the line:
 

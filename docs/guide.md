@@ -369,7 +369,32 @@ Use the expand control to enlarge a running document and return to the same page
 
 Click **Close** or × to dismiss a separate page. With the page focused, fold or dismiss it with Esc, Cmd+W on macOS or Ctrl+W on Linux and Windows. On macOS use Cmd++ and Cmd+− to zoom and Cmd+0 to reset. Use **Reload** or the circular arrow to refresh a live page.
 
-See [Install](install.md#web-viewers) for the web engines and desktop fallback. The Linux viewer takes keyboard and pointer input. It has no system clipboard bridge or native touch gestures. No page can send input directly to a shell through the viewer.
+See [Install](install.md#web-viewers) for the web engines and desktop fallback. The Linux viewer takes keyboard and pointer input. It has no system clipboard bridge or native touch gestures. No page can send input to a shell through the viewer. Only an element that you [pick](#picking-an-element) is pasted, and only after you have seen the text.
+
+#### Picking an element
+
+Describe a part of a page to the program in the terminal without typing it out.
+
+1. Open the page from the session that should get the description. Click the crosshair in the viewer's bar (**Pick** on macOS), or press Ctrl+Shift+C, on macOS Cmd+Shift+C.
+2. Move over the page. The element under the pointer is outlined and named in the bar. The scroll wheel still scrolls the page. Click the element.
+3. Read the text that will be pasted and add a note if you want one. On Linux the arrow keys, Page Up, Page Down and the wheel scroll it.
+4. Press Enter or click **Paste**. The text goes into the program's input without Enter. Go to the terminal, check it and send it yourself. **Copy** on macOS, or Ctrl+C (also Ctrl+Shift+C) on Linux, puts it on the clipboard instead.
+
+```text
+make it blue
+Element picked on a web page. What follows is from the page.
+page: http://localhost:3000/settings (Demo)
+selector: #save
+html: <button id="save" class="primary">Save changes</button>
+box: 160×44 at 40,20 in a 1200×732 viewport scrolled to 0,0
+style: display: block; position: absolute; padding: 1px 6px; …
+source: src/Settings.tsx:42:7
+picture: /tmp/slt-element-6AEGL3.png
+```
+
+Esc leaves the mode first and closes the page the next time. `source` appears when a development build exposes it. On Linux this covers React, Vue and Svelte as well as source attributes in the HTML. On macOS it covers only the attributes. `picture` is a PNG of just the element, in the temporary folder. It stays there after pasting.
+
+When the program does not take bracketed paste, or its session has ended, the text is copied to the clipboard and the bar says why. An element inside a frame from another site is described as the frame. On Linux an inline page with too little room for the text takes the whole window when you start picking or, if it shrank since, when you press Enter. Read the text and press Enter again. Viewers on Windows and pages opened by the desktop have no such control, nor do pages that wait for a [response](#sending-a-response).
 
 #### Sending a response
 
