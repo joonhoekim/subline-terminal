@@ -61,7 +61,7 @@ impl Terminal {
         })?;
         match ended.code {
             Some(0) => serde_json::from_str(&ended.out).map_err(|e| Trouble::Unknown(e.into())),
-            Some(_) => Err(Trouble::Said(said(ended.error.trim_start_matches("Error: "), "it failed"))),
+            Some(_) => Err(Trouble::Said(said(ended.error.trim_start_matches("slc: "), "it failed"))),
             None => Err(Trouble::Unknown(io::Error::other("it was ended"))),
         }
     }

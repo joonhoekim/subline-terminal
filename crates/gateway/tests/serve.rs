@@ -860,7 +860,7 @@ fn work_starts_only_from_a_device_that_may_and_only_as_slc_lists_it() {
         r##"case "$*" in
   'phone projects --json') echo '[{"id":"ab12","project":"shop","agent":"claude"}]' ;;
   'phone start ab12 --json --branch fix/cart') cat > told; echo "${SUBLINE_TERMINAL_ID-none}" > session; echo '{"session":12,"notes":["Setup command not run"]}' ;;
-  *) echo "Error: no such project http://x/#pair=secret" >&2; exit 1 ;;
+  *) echo "slc: no such project http://x/#pair=secret" >&2; exit 1 ;;
 esac"##,
     );
     let s = Served::with("work", &["--input", "--start"], slc);
@@ -895,7 +895,7 @@ esac"##,
     ] {
         let refused = s.post("/api/start", Some(&d), &wrong);
         assert_eq!(refused.status, status, "{wrong}");
-        assert!(!refused.body.contains("secret"), "{}", refused.body);
+        assert!(!refused.body.contains("secret") && !refused.body.contains("slc: "), "{}", refused.body);
     }
     s.gateway(&["revoke", "1"]);
     assert_eq!(s.post("/api/start", Some(&d), &work).status, 401);

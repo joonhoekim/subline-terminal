@@ -321,7 +321,7 @@ const SLC = String.raw`#!/bin/sh
 case "$*" in
   "phone projects --json") echo '[{"id":"a1","project":"~/work/shop","agent":"claude"},{"id":"b2","project":"~/work/a-site-with-a-very-long-name-that-goes-on/web","agent":"codex"}]' ;;
   "phone start a1 --json --branch fix/cart") sleep 1; text=$(cat); subline-terminal run -d --name shop -- sh -c 'echo "> $1"; exec sleep 600' sh "$text" >&2; id=$(subline-terminal ls --json | grep -o '"id": *[0-9]*\|"name": *"[^"]*"' | grep -B1 '"shop"' | tr -dc 0-9); echo "{\"session\":$id,\"notes\":[\"Setup command not run: approve it on the computer\"]}" ;;
-  *) echo "Error: that is no longer allowed. Look at the list again" >&2; exit 1 ;;
+  *) echo "slc: that is no longer allowed. Look at the list again" >&2; exit 1 ;;
 esac`;
 
 /** Pictures and files on their way to a session, and work that begins. */
