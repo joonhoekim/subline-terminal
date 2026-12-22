@@ -17,7 +17,7 @@
 - 연동은 세션의 셸이 bash(파일 이름이 `bash`)이고 인자 없이 띄울 때만 붙는다. Windows에서는 PowerShell(`pwsh`, `powershell`)에도 붙는다. 설정의 `shell`에 인자를 주었으면 붙이지 않는다.
 - 프로그램을 준 세션(`run`, 프로그램 바꾸기)에는 붙이지 않는다([세션과 데몬](sessions.ko.md)).
 - bash에는 데몬이 소켓 폴더에 쓴 파일을 `--rcfile`로 준다. 그 파일은 사용자의 `~/.bashrc`를 먼저 읽고 그 뒤에 연동을 읽는다. macOS와 Windows에서는 `~/.bashrc` 대신 로그인 bash가 읽는 파일을 먼저 읽는다([macOS](macos.ko.md)).
-- 스크립트는 `TERM_PROGRAM`이 `subline-terminal`일 때만 무엇을 한다.
+- 스크립트는 `TERM_PROGRAM`이 `subline-terminal+kitty`이거나 이전 값인 `subline-terminal`일 때 동작한다. ssh 래퍼는 이전 값을 유지한다.
 - 명령의 시작(`133;C`), 걸린 시간, 프롬프트 다시 그리기는 bash 5 이상에서만 된다. 그보다 옛 bash(macOS의 `/bin/bash` 3.2)는 프롬프트 표시, 폴더, 명령의 종료 코드를 알린다.
 - 옛 bash에는 PS0가 없어 명령이 시작한 때를 모른다. 명령이 돌았는지는 프롬프트의 명령 번호(`\#`)가 앞 프롬프트의 것과 다른지로 알고, 달라졌을 때만 프롬프트 앞에 `133;D;코드`를 쓴다. 빈 줄이나 Ctrl-C로 버린 줄 뒤에는 쓰지 않는다.
 - `subline-terminal shell-integration bash|powershell`은 연동 스크립트를 찍는다.

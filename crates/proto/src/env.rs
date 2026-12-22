@@ -5,6 +5,10 @@ use std::path::PathBuf;
 
 use crate::SessionId;
 
+/// Some programs look for the graphics protocol in TERM_PROGRAM instead of
+/// querying the terminal. Keep TERM on the widely available xterm terminfo.
+pub const TERM_PROGRAM: &str = "subline-terminal+kitty";
+
 /// The settings' `shell` in the environment a client sends, for the daemon to start sessions
 /// with; never in a session's own.
 pub const SHELL_VAR: &str = "SUBLINE_TERMINAL_SHELL";

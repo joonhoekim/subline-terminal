@@ -1,4 +1,4 @@
-if ($env:TERM_PROGRAM -eq 'subline-terminal' -and -not $global:__st_on) {
+if (($env:TERM_PROGRAM -cin 'subline-terminal', 'subline-terminal+kitty') -and -not $global:__st_on) {
     $global:__st_on = $true
     $global:__st_own = $function:prompt
     function global:prompt {

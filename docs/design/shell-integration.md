@@ -17,7 +17,7 @@ The daemon does not remember a command's result separately. It puts the place of
 - The integration is added only when the session's shell is bash (its file name is `bash`) and is started without arguments. On Windows it is also added to PowerShell (`pwsh`, `powershell`). When the settings' `shell` gives arguments, it is not added.
 - It is not added to a session given a program (`run`, changing the program) ([Sessions and the daemon](sessions.md)).
 - bash is given, with `--rcfile`, a file the daemon wrote in the socket folder. That file reads the user's `~/.bashrc` first and the integration after it. On macOS and Windows it first reads the files a login bash reads, in place of `~/.bashrc` ([macOS](macos.md)).
-- The script does something only when `TERM_PROGRAM` is `subline-terminal`.
+- The script accepts `TERM_PROGRAM=subline-terminal+kitty` and the earlier `subline-terminal` value, which the ssh wrapper still uses.
 - A command's start (`133;C`), the time taken and drawing the prompt again work only in bash 5 or later. An older bash (macOS's `/bin/bash` 3.2) tells the prompt marks, the folder and a command's exit code.
 - An old bash has no PS0, so the time a command started is not known. Whether a command ran is known by whether the prompt's command number (`\#`) differs from the previous prompt's, and only when it differs is `133;D;code` written before the prompt. It is not written after an empty line or a line discarded with Ctrl-C.
 - `subline-terminal shell-integration bash|powershell` prints the integration script.

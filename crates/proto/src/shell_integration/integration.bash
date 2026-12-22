@@ -1,4 +1,4 @@
-if [ "$TERM_PROGRAM" = subline-terminal ] && [ "${__st_on:-0}" -lt 5 ]; then
+if { [ "${TERM_PROGRAM:-}" = subline-terminal ] || [ "${TERM_PROGRAM:-}" = subline-terminal+kitty ]; } && [ "${__st_on:-0}" -lt 5 ]; then
     # Where a command starts, its time and the key to draw the prompt again need bash 5 (PS0,
     # EPOCHREALTIME, READLINE_LINE, ${var@P}): an older one (macOS's 3.2) has the marks of its
     # prompts, its folder and how each command ended.

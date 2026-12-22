@@ -82,7 +82,7 @@ impl Pty {
         set(&mut vars, subline_terminal_proto::env::ID_VAR, id.to_string().into());
         set(&mut vars, "TERM", "xterm-256color".into());
         set(&mut vars, "COLORTERM", "truecolor".into());
-        set(&mut vars, "TERM_PROGRAM", "subline-terminal".into());
+        set(&mut vars, "TERM_PROGRAM", subline_terminal_proto::env::TERM_PROGRAM.into());
         let found = found.to_string_lossy().into_owned();
         // alacritty writes the program into the command line as it is.
         let found = if found.contains(' ') { format!("\"{found}\"") } else { found };

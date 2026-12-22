@@ -151,7 +151,7 @@ impl Pty {
             .stderr(Stdio::from(slave))
             .env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor")
-            .env("TERM_PROGRAM", "subline-terminal")
+            .env("TERM_PROGRAM", subline_terminal_proto::env::TERM_PROGRAM)
             .env_remove("XDG_ACTIVATION_TOKEN")
             .env_remove("DESKTOP_STARTUP_ID");
         #[cfg(target_os = "macos")]

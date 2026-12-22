@@ -40,10 +40,47 @@ pub const REDRAW: &[u8] = b"\x1b[57400~";
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn only_the_two_subline_terminal_names_install_the_prompt_hooks() {
+        #[cfg(unix)]
+        let mut shell = {
+            let mut bash = Command::new("bash");
+            bash.env_remove("BASH_ENV").env_remove("__st_on").args(["--noprofile", "--norc", "-c"]);
+            bash.arg(format!("{BASH}\nif declare -F __st_prompt >/dev/null; then echo active; fi"));
+            bash
+        };
+        #[cfg(windows)]
+        let mut shell = {
+            let mut powershell = Command::new("powershell.exe");
+            powershell.args(["-NoProfile", "-NonInteractive", "-Command"]);
+            powershell.arg(format!("{POWERSHELL}\nif ($global:__st_on) {{ 'active' }}"));
+            powershell
+        };
+        for (program, expected) in [
+            ("subline-terminal", "active"),
+            (crate::env::TERM_PROGRAM, "active"),
+            ("subline-terminal+other", ""),
+            ("subline-terminal+kitty-extra", ""),
+            ("kitty", ""),
+        ] {
+            let output = match shell.env("TERM_PROGRAM", program).output() {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    eprintln!("skipped: {:?} not found", shell.get_program());
+                    return;
+                }
+                result => result.unwrap(),
+            };
+            assert!(output.status.success(), "{program}: {}", String::from_utf8_lossy(&output.stderr));
+            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected, "{program}");
+        }
+    }
 
     #[test]
     fn the_far_ends_bash_reads_what_a_login_bash_does_and_then_the_integration() {
         let command = ssh_command();
+        assert!(command.contains("exec env TERM_PROGRAM=subline-terminal bash "));
         let rc = command.split("<(echo ").nth(1).and_then(|rest| rest.split(' ').next()).expect("the file bash is given");
         assert!(rc.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b)), "nothing a shell would read as its own");
         assert_eq!(String::from_utf8(STANDARD.decode(rc).unwrap()).unwrap(), format!("{BASH_FAR_START}{BASH}"));

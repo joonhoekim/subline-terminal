@@ -51,7 +51,7 @@ fn a_session_takes_the_environment_of_the_client_that_starts_it() {
     a.send(Request::Environment(env.iter().map(|v| v.clone().into_bytes()).collect()));
     make(&mut a, Some("told"), Vec::new());
     a.send(Request::Input(line("echo \"<$FROM_DAEMON|$FROM_CLIENT|$TERM_PROGRAM>\"", "echo \"<%FROM_DAEMON%|%FROM_CLIENT%|%TERM_PROGRAM%>\"")));
-    a.until_text(&format!("<{}|mine|subline-terminal>", unset.0));
+    a.until_text(&format!("<{}|mine|subline-terminal+kitty>", unset.0));
     // A client that tells none: the daemon's own.
     let mut b = daemon.client();
     make(&mut b, Some("untold"), Vec::new());
