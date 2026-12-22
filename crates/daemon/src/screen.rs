@@ -331,6 +331,11 @@ pub fn unwrapped<T>(term: &Term<T>, lines: &[(Line, usize)], offset: usize, abov
     Screen { cols: width as u16, rows: height as u16, cells, cursor, modes: modes(term), offset, history, above: above as u16, links, scrolled: 0, images }
 }
 
+/// The shape a terminal's cursor has until the program chooses one: a shape no program can
+/// choose (DECSCUSR has the filled block, the underline and the beam), so that it tells the two
+/// apart.
+pub(crate) const UNCHOSEN: TermShape = TermShape::HollowBlock;
+
 fn cursor<T>(term: &Term<T>, col: u16, row: u16, shown: bool) -> Cursor {
     let style = term.cursor_style();
     Cursor {
@@ -339,6 +344,7 @@ fn cursor<T>(term: &Term<T>, col: u16, row: u16, shown: bool) -> Cursor {
         shape: match style.shape {
             TermShape::Underline => CursorShape::Underline,
             TermShape::Beam => CursorShape::Beam,
+            UNCHOSEN => CursorShape::Default,
             _ => CursorShape::Block,
         },
         visible: term.mode().contains(TermMode::SHOW_CURSOR) && style.shape != TermShape::Hidden && shown,

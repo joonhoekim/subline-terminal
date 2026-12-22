@@ -79,7 +79,7 @@ impl Daemon {
             }
             Act::Send { bytes, from } => self.send_to(client, id, bytes, from),
             Act::Read { by } => self.passed(id, by, MessageKind::Read),
-            Act::SetStatus(status) => self.set_status(id, status),
+            Act::SetStatus(status) => self.set_status(client, id, status),
             Act::Say(lines) => self.say(id, lines),
             Act::Kill => self.kill_listed(id),
             Act::Rename { to, numbered } => self.rename_to(client, id, to.trim(), numbered),
@@ -95,6 +95,13 @@ impl Daemon {
             Act::Arrange => self.ask_layout(client, id, |ticket| Notice::Arrange { ticket }),
             Act::Fold(folded) => self.fold_listed(id, folded),
             Act::Hold { unless_draft } => self.hold(client, id, unless_draft),
+            Act::Reset => {
+                if let Some(s) = self.session_mut(id) {
+                    s.program.reset_modes();
+                }
+                self.show_from_the_bottom(id);
+            }
+            Act::Mute(muted) => self.mute(id, muted),
             Act::Release => {
                 if let Some(s) = self.session_mut(id) {
                     s.released(client);
@@ -122,10 +129,11 @@ impl Daemon {
         self.reply(client, Notice::Held { taken, draft });
     }
 
-    /// What session `id`'s program says it is doing, in the list.
-    fn set_status(&mut self, id: SessionId, told: proto::Told) {
+    /// What session `id`'s program says it is doing through `client`, in the list.
+    fn set_status(&mut self, client: ClientId, id: SessionId, told: proto::Told) {
+        let pid = self.clients.get(&client).and_then(|c| c.pid);
         if let Some(s) = self.session_mut(id) {
-            s.told(told);
+            s.told(told, pid);
         }
         self.list_changed();
     }

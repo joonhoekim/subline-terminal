@@ -13,6 +13,7 @@ mod push;
 mod requests;
 mod sessions;
 mod tree;
+mod windows;
 
 #[cfg(unix)]
 use std::os::fd::RawFd;
@@ -62,6 +63,8 @@ pub(crate) struct Daemon {
     awaited_until: Option<u64>,
     settings: SettingsFile,
     awake: Awake,
+    memory: crate::memory::Watch,
+    windows: windows::Numbers,
     pushes: Pushes,
     /// When somebody was last known to be at a window, milliseconds since the Unix epoch.
     here_ms: u64,
@@ -91,6 +94,8 @@ impl Daemon {
             awaited_until: None,
             settings: SettingsFile::default(),
             awake: Awake::default(),
+            memory: crate::memory::Watch::start(),
+            windows: windows::Numbers::default(),
             pushes: Pushes::default(),
             here_ms: 0,
             trouble: None,
@@ -101,7 +106,9 @@ impl Daemon {
     pub(crate) fn show_changed(&mut self, changed: &HashSet<SessionId>) {
         let shown = self.clients.iter().filter(|(_, c)| c.session.is_some_and(|s| changed.contains(&s))).map(|(k, _)| *k).collect();
         self.show_each(shown);
+        let history = self.settings.now().history;
         for s in self.sessions.iter_mut().filter(|s| changed.contains(&s.id)) {
+            s.program.keep_history(history);
             self.stale |= s.look_at_tail() && s.program.said.is_none();
         }
     }
@@ -173,6 +180,15 @@ impl Daemon {
     fn show_each(&mut self, clients: Vec<ClientId>) {
         for client in clients {
             self.show(client);
+        }
+    }
+
+    /// What an agent that ended told of itself goes. One that was not in front writes nothing
+    /// as it ends, and nothing else has its session looked at.
+    fn look_at_agents(&mut self) {
+        let ended = self.sessions.iter_mut().filter_map(|s| s.program.agent_ended().then_some(())).count();
+        if ended > 0 {
+            self.list_changed();
         }
     }
 

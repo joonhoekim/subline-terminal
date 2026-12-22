@@ -2,6 +2,7 @@
 //! a program on a PTY whose output is read and understood here all the time; a client attached
 //! to it gets the screen it looks at and sends what is typed.
 
+mod agent;
 mod answers;
 mod attention;
 mod awake;
@@ -9,11 +10,13 @@ mod daemon;
 mod draft;
 mod dump;
 mod event_loop;
+mod find;
 #[cfg(unix)]
 mod hot_restart;
 mod ids;
 mod layouts;
 mod locks;
+mod memory;
 mod output;
 mod permissions;
 mod pictures;
@@ -21,6 +24,7 @@ mod program;
 #[cfg_attr(windows, path = "pty_windows.rs")]
 mod pty;
 mod push;
+mod returning;
 mod scan;
 mod screen;
 mod server;

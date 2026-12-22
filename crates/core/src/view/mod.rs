@@ -14,6 +14,7 @@ use subline_terminal_proto::{self as proto, Act, Activity, Notice, Request, Scre
 use crate::{
     bindings, color_themes, config, context_menu, find,
     font::Fonts,
+    hidden,
     keys::{self, Key, Keysym, Modifiers},
     lang, links, mouse, opener,
     palette::{Palette, Rgb},
@@ -39,7 +40,9 @@ mod effect;
 mod embedded;
 mod flow;
 mod folding;
+mod fresh;
 mod geometry;
+mod health;
 mod ime;
 mod input;
 mod link_previews;
@@ -88,7 +91,7 @@ use input::KeysTo;
 use list::ListChange;
 use opening::Opening;
 pub use page_pick::{PageOrigin, PageText};
-use pane::{CommandHistory, CwdFor, Follow, OutputTo, Pane, PaneId, Place};
+use pane::{CommandHistory, CwdFor, Follow, OutputTo, Pane, PaneId, Place, TextFor};
 use pointer::{By, Grab, PointerState, Target};
 use resize::Resizing;
 use roles::Part;
@@ -153,6 +156,11 @@ struct Shared {
     /// What the window's line says for a while: why something was not done, what a change to
     /// the panes did, a hint.
     told: Option<Told>,
+    /// How this window last looked for something: a find opened later looks so too.
+    find_by: proto::FindBy,
+    /// What the window calls itself on each of its connections, for the daemon to know them for
+    /// one window's.
+    window: u64,
 }
 
 /// Only paint changes during a transition. The first animation frame supplies the clock.
@@ -267,6 +275,7 @@ pub struct View {
     machine: Option<String>,
     /// How the window stands with that machine.
     link: lost::Link,
+    health: health::Health,
     /// A machine being reached to open a window on: the connection its answer comes on.
     reaching: Option<(ConnId, String)>,
     shown: Shown,
@@ -341,6 +350,8 @@ impl View {
             copied: None,
             selected: None,
             told: None,
+            find_by: proto::FindBy::default(),
+            window: std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), std::process::id()),
             config,
         };
         let env = shared.config.session_env();
@@ -366,6 +377,7 @@ impl View {
             slc: slc::Slc::new(machine.is_none()),
             machine,
             link: lost::Link::default(),
+            health: health::Health::default(),
             reaching: None,
             frames: 0,
             size,
@@ -570,6 +582,7 @@ impl View {
     pub fn tick(&mut self) {
         self.reconnect_now();
         self.tick_link();
+        self.tick_health();
         self.tick_uploads();
         self.reload();
         self.tell_presence();
@@ -592,8 +605,11 @@ impl View {
 
     /// Every BLINK: a blinking cursor's phase.
     pub fn blink(&mut self) {
-        if self.focused && self.pane().screen.as_ref().is_some_and(|s| s.cursor.blinking && s.cursor.visible) {
+        if self.focused && self.pane().screen.as_ref().is_some_and(|s| s.cursor.visible && self.shared.config.blinks(&s.cursor)) {
             self.blink_on = !self.blink_on;
+            self.changed();
+        } else if !std::mem::replace(&mut self.blink_on, true) {
+            // It stopped blinking while it was off.
             self.changed();
         }
     }
@@ -601,7 +617,7 @@ impl View {
     /// Whether the cursor shows now. One no longer blinking does, whatever its phase was: no
     /// [`Self::blink`] turns that again.
     pub(crate) fn cursor_on(&self) -> bool {
-        self.blink_on || !self.pane().screen.as_ref().is_some_and(|s| s.cursor.blinking)
+        self.blink_on || !self.pane().screen.as_ref().is_some_and(|s| self.shared.config.blinks(&s.cursor))
     }
 
     /// The modifiers held changed with no key or pointer event to say so: what fingers do next

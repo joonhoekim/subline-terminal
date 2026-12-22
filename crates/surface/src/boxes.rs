@@ -9,6 +9,13 @@ pub enum Shape {
     Tri([(f32, f32); 3]),
 }
 
+/// Whether a character is drawn for its shape and its colour rather than read: boxes, blocks,
+/// geometric triangles that end a bar, braille's dots, powerline's separators and the legacy
+/// computing blocks, whether they are drawn here or come from the font.
+pub fn is_drawing(c: char) -> bool {
+    matches!(c, '\u{2500}'..='\u{259f}' | '\u{25e2}'..='\u{25e5}' | '\u{2800}'..='\u{28ff}' | '\u{e0b0}'..='\u{e0d7}' | '\u{1cc00}'..='\u{1ceaf}' | '\u{1fb00}'..='\u{1fbff}')
+}
+
 /// No line, light, heavy, double.
 const N: u8 = 0;
 const L: u8 = 1;

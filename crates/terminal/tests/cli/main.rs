@@ -52,3 +52,4 @@ mod usage;
 #[cfg(unix)]
 mod wait;
 mod web;
+mod windows;

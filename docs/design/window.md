@@ -97,8 +97,16 @@ The window's line shows one thing: the first, in this order, of what is up in th
 2. While the list has the keys: a refusal, a question ("Sure? Once more"), the name being typed
 3. What the window tells for a moment: why something was not done ([Refused input](#refused-input)), the result of changing the panes, a hint
 4. That the connection to another machine is lost, and Enter to try again ([Sessions on another machine](remote.md#when-the-connection-is-lost)). A press on it tries again
-5. The preview (while a session chosen in the list is looked at)
-6. The key hints while the list has the keys
+5. That the daemon does not answer ([A daemon that does not answer](#a-daemon-that-does-not-answer))
+6. The preview (while a session chosen in the list is looked at)
+7. The key hints while the list has the keys
+
+### A daemon that does not answer
+
+- A daemon that has stopped takes what is typed and shows nothing, which cannot be told from a program that hangs. So the window's line says which it is.
+- When nothing has come from the daemon for 5 seconds the window asks it with `Request::Alive`, and when nothing comes within 10 seconds it says so. Anything that comes is an answer. A busy daemon answers requests in turn and sends screens, so it is not caught by this.
+- In a window on another machine the line names the machine and not its daemon: the network between may be what hangs.
+- Only a window with the focus asks. Time during which the window or the computer stood still is not counted.
 
 ### When the window's line and a pane's line overlap
 
@@ -174,7 +182,7 @@ What is done to the chosen command (the names in `[keys]`, the default keys):
 The settings page's groups:
 
 - Appearance keeps the edition beside the style, colour theme and fonts so the user can compare the complete design with its parts.
-- The settings are divided into groups (Appearance, Start, Programs, Colors, Window, Prompt, Agents, Language, Keys), and the Keys group is divided once more into [the categories of keys](keys.md#the-categories-of-keys). There are more than 100 keys, too many to choose from in one list without find.
+- The settings are divided into groups (Appearance, Start, Programs, Colors, Text and mouse, Window, Prompt, Agents, Language, Keys), and the Keys group is divided once more into [the categories of keys](keys.md#the-categories-of-keys). There are more than 100 keys, too many to choose from in one list without find.
 - When the page is wide (104 cells or more), the groups are lined up at the left and the list in the middle shows only the group of the chosen entry. In the Keys group it shows only the chosen entry's category.
 - The Keys group is unfolded only while one of its entries is chosen: its categories are lined up under Keys, indented, and the `▸` beside Keys becomes `▾`. When another group is chosen it is folded again and Keys is one line. There is no key or button of its own to fold and unfold it: it follows the chosen entry.
 - Each line has on its right how many entries it has. While searching, it is how many were found.

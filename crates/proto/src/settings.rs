@@ -77,6 +77,12 @@ pub const DONE_AFTER: f32 = 30.0;
 pub const AWAY_AFTER: f32 = 3.0;
 pub const AWAY_AFTER_RANGE: (f32, f32) = (1.0, 120.0);
 
+/// Rows of history a session keeps when the settings do not say (`scroll.history`), and the
+/// least and the most they may say. A row takes 24 bytes a column whatever is on it: 10,000 rows
+/// of 100 columns are 24 MB in each session that filled them.
+pub const HISTORY: usize = 10_000;
+pub const HISTORY_RANGE: (usize, usize) = (100, 100_000);
+
 #[cfg(test)]
 mod tests {
     use super::*;

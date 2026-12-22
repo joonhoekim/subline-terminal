@@ -21,7 +21,10 @@ impl Daemon {
             Request::HotRestart { program } => self.hot_restart_into(client, program),
 
             Request::Environment(vars) => self.environment(client, &vars),
-            Request::List => self.reply(client, Notice::Sessions(self.list())),
+            Request::List => {
+                self.look_at_agents();
+                self.reply(client, Notice::Sessions(self.list()));
+            }
             Request::Subscribe => self.subscribe(client),
             Request::Events => self.take_events(client),
             Request::RedrawPrompts => self.redraw_prompts(client),
@@ -44,7 +47,7 @@ impl Daemon {
             Request::Unwrap(on) => self.unwrap(client, on),
             Request::Focus(focused) => self.focus(client, focused),
             Request::Colors(colors) => self.colors(client, colors),
-            Request::Find { query } => self.find(client, &query),
+            Request::Find { query, by } => self.find(client, &query, by),
             Request::Prompts => self.prompts(client),
             Request::History => self.history(client),
             Request::CommandOutput { below } => self.command_output(client, below),
@@ -68,6 +71,10 @@ impl Daemon {
             Request::Push { title, text, from } => self.push(client, &title, &text, from),
             Request::Present(here) => self.present(client, here),
             Request::Raise { id, token } => self.raise(client, id, token),
+            Request::Window(token) => self.of_window(client, token),
+            Request::Windows => self.reply(client, Notice::Windows(self.list_windows())),
+            Request::RaiseWindow { number, token } => self.raise_window(client, number, token),
+            Request::Alive => self.reply(client, Notice::Alive),
         }
     }
 

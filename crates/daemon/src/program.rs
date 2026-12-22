@@ -18,26 +18,36 @@ use alacritty_terminal::{
     grid::{Dimensions, Scroll},
     sync::FairMutex,
     term::{Config, test::TermSize},
-    vte::ansi::{Processor, StdSyncHandler},
+    vte::ansi::{CursorStyle, Processor, StdSyncHandler},
 };
-use subline_terminal_proto::{self as proto, Size, Status};
+use subline_terminal_proto::{self as proto, Size, Status, settings::HISTORY};
 
 #[cfg(unix)]
 use crate::hot_restart::{SavedLife, SavedPictures, SavedProgram};
 use crate::{
-    answers,
+    agent, answers,
     draft::Draft,
     dump,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
     ids::Source,
     pictures::Pictures,
     pty, scan,
+    screen::UNCHOSEN,
     session::now_ms,
     sync::locked,
     tap::Tap,
 };
 
-const HISTORY: usize = 10_000;
+/// How the daemon's terminals are set, with a history of `rows`.
+pub(crate) fn configured(rows: usize) -> Config {
+    let default_cursor_style = CursorStyle { shape: UNCHOSEN, blinking: false };
+    Config { scrolling_history: rows, kitty_keyboard: true, default_cursor_style, ..Config::default() }
+}
+
+/// The main screen, no mouse, focus, colour scheme or size reports, no keys but the usual ones,
+/// the cursor shown and as the settings have it, plain text, wrapped and not inserted, ASCII,
+/// scrolling the whole screen with the cursor where it is.
+const RESET_MODES: &[u8] = b"\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1016l\x1b[?1004l\x1b[?2031l\x1b[?2048l\x1b[<99u\x1b[=0;1u\x1b[?1l\x1b>\x1b[?25h\x1b[0 q\x1b[?12l\x1b[0m\x1b[?7h\x1b[4l\x1b[20l\x1b(B\x1b)B\x1b*B\x1b+B\x0f\x1b[?6l\x1b7\x1b[r\x1b8";
 
 /// What a program tells the daemon: its terminal's events, and what was found in its output.
 pub(crate) enum Ev {
@@ -101,6 +111,8 @@ pub(crate) struct Program {
     pub(crate) kept: answers::Kept,
     /// The title it set, without a spinner ([`crate::session::listed_title`]).
     pub(crate) title: String,
+    /// Rows its history holds at most ([`Program::keep_history`]).
+    history: usize,
     /// Lines scrolled into the history so far (see [`scrolled`]).
     pub(crate) scrolled: u64,
     /// The name of the command it was started with ([`named`]); none when it is the shell a
@@ -112,6 +124,8 @@ pub(crate) struct Program {
     pub(crate) status: Option<(Status, i32)>,
     /// What told the status, and when its state became what it is.
     pub(crate) told_by: (proto::Teller, u64),
+    /// The agent whose hook told of it last, as far as it is known ([`agent::above`]).
+    pub(crate) agent: Vec<agent::Process>,
     /// When a hook last told that it took a prompt (0: a hook told of it, and of no prompt
     /// yet), and the process group in front then.
     pub(crate) taken: Option<(u64, i32)>,
@@ -129,6 +143,8 @@ pub(crate) struct Program {
     /// What the user typed into it and has not sent.
     pub(crate) draft: Draft,
     pub(crate) redraw: Redraw,
+    /// The kernel ended it for lack of memory.
+    pub(crate) out_of_memory: bool,
     pub(crate) life: Life,
 }
 
@@ -228,8 +244,7 @@ impl Program {
     /// A program that is not read: an empty terminal of `size`, and how it ended.
     pub(crate) fn ended_with(source: Source, size: Size, events: &Events, code: Option<i32>) -> Self {
         let proxy = Proxy { source, events: events.clone() };
-        let config = Config { scrolling_history: HISTORY, kitty_keyboard: true, ..Config::default() };
-        let term = Term::new(config, &TermSize::new(size.cols as usize, size.rows as usize), proxy);
+        let term = Term::new(configured(HISTORY), &TermSize::new(size.cols as usize, size.rows as usize), proxy);
         Self {
             source,
             term: Arc::new(FairMutex::new(term)),
@@ -237,11 +252,13 @@ impl Program {
             pictures: Arc::new(Mutex::new(Pictures::of_cells((size.cell_width, size.cell_height)))),
             kept: answers::Kept::default(),
             title: String::new(),
+            history: HISTORY,
             scrolled: 0,
             started_with: None,
             front: Front::default(),
             status: None,
             told_by: (proto::Teller::Command, 0),
+            agent: Vec::new(),
             taken: None,
             reports_waiting: false,
             dir: None,
@@ -251,7 +268,35 @@ impl Program {
             said_ms: 0,
             draft: Draft::default(),
             redraw: Redraw::No,
+            out_of_memory: false,
             life: Life::Ended(code),
+        }
+    }
+
+    /// Its history holds `rows` from now on. The rows it has stay when they are more, until they
+    /// are cleared: then it holds no more than those meanwhile. A full-screen program's screen
+    /// has no history, and hides how much there is: the next look after it is in time.
+    pub(crate) fn keep_history(&mut self, rows: usize) {
+        if rows == self.history {
+            return;
+        }
+        let mut term = self.term.lock();
+        let holds = rows.max(term.grid().history_size());
+        if holds != self.history && !alt_screen(&term) {
+            term.set_options(configured(holds));
+            self.history = holds;
+        }
+    }
+
+    /// The terminal's modes as a shell expects them, whatever a program left. Bracketed paste
+    /// stays: the shell at its prompt has asked for it.
+    pub(crate) fn reset_modes(&mut self) {
+        let mut term = self.term.lock();
+        feed(&mut term, RESET_MODES);
+        self.kept = answers::Kept::default();
+        let mut tap = locked(&self.tap);
+        if tap.any() {
+            tap.again(&self.dump(&term, dump::For::Client));
         }
     }
 
@@ -385,6 +430,7 @@ impl Program {
         self.life = Life::Ended(code);
         feed(&mut self.term.lock(), b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1004l\x1b[?2004l");
         (self.status, self.progress, self.notes, self.dir) = (None, None, Notes::default(), None);
+        self.agent.clear();
     }
 
     /// Ends it for good, its PTY hung up; the thread that waits the program out, when one does.
@@ -437,12 +483,28 @@ impl Program {
         bytes
     }
 
-    /// Looks at who is in front again: whether another program is.
+    /// Looks at who is in front again: whether another program is, or the agent that told of
+    /// itself ended.
     pub(crate) fn look_in_front(&mut self) -> bool {
-        match self.process() {
+        let ended = self.agent_ended();
+        let front = match self.process() {
             Some((pid, fd)) => self.in_front_now(pty::front_group(fd), pid),
             None => false,
+        };
+        front || ended
+    }
+
+    /// Whether the agent that told of itself has ended since. What was told while it ran goes
+    /// with it, also when its process group is still in front.
+    pub(crate) fn agent_ended(&mut self) -> bool {
+        if self.agent.is_empty() || agent::any_runs(&self.agent) {
+            return false;
         }
+        self.agent.clear();
+        self.reports_waiting = false;
+        self.notes = Notes::default();
+        (self.status, self.taken, self.dir, self.said, self.progress) = (None, None, None, None, None);
+        true
     }
 
     /// Process group `group` is in front now: whether another program is than was. What the
@@ -458,6 +520,7 @@ impl Program {
                 self.draft = Draft::default();
             }
             self.reports_waiting = false;
+            self.agent.clear();
             self.taken = self.taken.filter(|(_, g)| *g == group);
             let status_gone = self.status.take_if(|(_, g)| *g != group).is_some();
             if self.status.is_none() {
@@ -485,9 +548,10 @@ impl Program {
         self.set_status(status, by);
     }
 
-    /// A hook told of it, just after [`Program::tell`]: that it took a prompt, or of another
-    /// thing.
-    pub(crate) fn hook_told(&mut self, taken: bool) {
+    /// The hook `pid` told of it, just after [`Program::tell`]: that it took a prompt, or of
+    /// another thing.
+    pub(crate) fn hook_told(&mut self, taken: bool, pid: Option<u32>) {
+        self.agent = pid.zip(self.process()).map(|(pid, (own, _))| agent::above(pid, own)).unwrap_or_default();
         let before = self.taken.map_or(0, |(ms, _)| ms);
         self.taken = Some((if taken { now_ms() } else { before }, self.front.group));
     }
@@ -577,6 +641,8 @@ impl Program {
             SavedLife::Running { .. } => None,
         };
         let mut program = Self::ended_with(source, size, events, ended);
+        // As much as may come: the settings are gone by once it is all there.
+        program.keep_history(proto::settings::HISTORY_RANGE.1);
         feed(&mut program.term.lock(), &dump);
         program.kept = answers::Kept::in_dump(&dump);
         let cell = std::mem::replace(&mut *locked(&program.pictures), pictures.restored()).cell;

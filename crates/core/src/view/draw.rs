@@ -56,6 +56,7 @@ impl View {
         });
         bar.chain(preview)
             .chain(ids.iter().flat_map(|&id| self.scrollbar_labels(a, id)))
+            .chain(ids.iter().filter_map(|&id| self.fresh_line(a, id)))
             .chain(ids.iter().filter_map(|&id| self.badge(a, id)))
             .chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l))
             .chain(ids.iter().flat_map(|&id| self.history_body(a, id).into_iter().chain(self.history_rows(a, id).into_iter().flatten().flat_map(|r| r.labels))))
@@ -281,6 +282,7 @@ impl View {
         let focused = self.focused && !(self.sidebar.focused && (over.side.is_some() || over.panel.is_some())) && self.sidebar.browse.is_none();
         let cursor_on = self.cursor_on();
         let composed = |at: TypingAt| if typing == at { self.ime.preedit.as_str() } else { "" };
+        let look = self.shared.config.look();
         let panes = dressed
             .iter()
             .zip(placed)
@@ -301,6 +303,7 @@ impl View {
                     box_color: hint.1,
                     pictures: &self.panes.all[&d.id].pictures,
                     pictured: d.live,
+                    look: if here && paged { scene::Look::default() } else { look },
                 }
             })
             .collect();

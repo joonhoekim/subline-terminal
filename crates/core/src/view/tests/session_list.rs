@@ -477,7 +477,7 @@ fn a_session_in_the_sidebar_has_a_menu_to_rename_or_end_it() {
     // The right button on a running one: rename or end it.
     let at = on_side(&mut rig, "build");
     rig.pointer(at, Pointer::Press(Some(mouse::Button::Right)));
-    assert_eq!(menu_words(&rig), [t.rename_session, t.end_session, t.open_window, t.open_beside, t.show_here]);
+    assert_eq!(menu_words(&rig), [t.rename_session, t.end_session, t.open_window, t.open_beside, t.show_here, t.copy_name, t.copy_number, t.mute]);
     let end = rig.view.pointer.menu.as_ref().unwrap().items[1].1;
     rig.pointer(((end.x + 1.0) as f64 / 2.0, (end.y + 1.0) as f64 / 2.0), Pointer::Press(Some(mouse::Button::Left)));
     assert!(rig.requests().contains(&Request::named("build", Act::Kill)));
@@ -490,7 +490,7 @@ fn a_session_in_the_sidebar_has_a_menu_to_rename_or_end_it() {
     let (id, hold) = hold_asked(&mut rig).expect("a hold asked for on a session");
     rig.view.hold_elapsed(id, hold);
     rig.view.touch_up(1, 600);
-    assert_eq!(menu_words(&rig), [t.rename_session, t.end_session, t.open_window, t.open_beside, t.show_here]);
+    assert_eq!(menu_words(&rig), [t.rename_session, t.end_session, t.open_window, t.open_beside, t.show_here, t.copy_name, t.copy_number, t.mute]);
     assert_eq!(attach_asked(&rig.requests()), None, "not taken up");
 }
 

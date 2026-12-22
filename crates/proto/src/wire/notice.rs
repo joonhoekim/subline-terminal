@@ -65,7 +65,7 @@ pub enum Notice {
     /// keys when `focus`; answered with [`Request::Shown`] and `ticket`.
     ShowBeside { name: String, focus: bool, ticket: Ticket, place: Option<Place> },
     /// What [`Request::Find`] found, the newest first.
-    Found(Vec<Match>),
+    Found(Found),
     /// The prompts' lines, the newest first: the answer to [`Request::Prompts`].
     Prompts(Vec<usize>),
     /// The commands typed at the prompts, the newest first: the answer to
@@ -134,6 +134,27 @@ pub enum Notice {
     Trouble(String),
     /// The session [`Request::Make`] made.
     Made { id: SessionId, name: String },
+    /// To a window's pane, before the screen it is about: the user came back to the session, and
+    /// what it put out since they left begins `up` lines up from the bottom, counted as the
+    /// pane's view counts them; none once they typed into it or left it again.
+    New { up: Option<usize> },
+    /// The windows, the first opened first: the answer to [`Request::Windows`].
+    Windows(Vec<WindowInfo>),
+    /// The answer to [`Request::Alive`].
+    Alive,
+}
+
+/// A window on this daemon's sessions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowInfo {
+    /// By which it is named to the daemon; it stays while the window and the daemon run.
+    pub number: u64,
+    /// It has the keys.
+    pub focused: bool,
+    /// Milliseconds since the Unix epoch it was last typed into or given the keys; 0 when never.
+    pub used_ms: u64,
+    /// The sessions its panes show, by number. The first is the one used last.
+    pub sessions: Vec<SessionId>,
 }
 
 /// What passed from one session to another ([`Notice::Message`]).
@@ -170,6 +191,22 @@ pub struct Redrawn {
     pub next: Vec<String>,
     /// No integration seen: the prompt stays as the shell has it.
     pub without: Vec<String>,
+}
+
+/// The answer to [`Request::Find`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Found {
+    pub matches: Vec<Match>,
+    /// Why these are not all of them.
+    pub why: Option<Unfound>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Unfound {
+    /// What was asked for is no regular expression, and why.
+    Pattern(String),
+    /// The pattern's time was over before the oldest lines were looked at.
+    TooLong,
 }
 
 /// Text found: `line` up from the bottom of the screen (0 is its last row), `len` cells from

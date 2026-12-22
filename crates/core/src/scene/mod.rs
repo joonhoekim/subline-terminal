@@ -113,6 +113,24 @@ pub(crate) struct PaneContent<'a> {
     /// cells looked at name pictures by the same ids.
     pub(crate) pictures: &'a Pictures,
     pub(crate) pictured: bool,
+    pub(crate) look: Look,
+}
+
+/// How the settings have a program's screen drawn, where the program leaves it to them.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Look {
+    /// The least contrast of text with what is behind it (WCAG's ratio); 1 asks for none.
+    pub(crate) contrast: f32,
+    /// The cursor's shape where the program chose none, and how opaque it is drawn.
+    pub(crate) cursor: CursorShape,
+    pub(crate) opacity: f32,
+}
+
+/// The window's own screens, which choose their colours and their cursor.
+impl Default for Look {
+    fn default() -> Self {
+        Self { contrast: 1.0, cursor: CursorShape::Block, opacity: 1.0 }
+    }
 }
 
 /// How a pane is magnified: a point `p` is drawn at `p * scale + offset` (`view` is the scale and
@@ -199,6 +217,7 @@ fn build_once(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, p
             box_color: subline_terminal_proto::Color::Indexed(3),
             pictures: &none,
             pictured: false,
+            look: Look::default(),
         };
         // Its lines go on to the window's edges, through the margin.
         builder.screen(fonts, palette, &plain, Some((grid.origin.0 - grid.pad, grid.top, content.size.1 as f32)), (0.0, 0.0));
