@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use subline_terminal_proto::program::which;
 
 use super::Result;
+use super::change::Change;
 
 /// The skill's file, as the repository has it.
 pub const SKILL: &str = include_str!("../../../../skills/subline-terminal/SKILL.md");
@@ -23,6 +24,9 @@ pub const TOOLS: &str = include_str!("../../../../skills/subline-terminal/tools.
 const NAME: &str = "subline-terminal";
 
 const FILE: &str = "SKILL.md";
+
+/// The text as it was installed, beside it. A copy that is another text has been edited.
+const INSTALLED: &str = ".installed";
 
 /// The value of `key` in the frontmatter `text` begins with, when it is on the key's line.
 fn frontmatter<'a>(text: &'a str, key: &str) -> Option<&'a str> {
@@ -119,36 +123,83 @@ pub fn check() -> Result<i32> {
             println!("{}: as in this version", file.display());
         } else {
             differs = true;
-            println!("{}: differs from this version's (subline-terminal skill update replaces it)", file.display());
+            match link(&folder) {
+                Some(link) => {
+                    let to = std::fs::canonicalize(&link).unwrap_or(link);
+                    println!("{}: differs from this version's, and is a link to {}", file.display(), to.display());
+                }
+                None => println!("{}: differs from this version's (subline-terminal skill update replaces it)", file.display()),
+            }
             print!("{}", super::change::diff(&text, SKILL));
         }
     }
     Ok(i32::from(differs))
 }
 
+/// The link the copy in the folder of skills `dir` is behind: the file, its folder or `dir`. What
+/// a link leads to is kept by another tool or belongs to a checkout.
+fn link(dir: &Path) -> Option<PathBuf> {
+    let folder = dir.join(NAME);
+    [folder.join(FILE), folder.join(INSTALLED), folder, dir.to_owned()].into_iter().find(|p| p.is_symlink())
+}
+
 /// Writes the skill over the copies of it in the folders agents read, those that differ from it.
+/// One behind a link is named and left.
 pub fn update() -> Result<()> {
-    every(copies()?.into_iter().filter(|(_, text)| text != SKILL).map(|(folder, _)| folder).collect(), install)
+    let mut old = Vec::new();
+    for (folder, _) in copies()?.into_iter().filter(|(_, text)| text != SKILL) {
+        match link(&folder) {
+            Some(link) => {
+                let to = std::fs::canonicalize(&link).unwrap_or_default();
+                eprintln!("{} is a link to {}: left as it is", link.display(), to.display());
+            }
+            None => old.push(folder),
+        }
+    }
+    every(old, install)
 }
 
 /// Writes the skill as `DIR/subline-terminal/SKILL.md` and prints that path. A copy of this
-/// skill that is there is replaced; a folder of that name that holds anything else is left as
+/// skill that is there is replaced, and kept beside it when the user edited it; one that is a
+/// link stays, which is an error unless it leads to this very text; a folder of that name that holds anything else is left as
 /// it is, which is an error.
 pub fn install(dir: &Path) -> Result<()> {
     let folder = dir.join(NAME);
     let file = folder.join(FILE);
-    match std::fs::read_to_string(&file) {
-        Ok(old) if frontmatter(&old, "name") == Some(NAME) => {}
+    let ours = |name: &std::ffi::OsStr| name == INSTALLED || name.to_string_lossy().starts_with(FILE);
+    let old = match std::fs::read_to_string(&file) {
+        Ok(old) if frontmatter(&old, "name") == Some(NAME) => Some(old),
         Ok(_) => return Err(format!("{} is not this skill: left as it is", file.display()).into()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if std::fs::read_dir(&folder).is_ok_and(|mut entries| entries.next().is_some()) {
+            if std::fs::read_dir(&folder).is_ok_and(|mut entries| entries.any(|e| e.is_ok_and(|e| !ours(&e.file_name())))) {
                 return Err(format!("{} holds something that is not this skill: left as it is", folder.display()).into());
             }
+            None
         }
         Err(e) => return Err(format!("{}: {e}", file.display()).into()),
+    };
+    if let Some(link) = link(dir).filter(|link| link != dir) {
+        if old.as_deref() == Some(SKILL) {
+            println!("{}", file.display());
+            return Ok(());
+        }
+        return Err(format!("{} is a link: left as it is", link.display()).into());
     }
     std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    std::fs::write(&file, SKILL).map_err(|e| format!("{}: {e}", file.display()))?;
+    let installed = folder.join(INSTALLED);
+    match old {
+        None => std::fs::write(&file, SKILL).map_err(|e| format!("{}: {e}", file.display()))?,
+        Some(old) if old == SKILL => {}
+        Some(old) => {
+            let edited = std::fs::read_to_string(&installed).ok().as_deref() != Some(old.as_str());
+            let change = Change { path: file.clone(), old: Some(old), new: Some(SKILL.to_owned()), copy: edited };
+            if let Some(copy) = change.make()? {
+                eprintln!("{} as it was is kept in {}", file.display(), copy.display());
+            }
+        }
+    }
+    // After the file: when only one of the two was written, the next update keeps a copy.
+    std::fs::write(&installed, SKILL).map_err(|e| format!("{}: {e}", installed.display()))?;
     println!("{}", file.display());
     Ok(())
 }

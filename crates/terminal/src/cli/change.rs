@@ -81,7 +81,7 @@ impl Change {
     }
 
     /// Makes it, unless the file is another one than was read. The copy's path when one is kept.
-    fn make(&self) -> Result<Option<PathBuf>> {
+    pub(super) fn make(&self) -> Result<Option<PathBuf>> {
         let at = self.path.display();
         let wrong = |e: std::io::Error| format!("{at}: {e}: left as it is (is it kept by another tool, or read-only?)");
         self.current()?;
