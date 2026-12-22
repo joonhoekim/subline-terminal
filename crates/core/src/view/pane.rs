@@ -226,9 +226,12 @@ impl Pane {
         }
     }
 
-    /// What the session hears of the pane once it is attached: the window's colours, and how it
+    /// What is told once a session was asked for: that the pane puts notifications up, the window's colours, and how it
     /// shows long lines; neither while the settings lie over the window.
     pub(super) fn attached_prefs(&mut self, shared: &Shared, overlaid: bool) {
+        if shared.notifies {
+            self.send(Request::Notifies);
+        }
         self.send_colors(shared, overlaid);
         if self.unwrap && !overlaid {
             self.send(Request::Unwrap(true));

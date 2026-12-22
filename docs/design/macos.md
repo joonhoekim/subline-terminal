@@ -186,7 +186,7 @@ The rules common to the platforms are in [Sessions](sessions.md).
 
 ## Notifications
 
-- When it runs as a bundle, it notifies with UNUserNotificationCenter. Clicking the banner brings that window to the front.
+- When it runs as a bundle, it notifies with UNUserNotificationCenter. Clicking the banner brings the window that shows its session to the front ([Programs](programs.md#notifications-and-the-bell)). The notification keeps the numbers of the window and the session and the session's name, so when every window has closed, the session of that name opens in a new one.
 - The notification permission is asked for when the first notification is shown. The banner is shown even when the app is in front.
 - When it runs without a bundle (`cargo run`), it notifies with `osascript`.
 - When the app is in a temporary folder (`/private/tmp`), macOS does not accept notifications. This has nothing to do with signing.

@@ -26,7 +26,9 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) 
     let mut dirty = HashSet::new();
     let mut since: Option<Instant> = None;
     // When the sessions are to be sent again for their last lines, a lock handed over or a
-    // permission nobody answered is to be let go, or the windows from before a hot restart are no longer waited for.
+    // permission nobody answered is to be let go, the windows from before a hot restart are no
+    // longer waited for, a state is to be told, a message to be sent, or the sessions at work
+    // are to be looked at.
     let mut list_due: Option<Instant> = due(&mut locked(&daemon));
     loop {
         let wait = match since {
@@ -41,6 +43,11 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) 
                     Message::Due => list_due = due(&mut d),
                     #[cfg(unix)]
                     Message::HotRestart => {}
+                    Message::PushEnded(push) => {
+                        d.push_ended(push);
+                        list_due = due(&mut d);
+                    }
+                    Message::AwakeEnded { hold, why } => d.awake_ended(hold, &why),
                 }
                 #[cfg(unix)]
                 if let Some(ending) = d.hot_restart_waits_for() {
@@ -52,6 +59,8 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) 
                     }
                     d = locked(&daemon);
                     d.hot_restart_asked(&events, &mut dirty);
+                    // Still here: what woke this thread meanwhile was not looked at.
+                    list_due = due(&mut d);
                 }
                 drop(d);
                 if !dirty.is_empty() {
@@ -75,8 +84,11 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) 
 
 /// What `daemon` has to do by now is done: when it next has something to do.
 fn due(daemon: &mut Daemon) -> Option<Instant> {
-    let waits = [daemon.list_due(), daemon.locks_due(), daemon.permissions_due(), daemon.windows_due()];
-    waits.into_iter().flatten().min().map(|wait| Instant::now() + wait)
+    // The states told may be sent: that comes after them.
+    let states = daemon.states_due();
+    let list = [daemon.list_due(), daemon.locks_due(), daemon.permissions_due(), daemon.windows_due()];
+    let told = [states, daemon.away_due(), daemon.push_due(), daemon.awake_due()];
+    list.into_iter().chain(told).flatten().min().map(|wait| Instant::now() + wait)
 }
 
 /// How many notices may wait for a client that asked for the events ([`Request::Events`]):

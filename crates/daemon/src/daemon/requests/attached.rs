@@ -58,6 +58,7 @@ impl Daemon {
     /// The client's window has the keys or lost them: with them it used its session, whose
     /// program hears of the change if it asked to.
     pub(super) fn focus(&mut self, client: ClientId, focused: bool) {
+        self.away();
         if let Some(c) = self.clients.get_mut(&client) {
             c.focused = focused;
             if focused {
@@ -70,6 +71,7 @@ impl Daemon {
             self.list_changed();
         }
         self.refocus(id, None);
+        self.may_be_away();
     }
 
     pub(super) fn find(&self, client: ClientId, query: &str) {

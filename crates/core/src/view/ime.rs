@@ -14,6 +14,9 @@ impl View {
     /// The input method's text: being composed, and what it committed. While the keys size the
     /// panes or select, text is no key of theirs: it ends them and is dropped.
     pub fn input_method(&mut self, preedit: String, commit: Option<String>) {
+        if !preedit.is_empty() || commit.is_some() {
+            self.used();
+        }
         if self.viewer.is_some() {
             self.shared.out.push(Effect::DiscardComposing);
             return;

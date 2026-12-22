@@ -186,7 +186,7 @@ Linux(subline)가 주 플랫폼이고 그쪽 동작은 바꾸지 않는다. macO
 
 ## 알림
 
-- 번들로 돌 때는 UNUserNotificationCenter로 알린다. 배너를 누르면 그 창이 앞으로 온다.
+- 번들로 돌 때는 UNUserNotificationCenter로 알린다. 배너를 누르면 그 세션을 보이는 창이 앞으로 온다([프로그램](programs.ko.md#알림과-벨)). 알림은 창과 세션의 번호와 세션 이름을 가지고 있어, 창이 모두 닫혔으면 그 이름의 세션을 새 창에 연다.
 - 알림 권한은 첫 알림을 띄울 때 묻는다. 앱이 앞에 있어도 배너를 보인다.
 - 번들 없이(`cargo run`) 돌 때는 `osascript`로 알린다.
 - 앱이 임시 폴더(`/private/tmp`)에 있으면 macOS가 알림을 받지 않는다. 서명과 상관없다.

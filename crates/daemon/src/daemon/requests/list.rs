@@ -19,6 +19,7 @@ impl Daemon {
             c.subscribed = true;
         }
         self.reply(client, Notice::Sessions(self.list()));
+        self.trouble_told();
     }
 
     /// The client is sent the sessions as a subscriber is, and what passes between them.
@@ -27,6 +28,13 @@ impl Daemon {
             c.take_events();
         }
         self.reply(client, Notice::Sessions(self.list()));
+    }
+
+    /// The client is a window's.
+    pub(super) fn notifies(&mut self, client: ClientId) {
+        if let Some(c) = self.clients.get_mut(&client) {
+            c.notifies = true;
+        }
     }
 
     /// The environment the sessions the client starts are given.

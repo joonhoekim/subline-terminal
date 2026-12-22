@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use subline_terminal_proto::{self as proto, Act, Notice, Request, Screen, SessionId, Size, Ticket, env::SessionEnv};
+use subline_terminal_proto::{self as proto, Act, Activity, Notice, Request, Screen, SessionId, Size, Ticket, env::SessionEnv};
 
 use crate::{
     bindings, color_themes, config, context_menu, find,
@@ -50,8 +50,10 @@ mod overlays;
 mod page_pick;
 mod pane;
 mod pointer;
+mod presence;
 mod press;
 pub mod probe;
+mod raise;
 mod resize;
 mod roles;
 mod scrolling;
@@ -135,6 +137,8 @@ struct Shown {
 /// output's scale, what the window is to do (in order, taken by `View::effects`), and whether a
 /// frame is wanted.
 struct Shared {
+    /// The window puts notifications up: not one inside another window, whose host does not.
+    notifies: bool,
     fonts: Fonts,
     config: config::Config,
     palette: Palette,
@@ -245,6 +249,7 @@ pub struct View {
     /// Logical size.
     size: (u32, u32),
     focused: bool,
+    presence: presence::Presence,
     /// A blinking cursor's phase: shown or not.
     blink_on: bool,
     /// The modifiers held as of the last key, pointer event or change of them.
@@ -323,6 +328,7 @@ impl View {
         let mut fonts = Fonts::new(config.font.as_deref(), font_size, config.line_height);
         fonts.set_ui(config.ui_font.as_deref(), config.ui_scale);
         let mut shared = Shared {
+            notifies: true,
             fonts,
             palette: config.palette.clone(),
             scale: 1.0,
@@ -361,6 +367,7 @@ impl View {
             frames: 0,
             size,
             focused: false,
+            presence: presence::Presence::default(),
             blink_on: true,
             modifiers: Modifiers::default(),
             touch: Touch::default(),
@@ -561,6 +568,7 @@ impl View {
         self.tick_link();
         self.tick_uploads();
         self.reload();
+        self.tell_presence();
         self.ask_browse();
         self.told_lapsed();
         self.offered_picture();

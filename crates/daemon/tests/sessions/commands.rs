@@ -36,7 +36,7 @@ fn a_command_that_ran_a_while_is_told_of_when_it_ends() {
 
 #[cfg(unix)]
 #[test]
-fn with_no_window_on_the_session_a_long_commands_end_is_told_to_who_listens_to_the_list() {
+fn with_no_window_on_the_session_a_long_commands_end_is_told_to_a_window() {
     if !bash_marks_commands() {
         return;
     }
@@ -46,6 +46,7 @@ fn with_no_window_on_the_session_a_long_commands_end_is_told_to_who_listens_to_t
     // Answered after the detach on the same connection: the daemon has it.
     a.sessions();
     let mut b = daemon.client();
+    b.send(Request::Notifies);
     b.send(Request::Subscribe);
     b.send(Request::named("b", Act::Send { bytes: b"sleep 1.4\n".to_vec(), from: None }));
     b.until("told elsewhere", |n| matches!(n, Notice::CommandEnded { command, .. } if command == "sleep 1.4").then_some(()));

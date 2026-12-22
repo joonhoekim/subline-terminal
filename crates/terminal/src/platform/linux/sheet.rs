@@ -244,6 +244,7 @@ impl App {
     }
 
     pub fn web_key(&mut self, event: &KeyEvent, down: bool, repeat: bool) -> bool {
+        self.view.used();
         if self.web_shortcut == Some(event.keysym) {
             if !down {
                 self.web_shortcut = None;
@@ -303,6 +304,9 @@ impl App {
     }
 
     pub fn web_pointer(&mut self, event: &PointerEvent) -> bool {
+        if !matches!(event.kind, PointerEventKind::Enter { .. } | PointerEventKind::Leave { .. }) {
+            self.view.used();
+        }
         if matches!(event.kind, PointerEventKind::Release { button: BTN_LEFT, .. }) && std::mem::take(&mut self.web_close_press) {
             return true;
         }

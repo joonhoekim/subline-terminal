@@ -68,7 +68,7 @@ impl View {
             retile: names.len() > 1,
             follow: Some(panes::Follow { name: follow, known: Vec::new() }),
         };
-        self.shared.out.push(Effect::NewWindow { args: restore.words(), cwd: None });
+        self.shared.out.push(Effect::NewWindow { args: restore.words(), cwd: None, token: None });
         self.panes.fold_new = true;
         self.fold_panes(&others);
     }

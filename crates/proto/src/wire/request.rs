@@ -29,7 +29,7 @@ pub enum Request {
     /// The sessions, answered with [`Notice::Sessions`].
     List,
     /// The sessions sent now and again whenever they change (made, ended, renamed, titled,
-    /// attached, output unseen, a bell), and notifications of sessions no window shows.
+    /// attached, output unseen, a bell).
     Subscribe,
     /// Every session's prompt drawn again now, where the shell can (the prompt theme changed):
     /// answered with [`Notice::Redrawn`].
@@ -130,6 +130,21 @@ pub enum Request {
     /// The agent of `session` went on: its requests are over, or with `only` those for this
     /// tool with this input.
     PermissionsOver { session: SessionId, only: Option<(String, String)> },
+    /// This client is a window's: it puts notifications up for the user. Of the clients that
+    /// said so, one alone is told of each ([`Notice::State`], [`Notice::Elsewhere`],
+    /// [`Notice::CommandEnded`]), and a parent it gives a session is the user's doing.
+    Notifies,
+    /// Session `id` is to be before the user, who clicked its notification: the window that shows
+    /// it is told ([`Notice::Raise`]), else this client ([`Notice::Unshown`]). `token` is the
+    /// desktop's leave to come to the front.
+    Raise { id: SessionId, token: Option<String> },
+    /// A message sent to the user with the command of the settings (`push.command`), answered
+    /// with [`Notice::Pushed`]. `title` empty: the name of the session `from`.
+    Push { title: String, text: String, from: Option<SessionId> },
+    /// Whether somebody is at this client's window: it has the focus and got a key, the pointer
+    /// or a touch a moment ago (`push.away_after`). Told when that changes, on the window's own
+    /// connection.
+    Present(bool),
 }
 
 impl Request {

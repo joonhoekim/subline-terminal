@@ -7,6 +7,8 @@ use std::sync::{
 };
 
 use alacritty_terminal::{Term, grid::Dimensions, term::TermMode};
+#[cfg(doc)]
+use subline_terminal_proto::Request;
 use subline_terminal_proto::{Notice, Over, Size};
 
 use super::Daemon;
@@ -90,6 +92,8 @@ pub(super) struct Client {
     pub(super) size: Option<Size>,
     /// It is sent the sessions whenever they change.
     pub(super) subscribed: bool,
+    /// It is a window's, and puts notifications up for the user ([`Request::Notifies`]).
+    pub(super) notifies: bool,
     /// It is sent what passes between sessions ([`Notice::Passed`]).
     pub(super) events: bool,
     /// It is told the permissions asked for and over ([`Notice::Asked`]).
@@ -99,6 +103,8 @@ pub(super) struct Client {
     paced: Arc<AtomicBool>,
     /// Its window has the keys.
     pub(super) focused: bool,
+    /// Somebody is at its window ([`Request::Present`]).
+    pub(super) present: bool,
     pub(super) feed: Feed,
     /// Milliseconds since the Unix epoch it last typed into its session or was given the keys.
     pub(super) used_ms: u64,
@@ -139,10 +145,12 @@ impl Daemon {
             env: None,
             size: None,
             subscribed: false,
+            notifies: false,
             events: false,
             permissions: false,
             paced,
             focused: false,
+            present: false,
             feed: Feed::Screens,
             used_ms: 0,
         };
@@ -150,6 +158,7 @@ impl Daemon {
     }
 
     pub(crate) fn disconnect(&mut self, client: ClientId) {
+        self.away();
         self.unanswered(client);
         for s in &mut self.sessions {
             s.released(client);
@@ -159,6 +168,7 @@ impl Daemon {
         self.locks_of_client_gone(client);
         self.permissions_over(Over::Elsewhere, |p| p.client == client);
         self.list_changed();
+        self.may_be_away();
     }
 
     /// Sends the client the screen it looks at.

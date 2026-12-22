@@ -13,6 +13,7 @@ mod drawing;
 mod find;
 mod hot_restart;
 mod magnify;
+mod notifications;
 mod panes;
 mod programs;
 mod prompts;

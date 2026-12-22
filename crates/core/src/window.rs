@@ -56,7 +56,7 @@ fn started(setting: &str, words: &[String]) -> Result<(), String> {
 }
 
 /// The command that opens a new window of `program` (this one) on `args` (`Effect::NewWindow`),
-/// in `cwd` when given; the platform adds what its system needs and starts it apart.
+/// in `cwd` when given, its token aside; the platform adds what its system needs and starts it apart.
 pub fn new_window(program: &Path, args: Vec<String>, cwd: Option<PathBuf>) -> Command {
     let mut new = Command::new(program);
     new.args(args);

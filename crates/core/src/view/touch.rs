@@ -113,6 +113,7 @@ impl View {
 
     /// A finger down at a surface point.
     pub fn touch_down(&mut self, id: i32, position: (f64, f64)) {
+        self.used();
         if let Some(v) = &mut self.viewer {
             if v.finger.is_none() {
                 v.finger = Some(id);
@@ -270,6 +271,7 @@ impl View {
 
     /// A finger moved to a surface point, at `time` (milliseconds).
     pub fn touch_motion(&mut self, id: i32, time: u32, position: (f64, f64)) {
+        self.used();
         if let Some(v) = &self.viewer {
             if v.finger == Some(id) {
                 self.viewer_pointer(position, Pointer::Motion);
@@ -460,6 +462,7 @@ impl View {
     /// The fingers went `by` logical pixels, right and down, at `time` (milliseconds): the page
     /// goes with them.
     pub fn pan_by(&mut self, by: (f64, f64), time: u32) {
+        self.used();
         if self.viewer.is_some() {
             return self.viewer_pan(((by.0 * self.shared.scale) as f32, (by.1 * self.shared.scale) as f32));
         }
@@ -518,6 +521,7 @@ impl View {
 
     /// The pinch went on: `by` more of the size (0.1 is a tenth bigger), about where it began.
     pub fn magnify(&mut self, by: f64) {
+        self.used();
         if let Some(v) = &self.viewer {
             return self.viewer_zoom((1. + by) as f32, v.pinch);
         }
