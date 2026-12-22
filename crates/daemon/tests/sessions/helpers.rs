@@ -314,7 +314,13 @@ fn asking(name: &str, ask: &str, then: &str, end: &str, secs: u32) -> Vec<u8> {
 /// Has the daemon become another install of itself, which takes the sessions over; `a` asked.
 #[cfg(unix)]
 pub fn hot_restart(daemon: &Daemon, a: &mut Client) {
-    a.send(Request::HotRestart { program: installed(daemon) });
+    hot_restart_into(installed(daemon), a);
+}
+
+/// As [`hot_restart`], into `program`, installed before.
+#[cfg(unix)]
+pub fn hot_restart_into(program: PathBuf, a: &mut Client) {
+    a.send(Request::HotRestart { program });
     assert_eq!(hot_restart_over(a), None);
 }
 
