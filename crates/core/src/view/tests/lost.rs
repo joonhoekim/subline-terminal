@@ -423,3 +423,28 @@ fn the_remote_dialog_says_whole_why_a_machine_is_not_reached() {
     let why = labels.iter().map(|l| l.rect.y).fold(f32::MAX, f32::min);
     assert!(after.y < before.y && after.bottom() <= why + 0.5, "what is found lies above it");
 }
+
+#[test]
+fn an_error_on_the_line_stays_in_a_window_of_five_rows_of_large_text() {
+    for width in [330, 900] {
+        let mut rig = on_box(&[]);
+        let small = rig.view.shared.fonts.cell_height;
+        while rig.view.shared.fonts.cell_height < small * 2.0 {
+            let before = rig.view.shared.fonts.cell_height;
+            rig.view.perform(bindings::Action::FontBigger);
+            assert!(rig.view.shared.fonts.cell_height > before);
+        }
+        let (row, scale) = (rig.view.shared.fonts.cell_height, rig.view.shared.scale as f32);
+        rig.view.set_size((width, (row * 7.0 / scale) as u32));
+        lost(&mut rig, Refusal::Asks(CHANGED.into()));
+        let area = rig.view.area();
+        let lines = rig.view.context_lines(&rig.view.arrangement());
+        let labels = &lines.iter().find(|l| l.context.words == CHANGED).unwrap().labels;
+        assert!(labels.iter().all(|l| l.rect.y >= area.y && l.rect.bottom() <= area.bottom()), "{width}");
+        let said = read(&rig, labels);
+        assert!(said.contains("which"), "its end, with what to do: {said}");
+        if width == 900 {
+            assert!(said.contains(CHANGED), "{said}");
+        }
+    }
+}
