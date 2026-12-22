@@ -143,7 +143,12 @@ impl Settings {
         if self.chosen().is_some() {
             keys.push((self.short(Local::SettingsDefault), t().default_short, Some(Hit::Default)));
         }
-        if self.query.is_empty() {
+        if !self.clashes.is_empty() && !self.only_clashes() && self.chosen().is_some_and(|e| matches!(e.kind, Kind::Keys)) {
+            keys.push((self.short(Local::SettingsClashes), t().clashes, Some(Hit::Clashes)));
+        }
+        if self.only_clashes() {
+            keys.push(("Esc".into(), t().every_setting, Some(Hit::Clashes)));
+        } else if self.query.is_empty() {
             keys.push(("Esc".into(), t().back, Some(Hit::Back)));
         } else {
             keys.push(("Esc".into(), t().clear_search, Some(Hit::ClearSearch)));
@@ -177,6 +182,15 @@ impl Settings {
                 c.put(1, start..cols - 1, &hint, DIM, Color::Background, 0);
             }
         } else if self.editing.is_none() && !self.recording {
+            // What the key chosen shares a combination with: said here, where every width has room.
+            let shares = self.chosen().and_then(|e| self.clash(e)).map(|with| with.iter().map(|name| format!("keys.{name}")).collect::<Vec<_>>().join(", "));
+            let say_shares = |c: &mut Canvas<H>, end: usize| {
+                let said = shares.as_ref().map(|with| fit(&format!("⚠ {with}"), end.saturating_sub(2 + width(&line) + 4)));
+                if let Some(said) = said.as_ref().filter(|said| !said.is_empty()) {
+                    c.put(1, end.saturating_sub(width(said))..end, said, YELLOW, Color::Background, flags::BOLD);
+                }
+                said.is_some()
+            };
             if !self.query.is_empty() {
                 let count = format!("{}  ×", self.found().len());
                 let x = cols.saturating_sub(width(&count) + 2);
@@ -184,6 +198,10 @@ impl Settings {
                     c.put(1, x..cols - 1, &count, ACCENT, Color::Background, flags::BOLD);
                     c.hit(1, x..cols - 1, H::from(Hit::ClearSearch));
                 }
+                say_shares(c, x.saturating_sub(2));
+                return;
+            }
+            if say_shares(c, cols.saturating_sub(2)) {
                 return;
             }
             // The file, whole from its end while there is room: a press opens it.
@@ -214,7 +232,7 @@ impl Settings {
             return;
         }
         let selected = self.selected.min(found.len().saturating_sub(1));
-        let only = self.chosen().map(Entry::section).filter(|_| grouped && self.query.is_empty());
+        let only = self.chosen().map(Entry::section).filter(|_| grouped && self.query.is_empty() && !self.only_clashes());
         let mut lines: Vec<Line> = Vec::new();
         let mut last = None;
         for (k, &i) in found.iter().enumerate() {
@@ -320,7 +338,12 @@ impl Settings {
             if let (Kind::Color { .. }, Some(rgb)) = (e.kind, typed.or_else(|| hex(&value))) {
                 c.put(r, vcol.saturating_sub(3)..end, "██", rgb, bg, 0);
             }
-            let fg = if chosen || set { ACCENT } else { Color::Foreground };
+            let clashes = self.clash(e).is_some();
+            let fg = match (clashes, chosen || set) {
+                (true, _) => YELLOW,
+                (false, true) => ACCENT,
+                (false, false) => Color::Foreground,
+            };
             c.put(r, vcol..right, &value, fg, bg, if chosen { flags::BOLD } else { 0 });
             c.put(r, right..end - 1, suffix, ACCENT, bg, 0);
             c.hit(r, vcol..end - 1, H::from(Hit::Value(k)));
@@ -1151,9 +1174,9 @@ mod tests {
         for _ in 0..8 {
             key(&mut s, Keysym::Down, None, Modifiers::default());
         }
-        assert_eq!(s.chosen().map(|e| e.group), Some(Group::Window));
+        assert_eq!(s.chosen().map(|e| e.group), Some(Group::Terminal));
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
-        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("prompt.theme"));
+        assert_eq!(s.chosen().map(|e| e.group), Some(Group::Window));
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers { shift: true, ..Default::default() });
         key(&mut s, Keysym::ISO_Left_Tab, None, Modifiers { shift: true, ..Default::default() });
         assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("colors.theme_light"));

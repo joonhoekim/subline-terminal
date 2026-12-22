@@ -16,6 +16,7 @@
 pub mod activity;
 pub mod bindings;
 pub mod config;
+use subline_terminal_surface::hidden;
 pub use subline_terminal_surface::{keys, mouse};
 pub mod lang;
 pub mod opener;

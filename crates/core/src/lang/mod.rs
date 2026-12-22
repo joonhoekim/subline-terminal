@@ -77,11 +77,37 @@ pub struct Words {
     pub(crate) state_done: &'static str,
     pub(crate) state_error: &'static str,
     pub(crate) find_none: &'static str,
-    pub(crate) find_label: fn(&str, &str) -> String,
+    /// How it looks, what for, and how many it found.
+    pub(crate) find_label: fn(&str, &str, &str) -> String,
+    pub(crate) find_regex: &'static str,
+    pub(crate) find_case: &'static str,
+    pub(crate) find_slow: &'static str,
     pub(crate) find_older: &'static str,
     pub(crate) find_newer: &'static str,
     pub(crate) close: &'static str,
     pub(crate) open_link: &'static str,
+    pub(crate) copy_name: &'static str,
+    pub(crate) copy_number: &'static str,
+    pub(crate) mute: &'static str,
+    pub(crate) unmute: &'static str,
+    /// Said once a session was muted, and once it may tell again.
+    pub(crate) muted: fn(&str) -> String,
+    pub(crate) unmuted: fn(&str) -> String,
+    pub(crate) context_copied: fn(usize) -> String,
+    pub(crate) no_new_output: &'static str,
+    /// Of a paste, characters that show nothing taken out of it.
+    pub(crate) hidden_removed: fn(usize) -> String,
+    pub(crate) daemon_silent: &'static str,
+    /// The same of the machine the window is on: its line may be what hangs.
+    pub(crate) remote_silent: fn(&str) -> String,
+    /// Why a session ended, beside its exit code.
+    pub(crate) out_of_memory: &'static str,
+    pub(crate) ended_out_of_memory: fn(&str) -> String,
+    /// In the settings: the keys that share a combination, and what lists everything again.
+    pub(crate) clashes: &'static str,
+    pub(crate) every_setting: &'static str,
+    pub(crate) copy_link: &'static str,
+    pub(crate) copy_path: &'static str,
     pub(crate) copy: &'static str,
     pub(crate) copy_without_indent: &'static str,
     /// The selection sent to a session: the menu's words, the list's line, and why it was not.
@@ -216,6 +242,7 @@ pub struct Words {
     /// What Tab goes to on the settings' page: the next group.
     pub(crate) section: &'static str,
     pub(crate) group_colors: &'static str,
+    pub(crate) group_terminal: &'static str,
     pub(crate) group_window: &'static str,
     pub(crate) activity_samples: [&'static str; 2],
     pub(crate) group_prompt: &'static str,

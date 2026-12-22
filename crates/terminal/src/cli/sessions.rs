@@ -24,6 +24,7 @@ pub fn list() -> Result<()> {
         .map(|tree::Row { index, depth }| {
             let s = &sessions[index];
             let state = match (s.ended, s.attached) {
+                (Some(_), _) if s.out_of_memory => "ended (out of memory)".to_owned(),
                 (Some(Exit { code: Some(code) }), _) => format!("ended ({code})"),
                 (Some(Exit { code: None }), _) => "ended".to_owned(),
                 (None, 0) => "detached".to_owned(),
@@ -121,6 +122,11 @@ pub fn kill_tree(path: &str) -> Result<()> {
         println!("{}", s.name);
     }
     Ok(())
+}
+
+/// Whether session `name` and those under it tell the user anything.
+pub fn mute(name: &str, muted: bool) -> Result<()> {
+    act(name, Act::Mute(muted))
 }
 
 /// Names session `name` `to`; a name another session has is refused, not numbered.

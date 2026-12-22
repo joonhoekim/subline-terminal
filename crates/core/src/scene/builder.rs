@@ -96,7 +96,11 @@ impl Builder<'_> {
             let places: HashMap<usize, picture::Place> = if c.pictured { picture::places(screen).into_iter().collect() } else { HashMap::new() };
             let glyphs = subline_terminal_surface::glyphs::Glyphs::new(screen);
             let mut cursor = screen.cursor.row as usize * cols + screen.cursor.col as usize;
-            if screen.cursor.shape != CursorShape::Beam
+            let shape = if screen.cursor.shape == CursorShape::Default { c.look.cursor } else { screen.cursor.shape };
+            let ink = [palette.cursor[0], palette.cursor[1], palette.cursor[2], c.look.opacity];
+            // Neighbours are mostly of one pair of colours: the last one corrected is kept.
+            let mut corrected: Option<((Rgb, Rgb, f32), Rgb)> = None;
+            if shape != CursorShape::Beam
                 && screen.cursor.col > 0
                 && screen.cells.get(cursor).is_some_and(|cell| cell.flags & flags::WIDE_SPACER != 0)
                 && screen.cells[cursor - 1].flags & flags::WIDE != 0
@@ -110,7 +114,7 @@ impl Builder<'_> {
                 if front && i == 0 {
                     // The trailing cell of a wide glyph can paint its own background.
                     if let Some(rect) = block_rect {
-                        self.rect(rect, palette.cursor);
+                        self.quad(rect, [0.0; 4], ink, 0.0);
                     }
                     self.under = self.vertices.len();
                 }
@@ -139,10 +143,16 @@ impl Builder<'_> {
                 let span = if cell.flags & flags::WIDE != 0 { 2 } else { 1 };
                 let width = span as f32;
                 let cursor_here = screen.cursor.visible && c.cursor_on && cursor == i;
-                let block = cursor_here && screen.cursor.shape == CursorShape::Block && c.focused && c.preedit.is_empty();
+                let block = cursor_here && shape == CursorShape::Block && c.focused && c.preedit.is_empty();
+                let behind = bg;
                 if block {
                     bg = palette.cursor;
-                    fg = palette.background;
+                    if c.look.opacity < 1.0 {
+                        bg = std::array::from_fn(|i| behind[i] + (bg[i] - behind[i]) * c.look.opacity);
+                        fg = palette.over(fg, bg);
+                    } else {
+                        fg = palette.background;
+                    }
                 }
                 if !front {
                     let w = cw * width;
@@ -155,6 +165,9 @@ impl Builder<'_> {
                     }
                     if block {
                         block_rect = Some((x, y, w, ch));
+                        if c.look.opacity < 1.0 && behind != palette.background {
+                            self.rect((x, y, w, ch), behind);
+                        }
                     } else if bg != palette.background && (!extended || bg != plain) {
                         self.rect((x, y, w, ch), bg);
                     }
@@ -172,12 +185,12 @@ impl Builder<'_> {
                 if cursor_here && !block {
                     let cw = cw * width;
                     let t = grid.scale.max(1.0) * 2.0;
-                    match screen.cursor.shape {
-                        CursorShape::Beam => self.rect((x, y, t, ch), palette.cursor),
-                        CursorShape::Underline => self.rect((x, y + ch - t, cw, t), palette.cursor),
-                        CursorShape::Block => {
+                    match shape {
+                        CursorShape::Beam => self.quad((x, y, t, ch), [0.0; 4], ink, 0.0),
+                        CursorShape::Underline => self.quad((x, y + ch - t, cw, t), [0.0; 4], ink, 0.0),
+                        CursorShape::Block | CursorShape::Default => {
                             for r in [(x, y, cw, t / 2.0), (x, y + ch - t / 2.0, cw, t / 2.0), (x, y, t / 2.0, ch), (x + cw - t / 2.0, y, t / 2.0, ch)] {
-                                self.rect(r, palette.cursor);
+                                self.quad(r, [0.0; 4], ink, 0.0);
                             }
                         }
                     }
@@ -219,6 +232,15 @@ impl Builder<'_> {
                     continue;
                 }
                 let Some(text) = glyphs.text(i) else { continue };
+                if c.look.contrast > 1.0 && !subline_terminal_surface::boxes::is_drawing(cell.c) {
+                    // Faint text stays fainter than the rest: half is asked of it.
+                    let least = if cell.flags & flags::DIM != 0 { (c.look.contrast / 2.0).max(1.0) } else { c.look.contrast };
+                    let pair = (fg, bg, least);
+                    fg = match corrected {
+                        Some((of, now)) if of == pair => now,
+                        _ => corrected.insert((pair, Palette::readable(fg, bg, least))).1,
+                    };
+                }
                 let face = Face { bold, italic: cell.flags & flags::ITALIC != 0 };
                 self.glyphs(fonts, &text, face, (x, y), fg);
                 let line = grid.scale.max(1.0).round();

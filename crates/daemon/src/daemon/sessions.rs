@@ -27,7 +27,9 @@ impl Daemon {
         let id = SessionId(self.next);
         let pty = self.start_pty(id, &name, size, cwd.as_deref(), env, program)?;
         let program = Program::start(Source::of(id), size, pty, &self.events, program.and_then(named))?;
-        self.sessions.push(Session::new(id, name, size, program));
+        let mut session = Session::new(id, name, size, program);
+        session.program.keep_history(self.settings.now().history);
+        self.sessions.push(session);
         Ok(id)
     }
 
@@ -76,6 +78,7 @@ impl Daemon {
     /// The history goes; outside a full-screen program the rows above the newest prompt (the
     /// shell in front) or the cursor's row go first, so that line ends up at the top.
     pub(super) fn clear_history(&mut self, id: SessionId) {
+        let history = self.settings.now().history;
         let Some(s) = self.session_mut(id) else { return };
         let program = &mut s.program;
         let front = program.process().is_some_and(|(pid, fd)| pty::in_front(fd, pid));
@@ -92,12 +95,15 @@ impl Daemon {
         scrolled(&mut term, &mut program.scrolled);
         feed(&mut term, b"\x1b[3J");
         drop(term);
+        // The rows that kept it above a smaller setting are gone, and what comes next is not.
+        program.keep_history(history);
+        s.returning = Default::default();
         self.show_from_the_bottom(id);
     }
 
     /// The windows showing session `id` start over on what its terminal has now: the place
     /// each looked at is no longer there.
-    fn show_from_the_bottom(&mut self, id: SessionId) {
+    pub(super) fn show_from_the_bottom(&mut self, id: SessionId) {
         for c in self.clients.values_mut().filter(|c| c.shows(id)) {
             c.view.follow();
         }
@@ -144,9 +150,11 @@ impl Daemon {
         let source = Source(self.next);
         let pty = self.start_pty(id, &name, size, cwd.as_deref(), env.as_deref(), program)?;
         // One that cannot be read has ended: the old one is gone all the same.
-        let new =
+        let mut new =
             Program::start(source, size, pty, &self.events, program.and_then(named)).unwrap_or_else(|_| Program::ended_with(source, size, &self.events, None));
+        new.keep_history(self.settings.now().history);
         let s = self.session_mut(id).expect("looked up above");
+        s.returning = Default::default();
         new.take_clients_of(&s.program);
         let old = std::mem::replace(&mut s.program, new);
         let ended = !s.program.running();

@@ -3,7 +3,7 @@
 
 use std::{
     collections::HashSet,
-    sync::mpsc,
+    sync::{Mutex, mpsc},
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -20,6 +20,7 @@ use crate::{
     program::{Ev, Message},
     scan,
     session::{Session, now_ms},
+    sync::locked,
 };
 
 /// How long the windows that showed a session are waited for: as long as a window tries to
@@ -96,7 +97,7 @@ impl Daemon {
     /// answered and not taken by its program yet.
     fn saved(&mut self) -> hot_restart::Saved {
         let shown: Vec<u32> = self.sessions.iter().map(|s| self.attached(s.id)).collect();
-        let sessions = self.sessions.iter_mut().zip(shown).map(|(s, shown)| s.saved(shown)).collect();
+        let sessions = side_by_side(self.sessions.iter_mut().zip(shown).collect(), |(s, shown)| s.saved(shown));
         let locks = self.locks.saved().iter().map(saved_lock).collect();
         hot_restart::Saved {
             next: self.next,
@@ -124,9 +125,13 @@ impl Daemon {
         self.waiting = beside::Waiting::after(Ticket(saved.tickets));
         let locks = saved.locks.into_iter().map(lock_of).collect();
         self.locks = Locks::taken_over(locks, now_ms() + CLAIM_MS);
-        for v in saved.sessions {
-            self.sessions.push(Session::taken_over(v, &self.events));
-        }
+        let (events, history) = (&self.events, self.settings.now().history);
+        let taken = side_by_side(saved.sessions, |saved| {
+            let mut session = Session::taken_over(saved, events);
+            session.program.keep_history(history);
+            session
+        });
+        self.sessions.extend(taken);
         for message in saved.pushes {
             self.pushes.add(message, None);
         }
@@ -135,6 +140,22 @@ impl Daemon {
         self.here_ms = now_ms();
         self.tidy_tree();
     }
+}
+
+/// What `work` makes of each of `items`, in their order, on as many threads as the machine has
+/// processors: a long history takes a while to write out and to read, and the windows wait for
+/// all of them and close when that is too long.
+fn side_by_side<T: Send, R: Send>(items: Vec<T>, work: impl Fn(T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(items.len());
+    let waiting = Mutex::new(items.into_iter().enumerate());
+    let next = || locked(&waiting).next();
+    let run = || std::iter::from_fn(&next).map(|(at, item)| (at, work(item))).collect::<Vec<_>>();
+    let mut done = std::thread::scope(|scope| {
+        let others: Vec<_> = (0..threads).map(|_| scope.spawn(run)).collect();
+        others.into_iter().flat_map(|t| t.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect::<Vec<_>>()
+    });
+    done.sort_by_key(|(at, _)| *at);
+    done.into_iter().map(|(_, made)| made).collect()
 }
 
 /// A lock as it goes over.
@@ -158,4 +179,15 @@ fn lock_of(saved: SavedLock) -> Lock {
         claim_by: None,
     };
     Lock { name: saved.name, holder: entry(saved.holder), waiters: saved.waiters.into_iter().map(entry).collect() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::side_by_side;
+
+    #[test]
+    fn what_is_done_side_by_side_keeps_its_order() {
+        assert_eq!(side_by_side((0..100).collect(), |n: u32| n * 2), (0..100).map(|n| n * 2).collect::<Vec<_>>());
+        assert!(side_by_side(Vec::<u32>::new(), |n| n).is_empty());
+    }
 }

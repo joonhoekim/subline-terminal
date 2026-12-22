@@ -41,6 +41,7 @@ The keys that run only while one of the terminal's own screens (the list of sess
 | | `settings-sessions` | Ctrl+Tab, Ctrl+PageUp, Ctrl+PageDown | Leaves the settings or help page for the list of sessions |
 | | `settings-theme-copy` | Ctrl+D | Makes a theme of the user's own from the chosen theme |
 | | `settings-theme-rename` | Ctrl+R | Renames a theme the user made |
+| | `settings-conflicts` | Ctrl+K | Shows only the actions that share a key with another, and pressed again shows all |
 | | `settings-color-up`, `-down`, `settings-color-less`, `-more` | ↑↓, ←→ | In [choosing a colour](drawing.md#choosing-a-colour), choose a bar and move its value (with Shift a big step) |
 | The command history | `history-copy` | Ctrl+C (on macOS also Cmd+C) | Copies the output of the chosen command |
 | | `history-copy-command` | Ctrl+Y | Copies the command's text only |
@@ -48,6 +49,8 @@ The keys that run only while one of the terminal's own screens (the list of sess
 | | `history-insert` | Ctrl+Enter | Puts the command at the prompt (does not run it) |
 | Find | `find-older` | Enter | Goes to the match before (the older one) |
 | | `find-newer` | Shift+Enter | Goes to the match after (the newer one) |
+| | `find-regex` | Ctrl+R | Reads the words to find as a regular expression, or as they are |
+| | `find-case` | Ctrl+S | Always heeds case, or only when the words have a capital |
 | Resizing panes | `resize-left`, `-right`, `-up`, `-down`, `resize-move-…`, `resize-promote`, `resize-equalize` | ←→↑↓, Ctrl+←→↑↓, M, S and = | [Changing size and place with keys](panes.md#changing-size-and-place-with-keys) |
 
 - The hints on the screens (the list's line of keys, the settings' buttons, the lines of find, the command history and resizing panes) show the keys bound now, and leave out the keys turned off.
@@ -60,11 +63,11 @@ The help page and the Keys group of the settings page show the keys divided into
 
 | Category | Keys |
 | --- | --- |
-| Sessions | `new-session`, `new-session-in`, `sessions`, `next-session`, `previous-session`, `session-1`\~`session-9`, `last-session`, `next-waiting`, `rename-session`, `end-session`, `move-session-up`, `move-session-down`, `sidebar` |
+| Sessions | `new-session`, `new-session-in`, `sessions`, `next-session`, `previous-session`, `session-1`\~`session-9`, `last-session`, `next-waiting`, `rename-session`, `mute-session`, `end-session`, `move-session-up`, `move-session-down`, `sidebar` |
 | Session list | The keys of the list of sessions (`list-…`) |
 | Panes | `split`, `split-right`, `split-left`, `split-down`, `split-up`, `focus-…`, `next-pane`, `previous-pane`, `promote-pane`, `move-pane-…`, `resize-panes` and the keys inside it (`resize-…`), `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes`, `zoom-pane`, `close-pane`, `pane-to-window` |
-| Screen and scrolling | `scroll-…`, `toggle-wrap`, `clear-history`, `find` and the keys of find (`find-older`, `find-newer`), `hints`, `open-scrollback` |
-| Selection and copy | `copy`, `copy-without-indent`, `send-selection`, `paste`, `select-all`, `select-mode` |
+| Screen and scrolling | `scroll-…`, `toggle-wrap`, `clear-history`, `find` and the keys of find (`find-older`, `find-newer`, `find-regex`, `find-case`), `new-output`, `reset-terminal`, `hints`, `open-scrollback` |
+| Selection and copy | `copy`, `copy-without-indent`, `copy-context`, `copy-session-name`, `copy-session-id`, `send-selection`, `paste`, `select-all`, `select-mode` |
 | Command history | `history`, `previous-command`, `next-command`, `copy-output`, `open-output`, the keys of the command history (`history-…`) |
 | Line editing | Those that send the shell a key that edits the line (`line-start`, `line-end`, `word-back`, `word-forward`, `delete-…`) |
 | Window | `new-window`, `close-window`, `font-bigger`, `font-smaller`, `font-reset`, `palette`, `remote`, `open-config`, `help` |

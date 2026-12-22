@@ -304,3 +304,18 @@ fn the_ports_open_here_are_listed_stopped_and_opened_again_after_the_connection_
     rig.view.stop_port(5173);
     assert_eq!(asked(&rig), [FarAsk::Stop(5173)]);
 }
+
+#[test]
+fn a_plain_click_on_what_looks_like_a_path_there_asks_for_nothing() {
+    let mut rig = on_box(&["and/or http://x.org"], []);
+    set(&mut rig, |c| c.link_click = config::LinkClick::Plain);
+    let id = rig.view.panes.focus;
+    let grid = rig.view.pane_cell_grid_in(&rig.view.arrangement(), id);
+    let at = |col: f32| (f64::from(grid.origin.0 as f32 + grid.cell.0 as f32 * (col + 0.5)), f64::from(grid.origin.1 as f32 + grid.cell.1 as f32 * 0.5));
+    for col in [2.0, 10.0] {
+        left_press(&mut rig, at(col));
+        left_release(&mut rig, at(col));
+    }
+    assert!(asked(&rig).is_empty());
+    assert_eq!(opened(&mut rig), ["http://x.org"]);
+}

@@ -77,13 +77,18 @@ pub enum Wheel {
     History,
 }
 
+/// Whether the wheel reaches the program rather than the terminal's history.
+pub fn wheel_is_programs(modes: &Modes, shift: bool) -> bool {
+    reports(modes, shift) || modes.alt_screen
+}
+
 /// Lines down, accumulating partial steps only when the program needs discrete events.
 pub fn wheel(modes: &Modes, shift: bool, remainder: &mut f64, lines: f64) -> Wheel {
     use crate::keys::{self, Keysym, Modifiers};
-    let report = reports(modes, shift);
-    if !report && !modes.alt_screen {
+    if !wheel_is_programs(modes, shift) {
         return Wheel::History;
     }
+    let report = reports(modes, shift);
     *remainder += lines;
     let whole = remainder.trunc();
     *remainder -= whole;

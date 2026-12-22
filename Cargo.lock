@@ -1931,6 +1931,7 @@ dependencies = [
  "png",
  "polling",
  "postcard",
+ "regex-automata",
  "serde",
  "serde_json",
  "signal-hook",

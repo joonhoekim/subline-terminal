@@ -1,7 +1,7 @@
 //! The answers to what programs ask that the terminal's parser does not know, and the modes
 //! kept for it ([`crate::scan::MODES`]).
 
-use alacritty_terminal::{Term, vte::ansi::CursorShape};
+use alacritty_terminal::Term;
 use subline_terminal_proto::Size;
 
 use crate::dump;
@@ -98,7 +98,7 @@ const CAPS: &[(&str, Option<&str>)] = &[
     ("Smulx", Some("\x1b[4:%p1%dm")),
     ("Setulc", Some("\x1b[58:2::%p1%{65536}%/%d:%p1%{256}%/%{255}%&%d:%p1%{255}%&%d%;m")),
     ("Ss", Some("\x1b[%p1%d q")),
-    ("Se", Some("\x1b[2 q")),
+    ("Se", Some("\x1b[0 q")),
     ("Ms", Some("\x1b]52;%p1%s;%p2%s\x07")),
     ("Sync", Some("\x1b[?2026%?%p1%{1}%-%tl%eh%;")),
 ];
@@ -132,13 +132,7 @@ pub fn setting<T>(setting: &str, term: &Term<T>) -> String {
             format!("\x1bP1$r{}\x1b\\", pen.trim_start_matches("\x1b["))
         }
         " q" => {
-            let style = term.cursor_style();
-            let shape = match style.shape {
-                CursorShape::Underline => 4,
-                CursorShape::Beam => 6,
-                _ => 2,
-            } - style.blinking as i32;
-            format!("\x1bP1$r{shape} q\x1b\\")
+            format!("\x1bP1$r{} q\x1b\\", dump::cursor_style(term))
         }
         _ => "\x1bP0$r\x1b\\".to_owned(),
     }

@@ -4,8 +4,6 @@
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
-    process::{Child, Command, Stdio},
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -16,7 +14,10 @@ use std::{
 use subline_terminal_testkit::WITHIN;
 use zbus::{blocking::connection, object_server::SignalEmitter, zvariant::OwnedValue};
 
-use super::rig::{Rig, Win, wait};
+use super::{
+    bus::Bus,
+    rig::{Rig, Win, wait},
+};
 
 const PATH: &str = "/org/freedesktop/Notifications";
 
@@ -70,10 +71,9 @@ impl Service {
     async fn action_invoked(emitter: &SignalEmitter<'_>, id: u32, action: String) -> zbus::Result<()>;
 }
 
-/// A session bus of the test's own with the service on it.
+/// A bus with the service on it.
 struct Desktop {
-    bus: Child,
-    address: String,
+    bus: Bus,
     service: connection::Connection,
     puts: Receiver<Put>,
     asked: Arc<AtomicUsize>,
@@ -82,25 +82,12 @@ struct Desktop {
 impl Desktop {
     /// None, with a word, where there is no dbus-daemon.
     fn start(rig: &Rig) -> Option<Self> {
-        let Some(daemon) = std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join("dbus-daemon")).find(|p: &PathBuf| p.is_file()) else {
-            eprintln!("SKIPPED: there is no dbus-daemon on PATH");
-            return None;
-        };
-        let socket = rig.dir.join("test-bus");
-        let config = rig.dir.join("bus.conf");
-        let allow = "<policy context=\"default\"><allow send_destination=\"*\" eavesdrop=\"true\"/><allow eavesdrop=\"true\"/><allow own=\"*\"/></policy>";
-        std::fs::write(&config, format!("<busconfig><type>session</type><listen>unix:path={}</listen>{allow}</busconfig>", socket.display())).unwrap();
-        let bus = Command::new(daemon).arg("--nofork").arg(format!("--config-file={}", config.display())).stdin(Stdio::null()).spawn().unwrap();
-        let address = format!("unix:path={}", socket.display());
+        let bus = Bus::start(rig)?;
         let (sent, puts) = channel();
         let asked = Arc::new(AtomicUsize::new(0));
-        wait("the bus", || socket.exists().then_some(()));
-        let service = wait("the service on the bus", || {
-            let service = Service { puts: sent.clone(), last: 0, asked: asked.clone() };
-            let built = connection::Builder::address(address.as_str()).unwrap().serve_at(PATH, service).unwrap();
-            built.name("org.freedesktop.Notifications").unwrap().build().ok()
-        });
-        Some(Self { bus, address, service, puts, asked })
+        let service =
+            bus.service("org.freedesktop.Notifications", |built| built.serve_at(PATH, Service { puts: sent.clone(), last: 0, asked: asked.clone() }).unwrap());
+        Some(Self { bus, service, puts, asked })
     }
 
     fn put(&self) -> Put {
@@ -115,13 +102,6 @@ impl Desktop {
     }
 }
 
-impl Drop for Desktop {
-    fn drop(&mut self) {
-        let _ = self.bus.kill();
-        let _ = self.bus.wait();
-    }
-}
-
 /// A token that counts: what the compositor gives a program it starts.
 fn token(rig: &Rig) -> String {
     let (script, out) = (rig.dir.join("bin/token"), rig.dir.join("token"));
@@ -133,7 +113,7 @@ fn token(rig: &Rig) -> String {
 }
 
 fn open(rig: &mut Rig, desktop: &Desktop, name: &str) -> Win {
-    let win = rig.open_in(env!("CARGO_BIN_EXE_subline-terminal").as_ref(), &["new", name], &[("DBUS_SESSION_BUS_ADDRESS", &desktop.address)]);
+    let win = rig.open_in(env!("CARGO_BIN_EXE_subline-terminal").as_ref(), &["new", name], &[("DBUS_SESSION_BUS_ADDRESS", &desktop.bus.address)]);
     win.until("the prompt", Win::at_prompt);
     win
 }

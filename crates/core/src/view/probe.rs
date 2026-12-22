@@ -132,7 +132,7 @@ pub(crate) struct State {
     pub(crate) pad: f32,
     pub(crate) origin: (f32, f32),
     pub(crate) frames: u64,
-    /// The program asked for a blinking cursor, and whether it shows now.
+    /// The cursor blinks, and whether it shows now.
     pub(crate) blinking: bool,
     pub(crate) cursor_on: bool,
     /// Where the pointer was last seen on the window, logical pixels.
@@ -271,7 +271,7 @@ impl View {
                 (l.origin.0 / scale as f32, l.origin.1 / scale as f32)
             },
             frames: self.frames,
-            blinking: screen.is_some_and(|s| s.cursor.blinking),
+            blinking: screen.is_some_and(|s| self.shared.config.blinks(&s.cursor)),
             cursor_on: self.cursor_on(),
             pointer: self.pointer.at,
             focused: self.focused,

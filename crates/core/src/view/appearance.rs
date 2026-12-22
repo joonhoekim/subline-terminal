@@ -155,6 +155,10 @@ impl View {
             page.set_keymap(&config.keys);
         }
         self.shared.config = config;
+        // A theme tried out, or a colour being typed, stays shown over what the file says now.
+        if let Some(again) = self.page.as_ref().and_then(picker::Picker::preview_again) {
+            self.choose(again);
+        }
         if env {
             self.send_env();
         }

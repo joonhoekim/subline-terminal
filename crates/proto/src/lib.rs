@@ -38,10 +38,10 @@ mod wire;
 pub const PARKS_DRAFTS: &str = "claude";
 
 pub use wire::{
-    AGENTS, Act, Activity, Agent, Cell, Choice, Color, Colors, Command, Cursor, CursorShape, Decision, Exit, IMAGE_CELL, ImageRef, Listener, LockInfo, Locker,
-    Match, MessageKind, Modes, Notice, Over, PERMISSION_MS, Pending, Permission, Progress, ProgressKind, Pushed, Question, RESET, Redrawn, Request, Rgb, Rows,
-    SavedLayout, Screen, SessionId, SessionInfo, SessionLock, Size, Status, Stream, TAIL_LINES, Target, Teller, Telling, Ticket, Told, VERSION, compat, flags,
-    image, kitty, layout, read, write,
+    AGENTS, Act, Activity, Agent, Cell, Choice, Color, Colors, Command, Cursor, CursorShape, Decision, Exit, FindBy, Found, IMAGE_CELL, ImageRef, Listener,
+    LockInfo, Locker, Match, MessageKind, Modes, Notice, Over, PERMISSION_MS, Pending, Permission, Progress, ProgressKind, Pushed, Question, RESET, Redrawn,
+    Request, Rgb, Rows, SavedLayout, Screen, SessionId, SessionInfo, SessionLock, Size, Status, Stream, TAIL_LINES, Target, Teller, Telling, Ticket, Told,
+    Unfound, VERSION, WindowInfo, compat, flags, image, kitty, layout, read, write,
 };
 
 /// Shift+Enter as a distinct key, including through a workbench.

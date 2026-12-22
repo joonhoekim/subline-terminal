@@ -34,6 +34,10 @@ Windows
   attach NAME                                 a window on a session there is
   run [--name NAME] [--] PROGRAM [ARGS...]    a window on a session that runs PROGRAM
   restore LAYOUT...                           a window on panes as the app wrote them
+  windows [--json]                            the windows open on these sessions: the number of
+                                              each, whether it has the keys, the sessions it shows
+  windows front NUMBER                        brings one to the front; fails when the desktop
+                                              does not give it the keys within a second
 
 Sessions
   new -d [--parent NAME] [--cwd FOLDER] [NAME]
@@ -60,6 +64,9 @@ Sessions
   kill --tree PATH                            ends the sessions of the git work tree PATH is in;
                                               prints their names
   rename NAME NEW                             names a session NEW; a name taken is refused
+  mute NAME                                   a session, and those under it, notify the user of
+                                              nothing until unmuted; the list still marks them
+  unmute NAME                                 takes that back
   names [COUNT]                               COUNT names that no session has, 1 when not given
   send NAME (TEXT | --file PATH) [--enter [--now | --no-wait]] [--mark] [--wait [500ms]]
       [--timeout 1m]
@@ -424,6 +431,16 @@ fn main() {
             None => usage(&words),
         },
         ["kill", name] => sessions::kill(name).map(done),
+        ["mute", name] => sessions::mute(name, true).map(done),
+        ["unmute", name] => sessions::mute(name, false).map(done),
+        ["windows", rest @ ..] if rest.first() != Some(&"front") => match options(rest, &[Opt::flag(&["--json"])]).filter(|o| o.rest.is_empty()) {
+            Some(o) => cli::windows::list(o.has("--json")).map(done),
+            None => usage(&words),
+        },
+        ["windows", "front", number] => match number.parse() {
+            Ok(number) => cli::windows::front(number).map(done),
+            Err(_) => usage(&words),
+        },
         ["rename", name, to] => sessions::rename(name, to).map(done),
         ["names"] => cli::names::print_names(1).map(done),
         ["names", count] => match count.parse() {

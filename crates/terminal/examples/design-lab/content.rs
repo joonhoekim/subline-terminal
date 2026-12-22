@@ -127,6 +127,8 @@ pub(super) fn sessions() -> Vec<SessionInfo> {
             locks: vec![],
             permissions: vec![],
             taken_ms: None,
+            muted: false,
+            out_of_memory: false,
         }
     })
     .collect()

@@ -351,9 +351,11 @@ impl Picker {
         c.put(r, 1 + indent..end, dot, colour, bg, 0);
         let when = ago(s.active_ms);
         let hid = || row.hidden.iter().map(|&h| &self.sessions[h]);
-        // A bell, else output not seen, before the time.
+        // A bell, else that it tells nothing, else output not seen, before the time. One muted
+        // that works out of sight has output not seen all the time: the colour tells of that.
         let mark = match (self.rang(s) || hid().any(|h| self.rang(h)), self.unseen(s) || hid().any(|h| self.unseen(h))) {
             (true, _) => Some(("!", YELLOW)),
+            (false, unseen) if s.muted => Some((MUTED, if unseen { ACCENT } else { DIM })),
             (false, true) => Some(("•", ACCENT)),
             _ => None,
         };
@@ -506,6 +508,9 @@ impl Picker {
         s.unseen && !self.is_current(&s.name) && !self.shown.contains(&s.name)
     }
 }
+
+/// The mark of a session that tells the user nothing (`mute-session`).
+const MUTED: &str = "⊘";
 
 /// What the rows of the sidebar's list share as they are drawn.
 struct SideList {

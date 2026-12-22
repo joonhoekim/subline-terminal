@@ -31,6 +31,8 @@ pub(super) enum Line {
     Told,
     /// The machine the window is on is not attached to (`View::lost_line`).
     Lost,
+    /// The daemon is connected and answers nothing (`View::tick_health`).
+    Silent,
     /// The keys sizing and placing the panes; the window's line saying why one did nothing
     /// shows over it.
     Resize,
@@ -121,6 +123,7 @@ impl View {
             Some(_) if self.sending.asks().is_some() => Some(Line::Send),
             _ if self.shared.told.is_some() => Some(Line::Told),
             _ if self.away() => Some(Line::Lost),
+            _ if self.health.silent => Some(Line::Silent),
             _ if self.fetches() => Some(Line::Fetch),
             _ if self.far_offers() => Some(Line::Offer),
             _ if self.sidebar.browse.is_some() => Some(Line::Browse),
@@ -179,7 +182,7 @@ impl View {
     }
 
     /// What `line` says, pane `id`'s when it is a pane's.
-    fn context_of(&self, line: Line, id: PaneId) -> Context {
+    pub(super) fn context_of(&self, line: Line, id: PaneId) -> Context {
         let t = lang::t();
         let preedit = self.ime.preedit.as_str();
         let pane = &self.panes.all[&id];
@@ -190,9 +193,13 @@ impl View {
                 Context { words, right, tone: Tone::Plain, caret }
             }
             Line::Paste => {
-                let text = pane.pending_paste.as_deref().unwrap_or_default();
+                let (text, hidden) = pane.pending_paste.as_ref().map_or(("", 0), |(text, hidden)| (text.as_str(), *hidden));
                 let first = text.split('\r').find(|line| !line.trim().is_empty()).unwrap_or("").trim();
-                let words = format!("{} · {first}", (t.paste_ask)(text.trim_end_matches('\r').split('\r').count()));
+                let mut words = (t.paste_ask)(text.trim_end_matches('\r').split('\r').count());
+                if hidden > 0 {
+                    words += &format!(" · {}", (t.hidden_removed)(hidden));
+                }
+                let words = format!("{words} · {first}");
                 let right = lang::hints(&[(Some("⏎"), t.paste), (Some("Esc"), t.cancel)]);
                 Context { words, right, tone: Tone::Alarm, caret: None }
             }
@@ -242,7 +249,14 @@ impl View {
                 let caret = words[..words.find('▏').unwrap_or(words.len())].trim_end_matches(preedit).to_owned();
                 let key = |local| self.shared.config.keys.short_of_local(local);
                 let (older, newer) = (key(bindings::Local::FindOlder), key(bindings::Local::FindNewer));
-                let right = lang::hints(&[(older.as_deref(), t.find_older), (newer.as_deref(), t.find_newer), (Some("Esc"), t.close)]);
+                let (regex, case) = (key(bindings::Local::FindRegex), key(bindings::Local::FindCase));
+                let right = lang::hints(&[
+                    (older.as_deref(), t.find_older),
+                    (newer.as_deref(), t.find_newer),
+                    (regex.as_deref(), t.find_regex),
+                    (case.as_deref(), t.find_case),
+                    (Some("Esc"), t.close),
+                ]);
                 Context { words, right, tone: Tone::Plain, caret: Some(caret) }
             }
             Line::Upload => {
@@ -274,6 +288,10 @@ impl View {
                 let (words, tone) = self.lost_line();
                 Context { words, right: lang::hints(&[(Some("⏎"), t.reconnect)]), tone, caret: None }
             }
+            Line::Silent => {
+                let words = self.machine.as_deref().map_or_else(|| t.daemon_silent.to_owned(), t.remote_silent);
+                Context { words, right: String::new(), tone: Tone::Alarm, caret: None }
+            }
             Line::Browse => {
                 let name = self.sidebar.browse.as_ref().map_or("", |(name, _)| name.as_str());
                 Context { words: (t.browse_bar)(name), right: String::new(), tone: Tone::Look, caret: None }
@@ -303,7 +321,7 @@ impl View {
 
     /// A context line in `rect`: the bar, its words, and at the right the keys, why, or the
     /// button.
-    fn line_labels(&self, context: &Context, rect: Rect) -> Vec<Label> {
+    pub(super) fn line_labels(&self, context: &Context, rect: Rect) -> Vec<Label> {
         let Context { words, right, tone, .. } = context;
         let p = &self.shared.palette;
         let (bg, fg) = match tone {
@@ -314,7 +332,12 @@ impl View {
         let cw = self.shared.fonts.cell_width;
         let h = rect.h;
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
-        let right_w = if right.is_empty() { 0.0 } else { width(right) + 2.0 * cw };
+        // What is typed and said comes before the keys: they go when they leave it no third.
+        let right_w = match width(right) + 2.0 * cw {
+            _ if right.is_empty() => 0.0,
+            w if w + width(words) + 2.0 * cw > rect.w && w * 3.0 > rect.w * 2.0 => 0.0,
+            w => w,
+        };
         let text_w = (width(words) + 2.0 * cw).min(rect.w - right_w).max(0.0);
         let mut out = vec![
             Label { lettering: Lettering::Cell, text: String::new(), rect, bg, fg, bold: false, alpha: 0.95 },

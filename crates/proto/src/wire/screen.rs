@@ -191,6 +191,9 @@ pub enum CursorShape {
     Block,
     Underline,
     Beam,
+    /// The program chose none: the window draws the one its settings name, and blinks it when
+    /// they say so.
+    Default,
 }
 
 /// What the program asked of the terminal that changes how keys are sent.

@@ -5,6 +5,7 @@ pub mod boxes;
 pub mod decoration;
 pub mod font;
 pub mod glyphs;
+pub mod hidden;
 pub mod keys;
 pub mod mouse;
 pub mod palette;
