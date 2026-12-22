@@ -13,6 +13,7 @@ pub mod msg;
 pub mod names;
 pub mod peers;
 pub mod prompt;
+pub mod push;
 pub mod remote;
 pub mod sessions;
 pub mod skill;

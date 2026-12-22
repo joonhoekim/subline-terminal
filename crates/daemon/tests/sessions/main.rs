@@ -24,6 +24,8 @@ mod pictures;
 #[cfg(unix)]
 mod prompts;
 #[cfg(unix)]
+mod push;
+#[cfg(unix)]
 mod respawn;
 mod screen;
 mod shell;

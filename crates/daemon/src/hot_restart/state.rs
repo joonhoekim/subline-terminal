@@ -35,7 +35,10 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use subline_terminal_proto::{SavedLayout, Size, Status, layout::Mode};
 
-use crate::pictures::{Picture, Pictures};
+use crate::{
+    pictures::{Picture, Pictures},
+    push::Message,
+};
 
 /// What a daemon hands the one it becomes.
 #[derive(Debug, PartialEq)]
@@ -52,6 +55,8 @@ pub(crate) struct Saved {
     /// The locks held, each with those waiting for it: the field after where the layouts in
     /// auto are.
     pub locks: Vec<SavedLock>,
+    /// The messages still to be sent to the user: the field after the locks.
+    pub pushes: Vec<Message>,
 }
 
 /// A lock as it goes over, written whole: its name, who holds it, then who waits for it in
@@ -228,6 +233,7 @@ impl Saved {
         record.field(&even)?;
         record.field(&auto)?;
         record.field(&self.locks)?;
+        record.field(&self.pushes)?;
         Ok(record.0)
     }
 
@@ -248,7 +254,8 @@ impl Saved {
             }
         }
         let locks = fields.since("locks")?;
-        Ok(Self { next, tickets, layouts, sessions, locks })
+        let pushes = fields.since("pushes")?;
+        Ok(Self { next, tickets, layouts, sessions, locks, pushes })
     }
 }
 
@@ -445,7 +452,7 @@ mod tests {
             started_by_session: None,
         };
         let layouts = vec![vec![SavedLayout { mode: Mode::Bsp, root: SavedNode::Pane("kept".into()), focus: 0, zoom: true }]];
-        Saved { next: 5, tickets: 6, layouts, sessions: vec![kept, over], locks: Vec::new() }
+        Saved { next: 5, tickets: 6, layouts, sessions: vec![kept, over], locks: Vec::new(), pushes: Vec::new() }
     }
 
     /// `saved()` as the first published build writes it.
@@ -510,6 +517,7 @@ mod tests {
         record.field(&Vec::<(u32, u32)>::new()).unwrap();
         record.field(&Vec::<(u32, u32)>::new()).unwrap();
         record.field(&saved.locks).unwrap();
+        record.field(&saved.pushes).unwrap();
         record.field(&"the state's").unwrap();
         record.0
     }
@@ -546,7 +554,7 @@ mod tests {
         assert_eq!(fields.required::<Vec<(u32, u32)>>("").unwrap(), [(1, 0)], "even's, where the build before auto reads them");
         assert_eq!(fields.required::<Vec<(u32, u32)>>("").unwrap(), [(0, 0)]);
         auto.layouts[0][0].mode = Mode::MasterStack;
-        assert_eq!(Saved::read(&bytes[..bytes.len() - 4]).unwrap(), auto, "the build before auto's bytes, which end before the locks");
+        assert_eq!(Saved::read(&bytes[..bytes.len() - 5]).unwrap(), auto, "the build before auto's bytes, which end before the locks");
     }
 
     #[test]
@@ -557,9 +565,20 @@ mod tests {
         let bytes = locked.to_bytes().unwrap();
         assert_eq!(Saved::read(&bytes).unwrap(), locked);
         let before = saved().to_bytes().unwrap();
+        assert_eq!(bytes[..before.len() - 2], before[..before.len() - 2], "the fields before are as they were");
+        assert_eq!(bytes[before.len() - 2..before.len() + 6], [1, 5, b'b', b'e', b'n', b'c', b'h', 1]);
+        assert!(Saved::read(&bytes[..bytes.len() - 2]).is_err(), "cut inside the locks");
+    }
+
+    #[test]
+    fn the_messages_still_to_be_sent_go_over_after_the_locks() {
+        let mut waiting = saved();
+        waiting.pushes = vec![Message::new("title", "text", "kept")];
+        let bytes = waiting.to_bytes().unwrap();
+        assert_eq!(Saved::read(&bytes).unwrap(), waiting);
+        let before = saved().to_bytes().unwrap();
         assert_eq!(bytes[..before.len() - 1], before[..before.len() - 1], "the fields before are as they were");
-        assert_eq!(bytes[before.len() - 1..before.len() + 7], [1, 5, b'b', b'e', b'n', b'c', b'h', 1]);
-        assert!(Saved::read(&bytes[..bytes.len() - 1]).is_err(), "cut inside the locks");
+        assert_eq!(Saved::read(&before[..before.len() - 1]).unwrap(), saved(), "the build before's bytes");
     }
 
     #[test]

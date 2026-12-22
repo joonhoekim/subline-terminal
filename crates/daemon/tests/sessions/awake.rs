@@ -1,7 +1,7 @@
 //! The machine is kept awake while an agent works in a session, by a program of the test's own
 //! in the place of the system's.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use subline_terminal_proto::{Act, Activity, Notice, Request, SessionId, Told};
 use subline_terminal_testkit::wait;
@@ -13,18 +13,7 @@ const HOLDS: &str = if cfg!(target_os = "macos") { "caffeinate" } else { "system
 /// A daemon whose settings file has `settings`, with `holds` run in the place of what keeps
 /// the machine awake.
 fn daemon(name: &str, settings: &str, holds: &str) -> Daemon {
-    Daemon::start_with(name, env!("CARGO_BIN_EXE_subline-terminald").as_ref(), |command| {
-        command.env(PROMPT.0, PROMPT.1);
-        let home = command.get_envs().find(|(k, _)| *k == "HOME").and_then(|(_, v)| v);
-        let dir = PathBuf::from(home.expect("a home"));
-        std::fs::create_dir_all(dir.join("subline-terminal")).unwrap();
-        std::fs::create_dir_all(dir.join("bin")).unwrap();
-        std::fs::write(dir.join("subline-terminal/config.toml"), settings).unwrap();
-        let program = dir.join("bin").join(HOLDS);
-        std::fs::write(&program, format!("#!/bin/sh\n{holds}\n")).unwrap();
-        std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        command.env("PATH", format!("{}:{}", dir.join("bin").display(), std::env::var("PATH").unwrap_or_default()));
-    })
+    start_with_program(name, settings, HOLDS, holds)
 }
 
 /// Says when it holds and when it let go, and holds as the real one does.

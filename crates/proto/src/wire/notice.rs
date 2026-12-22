@@ -117,6 +117,8 @@ pub enum Notice {
     Raise { token: Option<String> },
     /// No window shows the session to be raised: the client that asked opens one on it.
     Unshown { name: String, token: Option<String> },
+    /// What became of the message asked to be sent ([`Request::Push`]).
+    Pushed(Pushed),
     /// Something a setting asks the daemon for could not be done, and why: to one window.
     Trouble(String),
 }
@@ -184,4 +186,15 @@ mod tests {
         assert_eq!(postcard::to_stdvec(&read).unwrap(), bytes);
         assert_eq!(postcard::from_bytes::<Notice>(&bytes).unwrap(), read);
     }
+}
+
+/// What became of a message sent with the command of the settings ([`Notice::Pushed`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Pushed {
+    /// The command took it.
+    Sent,
+    /// It waits its turn, and goes with the others that wait as one.
+    Later,
+    /// It was not sent, and why.
+    Failed(String),
 }

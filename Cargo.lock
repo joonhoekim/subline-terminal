@@ -1749,6 +1749,7 @@ dependencies = [
  "polling",
  "postcard",
  "serde",
+ "serde_json",
  "signal-hook",
  "subline-terminal-proto",
  "subline-terminal-testkit",

@@ -8,6 +8,7 @@ mod events;
 #[cfg(unix)]
 mod hot_restart;
 mod locks;
+mod push;
 mod requests;
 mod sessions;
 mod tree;
@@ -22,7 +23,7 @@ use std::{
 use subline_terminal_proto::{self as proto, Notice, SessionInfo};
 
 use self::clients::{Client, Feed};
-use crate::{awake::Awake, settings::SettingsFile};
+use crate::{awake::Awake, push::Pushes, settings::SettingsFile};
 use crate::{
     ids::{ClientId, SessionId},
     layouts::KeptLayouts,
@@ -59,6 +60,7 @@ pub(crate) struct Daemon {
     awaited_until: Option<u64>,
     settings: SettingsFile,
     awake: Awake,
+    pushes: Pushes,
     /// What went wrong with nobody to tell: for the next window.
     trouble: Option<String>,
 }
@@ -84,6 +86,7 @@ impl Daemon {
             awaited_until: None,
             settings: SettingsFile::default(),
             awake: Awake::default(),
+            pushes: Pushes::default(),
             trouble: None,
         }
     }

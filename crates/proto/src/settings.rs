@@ -49,6 +49,26 @@ impl States {
     }
 }
 
+/// Whether a state is pushed while the user is at the machine, a window focused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum When {
+    #[default]
+    Away,
+    Always,
+}
+
+impl When {
+    pub const NAMES: &'static [&'static str] = &["away", "always"];
+
+    pub fn name(self) -> &'static str {
+        Self::NAMES[self as usize]
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        [Self::Away, Self::Always].into_iter().find(|w| w.name() == name)
+    }
+}
+
 /// Seconds a turn takes before its end is told, when the settings do not say (`notify.done_after`).
 pub const DONE_AFTER: f32 = 30.0;
 

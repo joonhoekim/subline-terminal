@@ -90,6 +90,9 @@ Sessions
                                               the lock was not taken in time
   locks [--json]                              the locks held: who holds each, for how long, and
                                               who waits
+  push [--title TITLE] TEXT                   sends the user a message, to a phone for one, with
+                                              the command the setting push.command names
+  push --test                                 sends a test message, for setting that up
 
 Notes between agents, kept after sessions end (no daemon needed)
   msg init DIR                                make a new private board in a trusted local folder
@@ -320,6 +323,10 @@ fn main() {
         ["self"] => list::own().map(done),
         ["status", words @ ..] => status::status(words).map(done),
         ["say", words @ ..] => status::say(words).map(done),
+        ["push", rest @ ..] => match cli::push::words(rest) {
+            Some(message) => cli::push::push(message).map(done),
+            None => usage(&words),
+        },
         ["peers", words @ ..] => peers::print_peers(words).map(done),
         ["wait", words @ ..] => wait::wait(words),
         ["events"] => events::events(),

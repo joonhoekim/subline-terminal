@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use subline_terminal_proto::{Activity, Notice, activity::RANG_MS};
+use subline_terminal_proto::{Notice, activity::RANG_MS};
 
 use super::{Daemon, clients::Client};
 use crate::{
@@ -31,8 +31,13 @@ impl Daemon {
             news |= s.attention.moved(state, now);
         }
         if news {
-            let _ = self.events.send(Message::Wake);
+            self.wake();
         }
+    }
+
+    /// The thread that does what falls due looks again at when that is.
+    pub(super) fn wake(&self) {
+        let _ = self.events.send(Message::Wake);
     }
 
     /// The states that lasted are told: how long until the next, when one is still to settle.
@@ -45,6 +50,7 @@ impl Daemon {
             told.extend(s.attention.due(now).map(|moment| (s.id, moment)));
         }
         for (id, moment) in told {
+            self.push_state(id, &moment);
             self.tell_state(id, moment);
         }
         self.sessions.iter().filter_map(|s| s.attention.wait(now)).min()
@@ -58,7 +64,7 @@ impl Daemon {
         }
         let Some(client) = self.pane_of(id).or_else(|| self.window()) else { return };
         let Moment { state, ran_ms, .. } = moment;
-        self.reply(client, Notice::State { id, name: s.name.clone(), state, note: noted(s, state), ran_ms, worker: s.worker() });
+        self.reply(client, Notice::State { id, name: s.name.clone(), state, note: s.noted(state), ran_ms, worker: s.worker() });
     }
 
     /// Session `id` brought before the user: in the pane that shows it, or that of the workbench
@@ -102,11 +108,6 @@ impl Daemon {
     pub(super) fn window(&self) -> Option<ClientId> {
         self.clients.iter().filter(|(_, c)| c.notifies && c.subscribed).map(|(k, _)| *k).max()
     }
-}
-
-/// The note session `s` came to `state` with.
-fn noted(s: &Session, state: Activity) -> String {
-    s.program.status.as_ref().filter(|(status, _)| status.state == state).map(|(status, _)| status.note.clone()).unwrap_or_default()
 }
 
 /// `client` shows its session as a workbench does: whole screens, in no window's pane.

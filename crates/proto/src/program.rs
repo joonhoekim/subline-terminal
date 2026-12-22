@@ -3,6 +3,17 @@
 
 use std::path::PathBuf;
 
+/// The command line that [`words`] reads as `words`.
+pub fn line(words: &[String]) -> String {
+    let plain = |c: char| !c.is_whitespace() && !matches!(c, '"' | '\'');
+    let quoted = |w: &String| match w {
+        w if !w.is_empty() && w.chars().all(plain) => w.clone(),
+        // What `'…'` cannot hold is a `'`, put between two in `"…"`.
+        w => format!("'{}'", w.replace('\'', "'\"'\"'")),
+    };
+    words.iter().map(quoted).collect::<Vec<_>>().join(" ")
+}
+
 /// A command line as its words: spaces part them, `"…"` and `'…'` keep them in one, `\"` is a
 /// quote. Backslashes stay as they are, for Windows' paths.
 pub fn words(line: &str) -> Vec<String> {
@@ -89,6 +100,13 @@ mod tests {
     use super::*;
     #[cfg(windows)]
     use std::path::Path;
+
+    #[test]
+    fn words_written_as_a_line_read_back_as_they_were() {
+        let all = ["curl", "-H", "Title: {title}", "", "it's", "a \"b\" 'c'", "C:\\x y\\", "\\\""].map(str::to_owned);
+        assert_eq!(words(&line(&all)), all);
+        assert_eq!(line(&all[..3]), "curl -H 'Title: {title}'");
+    }
 
     #[test]
     fn a_command_line_parts_at_spaces_but_not_in_quotes_and_keeps_backslashes() {

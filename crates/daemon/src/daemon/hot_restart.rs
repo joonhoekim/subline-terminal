@@ -33,6 +33,7 @@ impl Daemon {
             // What holds the machine awake is this process's child, which the exec would leave
             // unwaited for: the new daemon holds it anew.
             self.ending.extend(self.awake.let_go());
+            self.ending.extend(self.pushes.stop());
             std::mem::take(&mut self.ending)
         })
     }
@@ -94,7 +95,14 @@ impl Daemon {
         let shown: Vec<u32> = self.sessions.iter().map(|s| self.attached(s.id)).collect();
         let sessions = self.sessions.iter_mut().zip(shown).map(|(s, shown)| s.saved(shown)).collect();
         let locks = self.locks.saved().iter().map(saved_lock).collect();
-        hot_restart::Saved { next: self.next, tickets: self.waiting.last_ticket().0, layouts: self.layouts.saved(), sessions, locks }
+        hot_restart::Saved {
+            next: self.next,
+            tickets: self.waiting.last_ticket().0,
+            layouts: self.layouts.saved(),
+            sessions,
+            locks,
+            pushes: self.pushes.unsent(),
+        }
     }
 
     /// Still here: the PTYs are read again. One that cannot be stays stopped, its PTY open.
@@ -115,6 +123,9 @@ impl Daemon {
         self.locks = Locks::taken_over(locks, now_ms() + CLAIM_MS);
         for v in saved.sessions {
             self.sessions.push(Session::taken_over(v, &self.events));
+        }
+        for message in saved.pushes {
+            self.pushes.add(message, None);
         }
         self.awaited_until = Some(now_ms() + BACK_MS);
         self.tidy_tree();

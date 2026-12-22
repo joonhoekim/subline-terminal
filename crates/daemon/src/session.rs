@@ -199,6 +199,11 @@ impl Session {
         (agent && rang).then_some(proto::Activity::Waiting)
     }
 
+    /// The note its program told with `state`, the one it is at.
+    pub(crate) fn noted(&self, state: proto::Activity) -> String {
+        self.program.status.as_ref().filter(|(status, _)| status.state == state).map(|(status, _)| status.note.clone()).unwrap_or_default()
+    }
+
     /// As it is listed, `attached` windows showing it.
     pub(crate) fn info(&self, attached: u32) -> SessionInfo {
         let program = &self.program;

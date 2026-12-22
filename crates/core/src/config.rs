@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use subline_terminal_proto::{
     activity::{MotionStyle, TextEffect},
     env::SessionEnv,
-    settings::{DONE_AFTER, States},
+    settings::{DONE_AFTER, States, When},
 };
 use toml::Value;
 
@@ -59,6 +59,11 @@ pub(crate) enum Kind {
     Text {
         get: fn(&Config) -> &str,
         set: fn(&mut Config, String),
+    },
+    /// A program and its arguments, a list of texts; empty for none.
+    Command {
+        get: fn(&Config) -> &[String],
+        set: fn(&mut Config, Vec<String>),
     },
     /// An installed font family's name. `ui` lists all families without a terminal preview.
     Font {
@@ -111,6 +116,10 @@ impl Knob {
             Kind::Number { get, .. } => Some(number(get(config))),
             Kind::Bool { get, .. } => Some(Value::from(get(config))),
             Kind::Text { get, .. } | Kind::Theme { get, .. } | Kind::ColorTheme { get, .. } => text(get(config)),
+            Kind::Command { get, .. } => {
+                let words = get(config);
+                (!words.is_empty()).then(|| Value::Array(words.iter().map(|w| Value::from(w.as_str())).collect()))
+            }
             Kind::Font { get, .. } => get(config).and_then(text),
             Kind::Choice { get, .. } => Some(Value::from(get(config))),
             Kind::Color { get, .. } => Some(Value::from(rgb_text(get(config)))),
@@ -477,6 +486,24 @@ pub(crate) const KNOBS: &[Knob] = &[
         "The states of the sessions that another session started are told too. Off, only the session that started them hears of them",
     ),
     knob(
+        "push.command",
+        field!(Command: push_command),
+        "",
+        "The program, with its arguments, that sends you a message with no window open, to your phone for one: {title}, {text}, {state} and {session} in an argument are the message's, which it also gets as JSON on its standard input and in SUBLINE_TERMINAL_PUSH_TITLE, _TEXT, _STATE and _SESSION. The daemon runs it. Empty: nothing is sent",
+    ),
+    knob(
+        "push.states",
+        Kind::Choice { names: States::NAMES, get: |c| c.push_states.name(), set: |c, name| States::named(name).map(|v| c.push_states = v) },
+        "",
+        "Which states a session comes to are sent with push.command: off, waiting or waiting-done, as for notify.states; notify.done_after and notify.workers hold here too",
+    ),
+    knob(
+        "push.when",
+        Kind::Choice { names: When::NAMES, get: |c| c.push_when.name(), set: |c, name| When::named(name).map(|v| c.push_when = v) },
+        "",
+        "When states are sent: away, only while no window has the focus; always",
+    ),
+    knob(
         "power.keep_awake",
         field!(Bool: keep_awake),
         "",
@@ -658,8 +685,11 @@ pub struct Config {
     /// Seconds a turn takes before its end is told.
     pub(crate) done_after: f32,
     pub(crate) notify_workers: bool,
-    /// Kept for the settings' page: the daemon reads it itself.
+    /// Kept for the settings' page, as those after it: the daemon reads them itself.
     pub(crate) keep_awake: bool,
+    pub(crate) push_command: Vec<String>,
+    pub(crate) push_states: States,
+    pub(crate) push_when: When,
     /// Where a new window puts a new pane, and the shape the panes are retiled into.
     pub(crate) layout: Mode,
     pub(crate) auto_arrange: bool,
@@ -737,6 +767,9 @@ impl Default for Config {
             done_after: DONE_AFTER,
             notify_workers: false,
             keep_awake: false,
+            push_command: Vec::new(),
+            push_states: States::default(),
+            push_when: When::default(),
             ssh_integration: false,
             layout: Mode::Auto,
             auto_arrange: true,
@@ -1024,6 +1057,10 @@ impl Config {
             }
             (Kind::Bool { set, .. }, Value::Boolean(on)) => set(self, *on),
             (Kind::Text { set, .. }, Value::String(s)) => set(self, s.trim().to_owned()),
+            (Kind::Command { set, .. }, Value::Array(list)) => {
+                let words = list.iter().map(|v| v.as_str().map(str::to_owned).ok_or_else(|| format!("{v} is not text"))).collect::<Result<_, _>>()?;
+                set(self, words);
+            }
             (Kind::Font { set, .. }, Value::String(s)) => set(self, Some(s.trim().to_owned()).filter(|s| !s.is_empty())),
             (Kind::Choice { names, set, .. }, Value::String(s)) => set(self, s).ok_or_else(|| format!("{s:?} is not one of {}", names.join(", ")))?,
             (Kind::Color { set, .. }, Value::String(s)) => set(self, hex(s).ok_or_else(|| format!("{s:?} is not #rrggbb"))?),
@@ -1056,6 +1093,7 @@ fn kind_text(kind: Kind) -> String {
     match kind {
         Kind::Number { min, max, .. } => format!("{min}~{max}"),
         Kind::Text { .. } => "text".into(),
+        Kind::Command { .. } => "a program and its arguments, a list of texts".into(),
         Kind::Font { .. } => "a font family's name".into(),
         Kind::Choice { names, .. } => names.join(", "),
         Kind::Color { .. } => "#rrggbb".into(),
@@ -1088,6 +1126,7 @@ pub(crate) fn other_values(knob: &Knob) -> Vec<Value> {
         Kind::Number { min, max, step, .. } => vec![number(min), number(max), number((min + step).min(max))],
         Kind::Bool { .. } => vec![Value::from(true), Value::from(false)],
         Kind::Text { .. } => vec![Value::from("some program --with {}")],
+        Kind::Command { .. } => vec![Value::Array(["some program", "--with", "{text}"].map(Value::from).to_vec())],
         Kind::Font { .. } => vec![Value::from("Some Family")],
         Kind::Choice { names, .. } => names.iter().map(|name| Value::from(*name)).collect(),
         Kind::Color { .. } => vec![Value::from("#123456")],
@@ -1405,6 +1444,7 @@ mod tests {
                 ],
                 Kind::Theme { .. } => vec![(Value::from("no-such"), "no theme \"no-such\" (carried: ".into())],
                 Kind::ColorTheme { .. } => vec![(Value::from("no-such"), "no color theme \"no-such\" (carried: ".into())],
+                Kind::Command { .. } => vec![(Value::Array(vec![Value::from("send"), Value::from(3)]), "3 is not text".into())],
                 Kind::Bool { .. } | Kind::Text { .. } | Kind::Font { .. } | Kind::Keys => Vec::new(),
             };
             let other = match knob.kind {

@@ -60,6 +60,8 @@ pub(crate) enum Message {
         hold: u64,
         why: String,
     },
+    /// The command that sent the message of this number ended.
+    PushEnded(u64),
 }
 
 pub(crate) type Events = mpsc::Sender<Message>;

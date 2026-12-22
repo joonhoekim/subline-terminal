@@ -502,6 +502,11 @@ impl Settings {
             Some(v) if v.as_str() == Some("") && matches!(e.kind, Kind::Font { .. }) => {
                 (Listed::of(e.kind).and_then(Listed::font_default).unwrap_or_default().into(), true)
             }
+            // As a line, which is how it is typed here.
+            Some(Value::Array(a)) if matches!(e.kind, Kind::Command { .. }) => {
+                let words: Vec<String> = a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+                (if words.is_empty() { t().automatic.to_owned() } else { subline_terminal_proto::program::line(&words) }, true)
+            }
             Some(v) => (text(v), true),
             None => {
                 let v: Option<Value> = self.default_of(e).parse().ok();
@@ -623,6 +628,7 @@ impl Settings {
                 .map(Value::from)
                 .or_else(|_| text.trim().parse::<f64>().map(Value::from))
                 .unwrap_or_else(|_| Value::from(text.trim())),
+            Kind::Command { .. } => Value::Array(subline_terminal_proto::program::words(text).iter().map(String::as_str).collect()),
             _ => Value::from(text.trim()),
         }
     }
@@ -1177,6 +1183,19 @@ mod tests {
         let (c, warnings) = config::Config::parse(&std::fs::read_to_string(&path).unwrap());
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(c.ui_scale, 1.05);
+    }
+
+    #[test]
+    fn a_command_is_typed_as_a_line_and_written_as_its_words() {
+        let (mut s, path) = page("[push]\ncommand = [\"send\", \"to {title}\"]\n");
+        choose(&mut s, "push.command");
+        assert_eq!(shown_at(&s, "push.command"), ("send 'to {title}'".to_owned(), true));
+        key(&mut s, Keysym::Return, None, Modifiers::default());
+        key(&mut s, Keysym::a, Some(" 'a b'"), Modifiers::default());
+        assert_eq!(key(&mut s, Keysym::Return, None, Modifiers::default()), Some(Done::Written));
+        let (c, warnings) = config::Config::parse(&std::fs::read_to_string(&path).unwrap());
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(c.push_command, ["send", "to {title}", "a b"]);
     }
 
     #[test]

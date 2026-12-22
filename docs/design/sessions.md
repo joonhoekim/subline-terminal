@@ -190,6 +190,7 @@ Replacing the daemon with a new version would end the sessions it owns. So there
   | The told status and note, the told last lines ([Session status](status.md)) | The colours the window told |
   | The pictures, the layouts the windows kept, the sessions' parents and folding ([The sidebar's tree](sidebar.md#the-tree)), the number of the last `ticket` given ([Starting beside](beside.md)) | |
   | The order of the list, the number for the next session | |
+  | Whether another session started the session, the messages to the phone not sent yet ([Sending to a phone](status.md#sending-to-a-phone)) | How many messages were sent in the last minute |
 
 ### The format of the state handed over
 

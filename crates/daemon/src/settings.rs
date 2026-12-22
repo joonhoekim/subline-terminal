@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use subline_terminal_proto::settings::path;
+use subline_terminal_proto::settings::{DONE_AFTER, States, When, path};
 use toml::Value;
 
 /// How long what was read is taken without looking at the file again.
@@ -19,6 +19,31 @@ const MOST: u64 = 1 << 20;
 pub(crate) struct Settings {
     /// `power.keep_awake`
     pub(crate) keep_awake: bool,
+    pub(crate) push: PushSettings,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PushSettings {
+    /// `push.command`: a program and its arguments; none, nothing is pushed.
+    pub(crate) command: Vec<String>,
+    /// `push.states`
+    pub(crate) states: States,
+    /// `push.when`: a state is pushed with a window focused too.
+    pub(crate) always: bool,
+    /// `notify.done_after`, milliseconds.
+    pub(crate) done_after_ms: u64,
+    /// `notify.workers`
+    pub(crate) workers: bool,
+}
+
+impl Default for PushSettings {
+    fn default() -> Self {
+        Self { command: Vec::new(), states: States::default(), always: false, done_after_ms: ms(DONE_AFTER as f64), workers: false }
+    }
+}
+
+fn ms(seconds: f64) -> u64 {
+    (seconds * 1000.0) as u64
 }
 
 /// The settings as last read.
@@ -36,6 +61,12 @@ impl SettingsFile {
             self.look();
         }
         &self.read
+    }
+
+    /// As [`Self::now`], the file looked at whenever it was last.
+    pub(crate) fn anew(&mut self) -> &Settings {
+        self.looked = None;
+        self.now()
     }
 
     /// The file read when it is another than before. One that cannot be read as settings leaves
@@ -65,7 +96,19 @@ impl SettingsFile {
 fn parse(text: &str) -> Option<Settings> {
     let table: toml::Table = text.parse().ok()?;
     let of = |group: &str, key: &str| table.get(group).and_then(|g| g.get(key));
-    Some(Settings { keep_awake: of("power", "keep_awake").and_then(Value::as_bool).unwrap_or_default() })
+    let on = |group, key| of(group, key).and_then(Value::as_bool).unwrap_or_default();
+    let named = |group, key| of(group, key).and_then(Value::as_str);
+    let command = || of("push", "command")?.as_array()?.iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>();
+    let seconds = |v: &Value| v.as_float().or_else(|| v.as_integer().map(|n| n as f64));
+    let default = PushSettings::default();
+    let push = PushSettings {
+        command: command().unwrap_or_default(),
+        states: named("push", "states").and_then(States::named).unwrap_or(default.states),
+        always: named("push", "when") == Some(When::Always.name()),
+        done_after_ms: of("notify", "done_after").and_then(seconds).filter(|s| (0.0..=3600.0).contains(s)).map_or(default.done_after_ms, ms),
+        workers: on("notify", "workers"),
+    };
+    Some(Settings { keep_awake: on("power", "keep_awake"), push })
 }
 
 #[cfg(test)]
@@ -80,5 +123,14 @@ mod tests {
         assert_eq!(parse("power.keep_awake = \"yes\""), Some(Settings::default()));
         assert_eq!(parse("power = 3"), Some(Settings::default()));
         assert_eq!(parse("[power\n"), None);
+    }
+
+    #[test]
+    fn what_is_pushed_is_read_from_its_settings_and_those_of_notifications() {
+        let text = "[push]\ncommand = [\"send\", \"{text}\"]\nstates = \"waiting\"\nwhen = \"always\"\n[notify]\ndone_after = 5\nworkers = true\n";
+        let push = PushSettings { command: vec!["send".into(), "{text}".into()], states: States::Waiting, always: true, done_after_ms: 5000, workers: true };
+        assert_eq!(parse(text).unwrap().push, push);
+        let wrong = "[push]\ncommand = [\"send\", 3]\nstates = \"all\"\nwhen = 1\n[notify]\ndone_after = -1\n";
+        assert_eq!(parse(wrong).unwrap().push, PushSettings::default());
     }
 }

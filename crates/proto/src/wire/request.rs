@@ -123,6 +123,9 @@ pub enum Request {
     /// it is told ([`Notice::Raise`]), else this client ([`Notice::Unshown`]). `token` is the
     /// desktop's leave to come to the front.
     Raise { id: SessionId, token: Option<String> },
+    /// A message sent to the user with the command of the settings (`push.command`), answered
+    /// with [`Notice::Pushed`]. `title` empty: the name of the session `from`.
+    Push { title: String, text: String, from: Option<SessionId> },
 }
 
 impl Request {

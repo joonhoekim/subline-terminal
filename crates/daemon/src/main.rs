@@ -19,6 +19,7 @@ mod pictures;
 mod program;
 #[cfg_attr(windows, path = "pty_windows.rs")]
 mod pty;
+mod push;
 mod scan;
 mod screen;
 mod server;
