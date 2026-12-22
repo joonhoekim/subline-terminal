@@ -379,6 +379,17 @@ impl View {
         links::at(screen, self.cell_at(id, at)?, &self.ground(id), &|path| path.exists())
     }
 
+    /// The link a click at a surface point of pane `id` opens here. A file path written in a
+    /// workbench's pane is the workbench's: it knows the folder of the session shown there, and
+    /// opens the file in a tab.
+    pub(super) fn link_clicked(&self, id: PaneId, at: (f64, f64)) -> Option<links::Link> {
+        if !self.slc_pane(id) {
+            return self.link_at(id, at);
+        }
+        let screen = self.panes.all[&id].screen.as_ref()?;
+        links::at(screen, self.cell_at(id, at)?, &links::Ground::default(), &|_| false)
+    }
+
     /// Where a path written in pane `id`'s session's text is looked for: its folder and the top
     /// of that folder's git tree. Under ssh the folder is this machine's and the text another's.
     pub(super) fn ground(&self, id: PaneId) -> links::Ground {
@@ -386,7 +397,7 @@ impl View {
         let away = info.and_then(|s| s.program.as_deref()).is_some_and(|p| matches!(p, "ssh" | "mosh" | "mosh-client"));
         let folder = info.and_then(|s| s.cwd.as_deref()).filter(|_| !away).map(std::path::PathBuf::from);
         let top = folder.as_deref().and_then(crate::worktree::tree).map(|tree| tree.root).filter(|root| Some(root) != folder.as_ref());
-        links::Ground { home: std::env::home_dir(), bases: folder.into_iter().chain(top).collect() }
+        links::Ground { home: std::env::home_dir(), bases: folder.into_iter().chain(top).collect(), spaced: false }
     }
 
     /// The pane under a surface point, when the list does not lie over it there.
@@ -422,7 +433,7 @@ impl View {
         let on = |link: &links::Link| cell.is_some_and(|c| link.cells.contains(&c));
         let link = match self.panes.all.get_mut(&id).and_then(|p| p.link_under.take()) {
             Some(link) if on(&link) => Some(link),
-            _ => cell.and_then(|_| self.link_at(id, at)),
+            _ => cell.and_then(|_| self.link_clicked(id, at)),
         };
         self.set_link_under(id, link, cell);
     }

@@ -83,6 +83,31 @@ fn ctrl_click_opens_a_link_where_the_program_takes_the_mouse_and_the_rest_goes_t
     assert!(rig.view.pane().link_under.is_none(), "without Ctrl the program's");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_path_ctrl_clicked_in_a_workbench_goes_to_it_and_an_address_opens() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["see https://x.org", "see /etc/hosts"], Modes { mouse: true, sgr_mouse: true, mouse_motion: true, ..Modes::default() });
+    let l = rig.view.cell_grid();
+    let point = |row: f32, col: f32| ((l.origin.0 + col * l.cell.0) as f64 / 2.0, (l.origin.1 + row * l.cell.1) as f64 / 2.0);
+    let click = |rig: &mut Rig, at| {
+        rig.pointer(at, Pointer::Motion);
+        let lit = rig.view.pane().link_under.is_some();
+        rig.inputs();
+        rig.view.effects();
+        rig.pointer(at, Pointer::Press(Some(mouse::Button::Left)));
+        rig.pointer(at, Pointer::Release(Some(mouse::Button::Left)));
+        (lit, rig.inputs().len(), rig.view.effects().iter().any(|e| matches!(e, Effect::Open(_))))
+    };
+    rig.hold(Modifiers { ctrl: true, ..Modifiers::default() });
+    let (path, address) = (point(1.5, 5.5), point(0.5, 6.5));
+    assert_eq!(click(&mut rig, path), (true, 0, true), "another program's path is the window's to open");
+    rig.view.pane_mut().name = "slc-view-1".into();
+    rig.pointer(point(1.5, 0.5), Pointer::Motion);
+    assert_eq!(click(&mut rig, path), (false, 2, false), "the workbench hears the press and the release");
+    assert_eq!(click(&mut rig, address), (true, 0, true));
+}
+
 #[test]
 fn labels_over_the_screens_links_are_typed_to_open_or_copy_them() {
     let dir = std::env::temp_dir().join(format!("subline-terminal-hints-{}", std::process::id()));

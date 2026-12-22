@@ -1,10 +1,10 @@
-//! Links on the screen: hyperlinks the program marked (OSC 8), and addresses written out in the
-//! text.
+//! Links on a screen: hyperlinks the program marked (OSC 8), and addresses and file paths written
+//! out in the text. The window and the workbench find them by the same rules.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use subline_terminal_proto::{Cell, Screen, flags, is_image_path, local_image_url};
+use crate::{Cell, Screen, flags, is_image_path, local_image_url};
 
 const SCHEMES: &[&str] = &["https://", "http://", "file://", "ftp://", "mailto:"];
 
@@ -16,7 +16,7 @@ fn breaks(c: char) -> bool {
 }
 
 /// The address written through `col` of `text`, a row's characters, cell by cell.
-pub(crate) fn in_text(text: &[char], col: usize) -> Option<(String, Range<usize>)> {
+pub fn in_text(text: &[char], col: usize) -> Option<(String, Range<usize>)> {
     if col >= text.len() || breaks(text[col]) {
         return None;
     }
@@ -55,20 +55,22 @@ pub(crate) fn in_text(text: &[char], col: usize) -> Option<(String, Range<usize>
 /// A link on the screen: an address, or a file's full path with the line and column written
 /// after it, and the cells it is written on.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Link {
-    pub(crate) target: String,
-    pub(crate) place: Option<Place>,
-    pub(crate) cells: Vec<(usize, usize)>,
+pub struct Link {
+    pub target: String,
+    pub place: Option<Place>,
+    pub cells: Vec<(usize, usize)>,
 }
 
 /// A line, and a column when one is given, both from 1.
-pub(crate) type Place = (u32, Option<u32>);
+pub type Place = (u32, Option<u32>);
 
 /// Where paths written in the text are looked for: `~/` in `home`, others in each of `bases`.
 #[derive(Debug, Default, Clone, PartialEq)]
-pub(crate) struct Ground {
-    pub(crate) home: Option<PathBuf>,
-    pub(crate) bases: Vec<PathBuf>,
+pub struct Ground {
+    pub home: Option<PathBuf>,
+    pub bases: Vec<PathBuf>,
+    /// Paths with spaces in them too: between quotes, or over a few words with one space between.
+    pub spaced: bool,
 }
 
 /// Rows the terminal wrapped are read as one line this far up and down.
@@ -157,7 +159,7 @@ fn found(path: &str, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<
 /// full stop, `에서는` after it in a sentence) is found by looking for the file without it:
 /// characters outside ASCII and punctuation are let go from the end one by one, ASCII letters
 /// and digits never (`main.rs` missing is not `main.r`).
-pub(crate) fn path_in(text: &[char], at: usize, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<(PathBuf, Option<Place>, Range<usize>)> {
+pub fn path_in(text: &[char], at: usize, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<(PathBuf, Option<Place>, Range<usize>)> {
     if at >= text.len() || text[at].is_whitespace() {
         return None;
     }
@@ -179,31 +181,88 @@ pub(crate) fn path_in(text: &[char], at: usize, ground: &Ground, exists: &dyn Fn
             None => break,
         }
     }
-    spans.into_iter().rev().find_map(|(mut from, mut to)| {
+    spans.into_iter().rev().find_map(|(mut from, to)| {
         while from < at && PAIRS.iter().any(|(open, _)| *open == text[from]) {
             from += 1;
         }
-        loop {
-            if to <= at {
-                return None;
-            }
-            let word: String = text[from..to].iter().collect();
-            let (path, place) = placed(&word);
-            if let Some(file) = found(path, ground, exists) {
-                return Some((file, place.or_else(|| line_after(&text[to..])), from..to));
-            }
-            let last = text[to - 1];
-            if last.is_ascii_alphanumeric() {
-                return None;
-            }
-            to -= 1;
+        trimmed(text, from..to, at, ground, exists)
+    })
+}
+
+/// The file `text[span]` names, let go of from its end as [`path_in`] says, never past `at`.
+fn trimmed(text: &[char], span: Range<usize>, at: usize, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<(PathBuf, Option<Place>, Range<usize>)> {
+    let (from, mut to) = (span.start, span.end);
+    while to > at {
+        let word: String = text[from..to].iter().collect();
+        let (path, place) = placed(&word);
+        if let Some(file) = found(path, ground, exists) {
+            return Some((file, place.or_else(|| line_after(&text[to..])), from..to));
         }
+        if text[to - 1].is_ascii_alphanumeric() {
+            return None;
+        }
+        to -= 1;
+    }
+    None
+}
+
+/// The longest line, in characters, whose quotes are looked at for a path with spaces.
+const QUOTED: usize = 4096;
+
+/// How many words more a path with spaces is looked for on each side of the one at the place.
+const WORDS: usize = 4;
+
+/// A path with spaces between the quotes round `at`: `"my notes/a b.md"`, and the place written
+/// inside them or right after them (`"a b.md":12`).
+fn quoted_in(text: &[char], at: usize, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<(PathBuf, Option<Place>, Range<usize>)> {
+    if text.len() > QUOTED {
+        return None;
+    }
+    ['`', '"', '\''].into_iter().find_map(|quote| {
+        // Quotes pair up from the line's start, so what is between two quoted names is neither.
+        let marks: Vec<usize> = (0..text.len()).filter(|&i| text[i] == quote).collect();
+        let pair = marks.chunks_exact(2).find(|pair| (pair[0] + 1..pair[1]).contains(&at))?;
+        let span = pair[0] + 1..pair[1];
+        if !text[span.clone()].contains(&' ') {
+            return None;
+        }
+        let word: String = text[span.clone()].iter().collect();
+        let (path, place) = placed(&word);
+        let file = found(path, ground, exists)?;
+        let after = || {
+            let rest: String = text[span.end + 1..].iter().take(24).take_while(|c| **c == ':' || c.is_ascii_digit()).collect();
+            placed(&format!("_{}", rest.trim_end_matches(':'))).1
+        };
+        Some((file, place.or_else(after).or_else(|| line_after(&text[span.end..])), span))
+    })
+}
+
+/// A path with spaces and no quotes: the word at `at` with a few of its neighbours, as few as
+/// name a file.
+fn words_in(text: &[char], at: usize, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<(PathBuf, Option<Place>, Range<usize>)> {
+    if text.get(at)?.is_whitespace() {
+        return None;
+    }
+    let start = |from: usize| (0..from).rev().find(|&i| text[i].is_whitespace()).map_or(0, |i| i + 1);
+    let end = |from: usize| (from..text.len()).find(|&i| text[i].is_whitespace()).unwrap_or(text.len());
+    let (mut starts, mut ends) = (vec![start(at)], vec![end(at)]);
+    while let Some(&from) = starts.last().filter(|&&from| starts.len() <= WORDS && from >= 2 && text[from - 1] == ' ' && !text[from - 2].is_whitespace()) {
+        starts.push(start(from - 1));
+    }
+    while let Some(&to) = ends.last().filter(|&&to| ends.len() <= WORDS && to + 1 < text.len() && text[to] == ' ' && !text[to + 1].is_whitespace()) {
+        ends.push(end(to + 1));
+    }
+    (1..=starts.len() + ends.len() - 2).find_map(|more| {
+        (0..=more).find_map(|before| {
+            let (from, to) = (*starts.get(before)?, *ends.get(more - before)?);
+            trimmed(text, from..to, at, ground, exists)
+        })
     })
 }
 
 /// The link at cell (row, col) of the screen: OSC 8's first, then an address written in the
 /// text, then a path that names a file on `ground`.
-pub(crate) fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<Link> {
+pub fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<Link> {
     let cols = screen.cols as usize;
     let cells = screen.cells.get(row * cols..(row + 1) * cols)?;
     if let Some(i) = cells.get(col)?.link {
@@ -220,7 +279,10 @@ pub(crate) fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, e
     if let Some((target, span)) = in_text(&line.chars, at) {
         return Some(Link { target, place: None, cells: line.cells[span].to_vec() });
     }
-    let (file, place, span) = path_in(&line.chars, at, ground, exists)?;
+    let spaced = |look: fn(&[char], usize, &Ground, &dyn Fn(&Path) -> bool) -> Option<(PathBuf, Option<Place>, Range<usize>)>| {
+        ground.spaced.then(|| look(&line.chars, at, ground, exists)).flatten()
+    };
+    let (file, place, span) = spaced(quoted_in).or_else(|| path_in(&line.chars, at, ground, exists)).or_else(|| spaced(words_in))?;
     Some(Link { target: file.to_string_lossy().into_owned(), place, cells: line.cells[span].to_vec() })
 }
 
@@ -263,7 +325,7 @@ fn written_image(word: &[Cell]) -> Option<(PathBuf, usize)> {
 
 /// Up to four distinct visible image links, newest first, with the last cell of
 /// each. A marked link's destination takes precedence over its displayed text.
-pub(crate) fn image_links(screen: &Screen) -> Vec<(PathBuf, usize, usize)> {
+pub fn image_links(screen: &Screen) -> Vec<(PathBuf, usize, usize)> {
     let cols = screen.cols as usize;
     let first = screen.above as usize * cols;
     let mut end = screen.cells.len().min(screen.rows as usize * cols);
@@ -309,13 +371,13 @@ pub(crate) fn image_links(screen: &Screen) -> Vec<(PathBuf, usize, usize)> {
 
 /// Something on the screen a key may pick: a link, or what looks like a git hash, copied.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Spot {
+pub enum Spot {
     Link(Link),
     Hash(String, Vec<(usize, usize)>),
 }
 
 impl Spot {
-    pub(crate) fn cells(&self) -> &[(usize, usize)] {
+    pub fn cells(&self) -> &[(usize, usize)] {
         match self {
             Spot::Link(link) => &link.cells,
             Spot::Hash(_, cells) => cells,
@@ -337,7 +399,7 @@ fn hash_at(text: &[char], at: usize) -> Option<Range<usize>> {
 
 /// Every spot of the screen, from the top: links the program marked, addresses, paths that
 /// name a file on `ground`, hashes.
-pub(crate) fn spots(screen: &Screen, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Vec<Spot> {
+pub fn spots(screen: &Screen, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Vec<Spot> {
     let cols = screen.cols as usize;
     let rows = screen.cells.len().checked_div(cols).unwrap_or(0);
     let mut out = Vec::new();
@@ -393,11 +455,20 @@ pub(crate) fn spots(screen: &Screen, ground: &Ground, exists: &dyn Fn(&Path) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Color, Cursor, CursorShape, Modes};
+
+    fn cell(c: char, flags: u16) -> Cell {
+        Cell { c, extra: None, fg: Color::Foreground, bg: Color::Background, flags, underline: None, link: None }
+    }
+
+    fn screen(cols: u16, cells: Vec<Cell>) -> Screen {
+        let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: false, blinking: false };
+        let rows = (cells.len() / cols as usize) as u16;
+        Screen { cols, rows, cells, cursor, modes: Modes::default(), offset: 0, history: 0, above: 0, links: vec![], scrolled: 0, images: vec![] }
+    }
 
     fn text_screen(text: &str) -> Screen {
-        use crate::picture::tests::{blank, screen};
-        let cells: Vec<_> = text.chars().map(|c| Cell { c, ..blank() }).collect();
-        screen(cells.len() as u16, cells, vec![])
+        screen(text.chars().count() as u16, text.chars().map(|c| cell(c, 0)).collect())
     }
 
     #[test]
@@ -468,7 +539,7 @@ mod tests {
 
     #[cfg(unix)]
     fn ground() -> Ground {
-        Ground { home: Some("/home/me".into()), bases: vec!["/r".into()] }
+        Ground { home: Some("/home/me".into()), bases: vec!["/r".into()], spaced: false }
     }
 
     #[cfg(unix)]
@@ -516,6 +587,32 @@ mod tests {
         assert_eq!(path("src/main.r", "src"), None, "letters are never let go to find a file");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_path_with_spaces_is_found_where_it_is_asked_for() {
+        const SPACED: &[&str] = &["/r/my notes/a b.md", "/r/b.md", "/r/src/main.rs"];
+        let look = |line: &str, on: &str, spaced: bool| {
+            let col = line[..line.find(on).unwrap()].chars().count();
+            let ground = Ground { spaced, ..ground() };
+            let link = at(&text_screen(line), (0, col), &ground, &|p| SPACED.contains(&p.to_str().unwrap()))?;
+            Some((link.target, link.place, link.cells.len()))
+        };
+        let file = |place, cells| Some(("/r/my notes/a b.md".to_owned(), place, cells));
+        for on in ["my", "notes", "a b"] {
+            assert_eq!(look("open 'my notes/a b.md' now", on, true), file(None, 15), "{on}");
+            assert_eq!(look("  --> my notes/a b.md:12:5: unused", on, true), file(Some((12, Some(5))), 20), "{on}");
+        }
+        assert_eq!(look("'my notes/a b.md'", "b.md", true), file(None, 15), "quotes hold one name");
+        assert_eq!(look("my notes/a b.md", "b.md", true).map(|l| l.0), Some("/r/b.md".into()), "as few words as name a file");
+        assert_eq!(look("\"my notes/a b.md\":7", "notes", true), file(Some((7, None)), 15));
+        assert_eq!(look("File \"my notes/a b.md\", line 3, in f", "notes", true), file(Some((3, None)), 15));
+        assert_eq!(look("`x y` my notes/a b.md `z`", "my", true), file(None, 15), "between two quoted words");
+        assert_eq!(look("in src/main.rs now", "main", true), Some(("/r/src/main.rs".into(), None, 11)));
+        assert_eq!(look("my  notes/a b.md", "my", true), None, "two spaces part two columns");
+        assert_eq!(look("'my notes/a b.md'", "notes", false), None);
+        assert_eq!(look("'my notes/a b.md'", "b.md", false).map(|l| l.0), Some("/r/b.md".into()), "cut at spaces");
+    }
+
     #[test]
     fn a_hash_is_hex_of_a_hashs_length_with_digits_and_letters() {
         let at = |line: &str, on: &str| {
@@ -534,9 +631,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_link_wrapped_over_rows_is_one_and_a_wide_character_one_character() {
-        use subline_terminal_proto::{Cell, Color, Cursor, CursorShape, Modes};
         let cols = 12;
-        let cell = |c, flags| Cell { c, extra: None, fg: Color::Foreground, bg: Color::Background, flags, underline: None, link: None };
         let row = |text: &str, wrapped: bool| {
             let mut row = Vec::new();
             for c in text.chars() {
@@ -553,20 +648,7 @@ mod tests {
             row
         };
         let cells = [row("go https://e", true), row("xample.com/a", false), row("고침 src/mai", true), row("n.rs에 있다", false)].concat();
-        let cursor = Cursor { col: 0, row: 0, shape: CursorShape::Block, visible: false, blinking: false };
-        let screen = Screen {
-            cols: cols as u16,
-            rows: 4,
-            cells,
-            cursor,
-            modes: Modes::default(),
-            offset: 0,
-            history: 0,
-            above: 0,
-            links: Vec::new(),
-            scrolled: 0,
-            images: vec![],
-        };
+        let screen = screen(cols as u16, cells);
         let exists = |p: &Path| FILES.contains(&p.to_str().unwrap());
         let link = |cell| at(&screen, cell, &ground(), &exists);
         let url = link((1, 3)).unwrap();
