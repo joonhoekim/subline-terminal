@@ -31,7 +31,7 @@
 
 | 맡는 일 | 자리 |
 | --- | --- |
-| 세션(프로그램이 바뀌어도 그대로인 것)과 그 프로그램(PTY의 프로세스, 출력을 읽어 넣는 터미널, 입력하고 보내지 않은 글), 셸 띄우기, 스레드가 함께 쓰는 것의 잠금 | `session.rs`, `program.rs`, `draft.rs`, `shell.rs`, `ids.rs`, `sync.rs` |
+| 세션(프로그램이 바뀌어도 그대로인 것)과 그 프로그램(PTY의 프로세스, 출력을 읽어 넣는 터미널, 입력하고 보내지 않은 글), 셸 띄우기, 사용자가 돌아왔을 때 새 출력이 시작하는 자리, 메모리가 모자라 끝난 것 알아보기, 스레드가 함께 쓰는 것의 잠금 | `session.rs`, `program.rs`, `draft.rs`, `shell.rs`, `returning.rs`, `memory.rs`, `ids.rs`, `sync.rs` |
 | PTY, PTY를 읽어 `alacritty_terminal::Term`에 넣는 루프 | `pty.rs`, Windows는 `pty_windows.rs`, `event_loop.rs` |
 | 해석기가 버리는 것을 출력에서 알아보기(알림, 상태, 프롬프트), 질의의 답, 그림 | `output.rs`, `scan.rs`, `answers.rs`, `pictures/` |
 | 화면 자르기, 줄을 글로 읽기(프롬프트, 명령 이력, 마지막 줄들), 히스토리에서 찾기, 바이트로 붙은 클라이언트 | `screen.rs`, `text.rs`, `find.rs`, `tap.rs` |
@@ -57,7 +57,7 @@
 
 | 맡는 일 | 자리 |
 | --- | --- |
-| 창을 열지 않는 명령: 세션을 만들고 읽고 끝내기, 상태(`ls --json`, `status`, `say`, `peers`, `wait`), 에이전트의 권한 요청에 답하기(`permissions`, `answer`), 에이전트 인계 메모(`msg`), `hook`, `skill`, `config`, `prompt`, tmux 호환, `attach --here`, 옆에 띄우기, `layout`, `remote`(다른 기계의 데몬에 ssh로) | `cli/` |
+| 창을 열지 않는 명령: 세션을 만들고 읽고 끝내기, 상태(`ls --json`, `status`, `say`, `peers`, `wait`), 에이전트의 권한 요청에 답하기(`permissions`, `answer`), 에이전트 인계 메모(`msg`), `hook`, `skill`, `config`, `prompt`, tmux 호환, `attach --here`, 옆에 띄우기, `layout`, 열린 창(`windows`), `remote`(다른 기계의 데몬에 ssh로) | `cli/` |
 | Wayland의 창(smithay-client-toolkit), GLES, text-input-v3, 클립보드, 포인터 모양, 터치패드 핀치, 분수 배율, 알림과 데스크톱의 밝기 모드(D-Bus, `zbus`), 데스크톱의 앱으로 링크 열기 | `platform/linux/` |
 | AppKit의 창(objc2, 한 프로세스에 창 여럿), Metal, 입력기 클라이언트, 메뉴 막대, 알림 | `platform/macos/` |
 | macOS 호스트에 내장하는 터미널 뷰와 로컬 데몬 연결 | `lib.rs`, `platform/macos/{embedded,local}.rs` |

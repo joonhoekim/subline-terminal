@@ -105,6 +105,10 @@ pub(super) struct Client {
     pub(super) focused: bool,
     /// Somebody is at its window ([`Request::Present`]).
     pub(super) present: bool,
+    /// The window it is of, as that calls itself ([`Request::Window`]).
+    pub(super) window: Option<u64>,
+    /// Where the new output of its session begins, as it was last told ([`Notice::New`]).
+    new_up: Option<usize>,
     pub(super) feed: Feed,
     /// Milliseconds since the Unix epoch it last typed into its session or was given the keys.
     pub(super) used_ms: u64,
@@ -151,6 +155,8 @@ impl Daemon {
             paced,
             focused: false,
             present: false,
+            window: None,
+            new_up: None,
             feed: Feed::Screens,
             used_ms: 0,
         };
@@ -165,6 +171,7 @@ impl Daemon {
         }
         self.leave(client);
         self.clients.remove(&client);
+        self.windows_gone();
         self.locks_of_client_gone(client);
         self.permissions_over(Over::Elsewhere, |p| p.client == client);
         self.list_changed();
@@ -202,9 +209,14 @@ impl Daemon {
         };
         screen.scrolled = if moved > 0 { screen.offset.saturating_sub(view.offset) } else { 0 };
         screen.modes.sgr_pixels = s.program.kept.pixels;
+        let by = if view.unwrapped { text::Lines::Joined } else { text::Lines::Rows };
+        let new_up = s.returning.up(&term, scrolled, by).filter(|_| c.notifies);
         drop((pictures, term));
         let c = self.clients.get_mut(&client).expect("looked up above");
         c.view.shown(screen.offset, anchor, scrolled);
+        if std::mem::replace(&mut c.new_up, new_up) != new_up {
+            let _ = c.out.send(Notice::New { up: new_up });
+        }
         let _ = c.out.send(Notice::Screen(screen));
     }
 
@@ -270,6 +282,7 @@ impl Daemon {
         let focused = self.viewers(id).any(|(k, c)| Some(k) != leaving && c.focused);
         let Some(s) = self.session_mut(id).filter(|s| s.focused != focused) else { return };
         s.focused = focused;
+        s.looked_at(focused);
         if s.program.running() && s.program.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) {
             let report: &[u8] = if focused { b"\x1b[I" } else { b"\x1b[O" };
             s.program.write(report.to_vec());
@@ -296,7 +309,7 @@ impl Daemon {
         let (Some(s), Some(c)) = (self.sessions.iter_mut().find(|s| s.id == id), self.clients.get_mut(&client)) else { return };
         s.bell = false;
         s.awaited = s.awaited.saturating_sub(1);
-        c.session = Some(id);
+        (c.session, c.new_up) = (Some(id), None);
         let _ = c.out.send(Notice::Attached { name: s.name.clone() });
         // A window's title is the session's from now: the one it showed before had another.
         match feed {

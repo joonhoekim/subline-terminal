@@ -225,7 +225,7 @@ impl View {
     /// The sidebar menu applies to the marked sessions or to the session at `at`.
     pub(super) fn side_menu(&mut self, at: (f64, f64)) -> bool {
         let Some(s) = self.session_at_side(at) else { return false };
-        let name = s.name.clone();
+        let (name, id, muted) = (s.name.clone(), s.id, s.muted);
         if self.sidebar.list.marked().contains(&name) {
             let mut items = vec![context_menu::Item::EndSessions(self.sidebar.list.marked().to_vec())];
             let running = self.sidebar.list.marked_running();
@@ -247,6 +247,7 @@ impl View {
         if self.panes.all.len() > 1 && self.pane_showing(&name).is_some() {
             items.push(context_menu::Item::TakeOut(name.clone()));
         }
+        items.extend([context_menu::Item::CopyName(name.clone()), context_menu::Item::CopyNumber(id), context_menu::Item::Mute(name.clone(), muted)]);
         if let Some(folded) = self.sidebar.list.group(&name) {
             items.push(context_menu::Item::Fold(name, !folded));
         }
@@ -316,6 +317,9 @@ impl View {
                     self.close_said(pane);
                 }
             }
+            Some(context_menu::Item::CopyName(name)) => self.shared.set_clipboard(name),
+            Some(context_menu::Item::CopyNumber(id)) => self.shared.set_clipboard(format!("#{id}")),
+            Some(context_menu::Item::Mute(name, _)) => self.toggle_mute(&name),
             Some(context_menu::Item::Fold(name, folded)) => {
                 if let Some(choice) = self.sidebar.list.fold(&name, folded) {
                     self.choose(choice);

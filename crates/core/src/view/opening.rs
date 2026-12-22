@@ -94,6 +94,7 @@ impl View {
     fn subscribe(&mut self) {
         if self.shared.notifies {
             self.conns.window.send(&Request::Notifies);
+            self.conns.window.send(&Request::Window(self.shared.window));
         }
         self.conns.window.send(&Request::Subscribe);
         self.presence_again();

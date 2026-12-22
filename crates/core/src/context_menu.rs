@@ -1,6 +1,8 @@
 //! The small menu a held finger (or the right button) brings up: rows of buttons over where it
 //! was pressed, with what can be done there (on the terminal, or on a session in the sidebar).
 
+use subline_terminal_proto::SessionId;
+
 use crate::rect::Rect;
 use unicode_width::UnicodeWidthStr;
 
@@ -32,6 +34,11 @@ pub(crate) enum Item {
     OpenWindow(String),
     /// The session's pane in this window closed, as `close-pane` closes it.
     TakeOut(String),
+    CopyName(String),
+    /// The session's number, as the commands take it.
+    CopyNumber(SessionId),
+    /// The session, and whether it is muted now.
+    Mute(String, bool),
     /// The session's group folded to its row (true), or unfolded.
     Fold(String, bool),
     /// The sessions marked in the sidebar ended, those already ended taken off the list.
@@ -68,6 +75,10 @@ impl Item {
             Item::EndSession(_) => crate::lang::t().end_session,
             Item::OpenWindow(_) => crate::lang::t().open_window,
             Item::TakeOut(_) => crate::lang::t().take_out,
+            Item::CopyName(_) => crate::lang::t().copy_name,
+            Item::CopyNumber(_) => crate::lang::t().copy_number,
+            Item::Mute(_, false) => crate::lang::t().mute,
+            Item::Mute(_, true) => crate::lang::t().unmute,
             Item::Fold(_, true) => crate::lang::t().fold,
             Item::Fold(_, false) => crate::lang::t().unfold,
             Item::EndSessions(_) => crate::lang::t().end_marked,

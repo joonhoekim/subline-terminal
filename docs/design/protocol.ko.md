@@ -54,6 +54,7 @@
 | 제목, 마지막 출력의 시각, 종료 코드, 프로그램의 프로세스(respawn 하면 다른 것) | 해석기와 PTY |
 | 알린 상태와 메모, 벨, 벨·알림의 시각, 진행률 | [세션의 상태](status.ko.md) |
 | 마지막 줄들, 목록의 순서, 안 본 출력 | [사이드바](sidebar.ko.md) |
+| 알림을 껐는지, 메모리가 모자라 끝났는지 | [세션과 데몬](sessions.ko.md#알림을-끈-세션) |
 | 부모와 접힘 | [사이드바의 트리](sidebar.ko.md#트리) |
 
 - 프롬프트와 명령 출력의 경계(OSC 133. [셸 연동](shell-integration.ko.md))도 데몬이 지니지만 목록에는 싣지 않는다. 붙은 클라이언트가 `Request::Prompts`, `Request::History`, `Request::CommandOutput`으로 묻는다.

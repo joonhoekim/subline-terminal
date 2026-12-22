@@ -67,6 +67,10 @@ impl Daemon {
             Request::Push { title, text, from } => self.push(client, &title, &text, from),
             Request::Present(here) => self.present(client, here),
             Request::Raise { id, token } => self.raise(client, id, token),
+            Request::Window(token) => self.of_window(client, token),
+            Request::Windows => self.reply(client, Notice::Windows(self.list_windows())),
+            Request::RaiseWindow { number, token } => self.raise_window(client, number, token),
+            Request::Alive => self.reply(client, Notice::Alive),
         }
     }
 

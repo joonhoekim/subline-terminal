@@ -40,7 +40,9 @@ mod effect;
 mod embedded;
 mod flow;
 mod folding;
+mod fresh;
 mod geometry;
+mod health;
 mod ime;
 mod input;
 mod link_previews;
@@ -88,7 +90,7 @@ use input::KeysTo;
 use list::ListChange;
 use opening::Opening;
 pub use page_pick::{PageOrigin, PageText};
-use pane::{CommandHistory, CwdFor, Follow, OutputTo, Pane, PaneId, Place};
+use pane::{CommandHistory, CwdFor, Follow, OutputTo, Pane, PaneId, Place, TextFor};
 use pointer::{By, Grab, PointerState, Target};
 use resize::Resizing;
 use roles::Part;
@@ -155,6 +157,9 @@ struct Shared {
     told: Option<Told>,
     /// How this window last looked for something: a find opened later looks so too.
     find_by: proto::FindBy,
+    /// What the window calls itself on each of its connections, for the daemon to know them for
+    /// one window's.
+    window: u64,
 }
 
 /// Only paint changes during a transition. The first animation frame supplies the clock.
@@ -269,6 +274,7 @@ pub struct View {
     machine: Option<String>,
     /// How the window stands with that machine.
     link: lost::Link,
+    health: health::Health,
     /// A machine being reached to open a window on: the connection its answer comes on.
     reaching: Option<(ConnId, String)>,
     shown: Shown,
@@ -342,6 +348,7 @@ impl View {
             selected: None,
             told: None,
             find_by: proto::FindBy::default(),
+            window: std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), std::process::id()),
             config,
         };
         let env = shared.config.session_env();
@@ -367,6 +374,7 @@ impl View {
             slc: slc::Slc::new(machine.is_none()),
             machine,
             link: lost::Link::default(),
+            health: health::Health::default(),
             reaching: None,
             frames: 0,
             size,
@@ -570,6 +578,7 @@ impl View {
     pub fn tick(&mut self) {
         self.reconnect_now();
         self.tick_link();
+        self.tick_health();
         self.tick_uploads();
         self.reload();
         self.tell_presence();

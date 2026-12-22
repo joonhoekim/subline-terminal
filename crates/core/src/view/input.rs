@@ -206,6 +206,8 @@ impl View {
                 Action::Copy
                     | Action::Paste
                     | Action::SelectAll
+                    | Action::CopyContext
+                    | Action::ResetTerminal
                     | Action::SelectMode
                     | Action::Hints
                     | Action::Find

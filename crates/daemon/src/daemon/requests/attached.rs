@@ -13,8 +13,13 @@ impl Daemon {
         }
         let Some(id) = self.current(client) else { return };
         self.own(client, id);
+        let mut read = false;
         if let Some(s) = self.session_mut(id) {
             s.typed(client, bytes, true);
+            read = s.returning.read();
+        }
+        if read {
+            self.show_each(self.viewers(id).map(|(k, _)| k).collect());
         }
     }
 
@@ -71,6 +76,10 @@ impl Daemon {
             self.list_changed();
         }
         self.refocus(id, None);
+        // Nothing the program does shows where the new begins.
+        if focused && self.session(id).is_some_and(|s| s.returning.is_back()) {
+            self.show_each(self.viewers(id).map(|(k, _)| k).collect());
+        }
         self.may_be_away();
     }
 

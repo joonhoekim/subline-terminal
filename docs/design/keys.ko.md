@@ -63,11 +63,11 @@
 
 | 분류 | 키 |
 | --- | --- |
-| 세션 | `new-session`, `sessions`, `next-session`, `previous-session`, `session-1`\~`session-9`, `last-session`, `next-waiting`, `rename-session`, `end-session`, `move-session-up`, `move-session-down`, `sidebar` |
+| 세션 | `new-session`, `sessions`, `next-session`, `previous-session`, `session-1`\~`session-9`, `last-session`, `next-waiting`, `rename-session`, `mute-session`, `end-session`, `move-session-up`, `move-session-down`, `sidebar` |
 | 세션 목록 | 세션 목록의 키(`list-…`) |
 | pane | `split`, `split-right`, `split-left`, `split-down`, `split-up`, `focus-…`, `next-pane`, `previous-pane`, `promote-pane`, `move-pane-…`, `resize-panes`와 그 안의 키(`resize-…`), `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes`, `zoom-pane`, `close-pane`, `pane-to-window` |
-| 화면과 스크롤 | `scroll-…`, `toggle-wrap`, `clear-history`, `find`과 찾기의 키(`find-older`, `find-newer`), `hints`, `open-scrollback` |
-| 선택과 복사 | `copy`, `copy-without-indent`, `paste`, `select-all`, `select-mode` |
+| 화면과 스크롤 | `scroll-…`, `toggle-wrap`, `clear-history`, `find`과 찾기의 키(`find-older`, `find-newer`, `find-regex`, `find-case`), `new-output`, `reset-terminal`, `hints`, `open-scrollback` |
+| 선택과 복사 | `copy`, `copy-without-indent`, `copy-context`, `copy-session-name`, `copy-session-id`, `paste`, `select-all`, `select-mode` |
 | 명령 기록 | `history`, `previous-command`, `next-command`, `copy-output`, `open-output`, 명령 기록의 키(`history-…`) |
 | 줄 편집 | 셸에 줄 편집 키를 보내는 것(`line-start`, `line-end`, `word-back`, `word-forward`, `delete-…`) |
 | 창 | `new-window`, `close-window`, `font-bigger`, `font-smaller`, `font-reset`, `palette`, `remote`, `open-config`, `help` |

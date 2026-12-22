@@ -132,6 +132,23 @@ A session whose program ended by itself is removed from the list at once when th
 - A shell's exit code is its last command's and does not mean an error. So a shell's code is not looked at.
 - The sessions that stay are to be read later: the output of a program that ended with an error, the result of work run with `run -d` (`capture`, `wait --exit-code`).
 - The CLI can read retained results. The window [moves on](panes.md#a-pane-whose-session-ended) whatever the exit code.
+
+### A session ended for lack of memory
+
+- When the kernel ends a session's program for lack of memory, the list keeps that (`out_of_memory`) and the windows tell of it with their line and a notification. If it looked as though the program had ended by itself, there would be no way to find the cause.
+- It is taken to be so when the program ended by SIGKILL and `oom_kill` in `memory.events` of the daemon's cgroup (v2) grew within the 5 seconds before. Anybody can send SIGKILL, so the signal alone does not tell. Where that file cannot be read (another OS, cgroup v1) nothing is told.
+- It is known only of the program that started the session. When a command inside a shell was ended, the shell says `Killed`.
+
+## The size of the scrollback
+
+- Each session keeps `scroll.history` rows. A cell is 24 bytes, so 10,000 rows of 100 cells are 24 MB. Rows take memory as they fill, so a session with little output takes little. The limit of 100,000 rows is 240 MB for one session at that width.
+- A changed setting reaches running sessions too. Made smaller, it does not remove rows a session already has: text lost to a slip in the settings could not be brought back. That session grows no further than what it has.
+
+## Muted sessions
+
+- The daemon holds a session's `muted` and hands it over in a hot restart. Held by each window, it would have to be set again in every new one.
+- When the parent is muted, the sessions under it tell nothing either. Muting the one session that started many workers makes them all quiet.
+- What is muted is the telling, not the status. The list, `wait` and `events` are as before.
 - Before it is removed, the list is sent once with the session ended and its exit code. A `wait` or `events` that is running gets the exit code from there.
 
 ## Where the daemon lives

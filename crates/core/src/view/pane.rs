@@ -6,8 +6,8 @@ use std::{collections::VecDeque, time::Instant};
 
 use subline_terminal_proto::{self as proto, Exit, Notice, Request, Screen, Size};
 
-use super::{Shared, conn::Conn, roles::Part, select, split::Placement};
-use crate::{find, links, picture, rect::Rect, scroll, selection};
+use super::{Shared, TOLD_FOR, Tone, conn::Conn, roles::Part, select, split::Placement};
+use crate::{find, lang, links, picture, rect::Rect, scroll, selection};
 
 /// A pane's number in its window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -37,6 +37,14 @@ pub(super) enum OutputTo {
     Clipboard,
     /// The clipboard, under the command it is of.
     ClipboardUnder(String),
+    /// A file, opened in `open.file`'s program.
+    File,
+}
+
+/// What the rows asked of the history are for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum TextFor {
+    Clipboard,
     /// A file, opened in `open.file`'s program.
     File,
 }
@@ -135,8 +143,10 @@ pub(super) struct Pane {
     pub(super) output_to: OutputTo,
     /// What the folders asked for are for, in the order asked.
     pub(super) cwd_for: VecDeque<CwdFor>,
-    /// The whole history was asked for, to be opened as a file.
-    pub(super) scrollback_asked: bool,
+    /// The rows of the history were asked for, and where they go.
+    pub(super) text_for: Option<TextFor>,
+    /// Lines up from the bottom, where what came while the user was away begins.
+    pub(super) fresh: Option<usize>,
     /// Files on their way to the machine the session is on, their paths typed once there.
     pub(super) upload: Option<super::uploads::Upload>,
     /// Something was typed and nothing of the session heard since.
@@ -192,7 +202,8 @@ impl Pane {
             gone: false,
             output_to: OutputTo::Clipboard,
             cwd_for: VecDeque::new(),
-            scrollback_asked: false,
+            text_for: None,
+            fresh: None,
             upload: None,
             unheard: false,
             pending_paste: None,
@@ -232,6 +243,7 @@ impl Pane {
     pub(super) fn attached_prefs(&mut self, shared: &Shared, overlaid: bool) {
         if shared.notifies {
             self.send(Request::Notifies);
+            self.send(Request::Window(shared.window));
         }
         self.send_colors(shared, overlaid);
         if self.unwrap && !overlaid {
@@ -255,6 +267,8 @@ impl Pane {
         self.selection = None;
         self.find = None;
         self.unseen = false;
+        self.fresh = None;
+        self.text_for = None;
         self.prompt_lines.clear();
         self.pictures.clear();
     }
@@ -268,6 +282,8 @@ impl Pane {
         self.awaited = 0;
         self.pictures = picture::Pictures::default();
         self.sent = Some(size);
+        self.fresh = None;
+        self.text_for = None;
         self.history = scroll::History::default();
         self.asked_above = false;
         if !self.name.is_empty() {
@@ -311,15 +327,24 @@ impl Pane {
             }
             Notice::CommandOutput(text) => self.output_came(shared, text),
             Notice::TextRows(rows) => self.select_rows_came(shared, rows),
-            Notice::Peek { name, screen } if self.scrollback_asked && name == self.name => {
-                self.scrollback_asked = false;
-                if let Some(screen) = screen {
-                    let mut lines = screen.text();
-                    while lines.last().is_some_and(String::is_empty) {
-                        lines.pop();
-                    }
-                    shared.open_text(&self.name, &(lines.join("\n") + "\n"));
+            Notice::Peek { name, screen } if name == self.name && self.text_for.is_some() => {
+                let (to, Some(screen)) = (self.text_for.take(), screen) else { return };
+                let file = to == Some(TextFor::File);
+                let mut lines = if file { screen.text() } else { screen.lines() };
+                while lines.last().is_some_and(String::is_empty) {
+                    lines.pop();
                 }
+                if file {
+                    return shared.open_text(&self.name, &(lines.join("\n") + "\n"));
+                }
+                let first = lines.iter().position(|line| !line.is_empty()).unwrap_or(lines.len());
+                let lines = &lines[first..];
+                shared.set_clipboard(lines.join("\n"));
+                shared.tell((lang::t().context_copied)(lines.len()), Tone::Look, TOLD_FOR);
+            }
+            Notice::New { up } => {
+                self.fresh = up;
+                shared.changed();
             }
             Notice::Image { id, version, width, height, rgba } => {
                 if self.pictures.arrived(id, picture::Picture { version, width, height, rgba: rgba.into() }) {

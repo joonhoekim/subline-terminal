@@ -25,7 +25,7 @@ pub use colors::{Colors, Rgb};
 pub use frame::{read, write};
 pub use layout::SavedLayout;
 pub use lock::{LockInfo, Locker, SessionLock};
-pub use notice::{Command, Found, Match, MessageKind, Notice, Pushed, RESET, Redrawn, Unfound};
+pub use notice::{Command, Found, Match, MessageKind, Notice, Pushed, RESET, Redrawn, Unfound, WindowInfo};
 pub use permission::{Choice, Decision, Over, PERMISSION_MS, Pending, Permission, Question};
 pub use request::{Act, FindBy, Request, Target};
 pub use screen::{Cell, Color, Cursor, CursorShape, IMAGE_CELL, ImageRef, Modes, Rows, Screen, Size, flags, kitty};

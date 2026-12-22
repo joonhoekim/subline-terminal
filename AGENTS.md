@@ -31,7 +31,7 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 
 | What it does | Where |
 | --- | --- |
-| A session (what stays when the program changes) and its program (the PTY's process, the terminal its output is read into, the text typed and not sent), starting a shell, the locks on what the threads share | `session.rs`, `program.rs`, `draft.rs`, `shell.rs`, `ids.rs`, `sync.rs` |
+| A session (what stays when the program changes) and its program (the PTY's process, the terminal its output is read into, the text typed and not sent), starting a shell, where new output begins when the user is back, recognising an end for lack of memory, the locks on what the threads share | `session.rs`, `program.rs`, `draft.rs`, `shell.rs`, `returning.rs`, `memory.rs`, `ids.rs`, `sync.rs` |
 | The PTY, the loop that reads the PTY into `alacritty_terminal::Term` | `pty.rs`, on Windows `pty_windows.rs`, `event_loop.rs` |
 | Recognising in the output what the parser drops (notifications, status, prompts), the answers to queries, pictures | `output.rs`, `scan.rs`, `answers.rs`, `pictures/` |
 | Cutting the screen, reading lines as text (prompts, the command history, the last lines), finding in the history, a client attached by bytes | `screen.rs`, `text.rs`, `find.rs`, `tap.rs` |
@@ -57,7 +57,7 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 
 | What it does | Where |
 | --- | --- |
-| The commands that open no window: making, reading and ending sessions, status (`ls --json`, `status`, `say`, `peers`, `wait`), answering agents' permission requests (`permissions`, `answer`), agent handover notes (`msg`), `hook`, `skill`, `config`, `prompt`, tmux compatibility, `attach --here`, starting beside, `layout`, `remote` (another machine's daemon through ssh) | `cli/` |
+| The commands that open no window: making, reading and ending sessions, status (`ls --json`, `status`, `say`, `peers`, `wait`), answering agents' permission requests (`permissions`, `answer`), agent handover notes (`msg`), `hook`, `skill`, `config`, `prompt`, tmux compatibility, `attach --here`, starting beside, `layout`, the open windows (`windows`), `remote` (another machine's daemon through ssh) | `cli/` |
 | The Wayland window (smithay-client-toolkit), GLES, text-input-v3, the clipboard, pointer shapes, the touchpad's pinch, fractional scale, notifications and the desktop's light or dark mode (D-Bus, `zbus`), opening a link in the desktop's app | `platform/linux/` |
 | The AppKit window (objc2, many windows in one process), Metal, the input method client, the menu bar, notifications | `platform/macos/` |
 | A terminal view in another macOS host and its local daemon connection | `lib.rs`, `platform/macos/{embedded,local}.rs` |

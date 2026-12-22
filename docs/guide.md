@@ -69,6 +69,8 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Ending a session | `subline-terminal kill NAME` |
 | Ending every session of a git work tree (those whose folder or folder told to work in is in the one PATH is in; prints the names ended) | `subline-terminal kill --tree PATH` |
 | Renaming a session (refused when another session has the name) | `subline-terminal rename NAME NEW` |
+| Silencing a session and those under it, and undoing that | `subline-terminal mute NAME`, `subline-terminal unmute NAME` |
+| The open windows (the number, `focused` when it has the focus, and the sessions shown, separated by tabs), and bringing one to the front | `subline-terminal windows [--json]`, `subline-terminal windows front NUMBER` |
 | Getting names no session has (COUNT of them, one without it; each on a line) | `subline-terminal names [COUNT]` |
 | Sending text to a session (with `--file` a file's text, with `--enter` an Enter too, with `--mark` it prints the time `wait --since` takes) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter] [--mark] [--no-wait]` |
 | Sending one key to a session | `subline-terminal send NAME --key KEY` |
@@ -311,6 +313,12 @@ Selecting with the keyboard (Ctrl+Shift+Space): a selection cursor appears on th
 
 Telling when a command ends: when a command of the shell ends after taking longer than `notify.command_after` seconds (default 30, 0 turns it off), a notification is shown when the window has no focus or that session is not the focused pane's (the session's name, the command, the exit code, the time taken). It works only in sessions with the shell integration.
 
+Muting: press a session in the sidebar with the right button and choose [Mute], use `mute-session` in the command palette (the focused pane's session), or run `subline-terminal mute NAME`. That session and those under it no longer tell of bells, notifications, states or ended commands, and send nothing to a phone. The sidebar still shows their states, with `⊘` beside the name. A message a program sends with `push` itself still goes. The daemon remembers it, so it stays when windows close and when the daemon is replaced by a new version.
+
+Out of memory: when the kernel ends a session's program because memory ran out, the window's line says so for 30 seconds, and a window that showed the session puts up a notification too. `ls` keeps it as `ended (out of memory)` and `ls --json` as `out_of_memory`. It is known on Linux only (cgroup v2), and only when the program that started the session was ended itself. When only a command inside a shell was ended, the shell tells of it.
+
+A daemon that does not answer: when the window is connected to the daemon and has had no answer for more than 10 seconds, the window's line says so, until one comes. A busy daemon keeps sending screens, so it is not told of.
+
 Clicking a notification brings the window that shows its session to the front, and when none shows it, a new window opens the session (Linux and macOS).
 
 Telling of sessions' states: when a session comes to wait for you, finishes or stops on an error, a notification is shown (the session's name, the state, the time taken, the note the program gave). It is not shown while you are looking at that session, and a program that sent its own notification at that moment is not told of twice.
@@ -365,12 +373,17 @@ Scrolling is by the pixel and has inertia. A pinch with two fingers zooms the vi
 
 Selection: dragging with the mouse selects by characters, pressing twice by words, pressing three times by rows. A finger drags after a long press. The selected text becomes the primary selection, and a middle click pastes it. With `selection.copy = true` it is copied to the clipboard too when the button is let go. A click that selects nothing and a selection of blank cells alone leave the clipboard as it is. Ctrl+Insert and Shift+Insert are copy and paste too, and Ctrl+Shift+A selects the whole screen. The right button (with a finger, letting go after a long press) puts up a menu there with [Open link] and [Copy link] or [Copy path] (over a link), [Copy] (when something is selected), [Copy without indentation] (when the selected lines share some, also `copy-without-indent` in the command palette), [Paste], [New window], [New pane], [Split right] and [Split down]. With two or more panes it also has [To master] (in auto and master stack), [Pane alone] (or [Every pane]) and [Close pane]. It closes on a press elsewhere, a key or a turn of the wheel.
 
+Copying a session: the menu of a session in the sidebar (the right button) has [Copy name] and [Copy number]. The number is copied as the `#N` that commands take. In the command palette they are `copy-session-name` and `copy-session-id`. `copy-context` copies the last 200 rows of the focused pane at once, with wrapped rows joined into one line and without the blank rows before and after.
+
 Pasting: characters that show nothing are taken out of the pasted text, and the window's line says how many there were. They are spaces without a width, characters that turn the writing direction, and tag characters. Joined emoji stay, and so does writing that needs joiners, such as Persian and Hindi. With `paste.strip_hidden = false` nothing is taken out.
 
+Resetting the terminal: when a program crashed and moving the mouse types characters, or keys arrive wrong, use `reset-terminal` in the command palette. It undoes the mouse and keyboard modes, the full screen and the text attributes the program left on, and keeps the text on the screen and the scrollback. Nothing is sent to the running program.
 
 Shift+left click on the first row of slc goes to the workbench so it can select a range of tabs. On the other rows Shift still selects terminal text.
 
 Scrolling: Shift+PageUp and PageDown go one screen, Shift+Home and End to the top and the bottom (in a full-screen program they go to the program). When output comes while the screen is scrolled up, "New output ↓" is shown at the bottom right. While scrolling, a scrollbar shows at the right edge (with ticks at the prompts and the matches) and can be dragged. One notch of the wheel moves `scroll.lines` rows (default 3), and sends `scroll.program_lines` steps (default 3) to a program that takes the mouse or is full screen.
+
+Where new output begins: when output came while you were not looking at a session, a thin line shows above its first row once you are back. When that is above the screen, `new-output` in the command palette goes there, and the scrollbar has a tick for it. It goes away when you type into the session. With `scroll.mark_new = false` it is not drawn.
 
 Find looks row by row through the whole scrollback and screen. When the words to find are all lower case, case is ignored. While finding, Ctrl+S always heeds case and Ctrl+R reads the words as a regular expression; pressed again they go back. For a regular expression that is wrong, the find line shows why. When finding takes too long, only what was found so far is shown, and the line says so. Copying the last command's output copies it whole even when the output is longer than the screen.
 
@@ -589,7 +602,7 @@ subline-terminal history work                 # the commands typed
 - A line for which the shell told no exit code is not counted as a success and ends with an error: a line that ran nothing, such as one with a comment only, and a line of a shell still running with an earlier version's integration. The shell of a new session gets the current version's integration.
 - The shell integration (OSC 133) tells the prompts, so `exec` and `history` work only in sessions of a shell with the integration (bash, PowerShell). With a shell without it, `exec` ends after 5 seconds with "shows no prompts".
 - When a command is still running in that session, a full-screen program (vim, less) is up, or the shell has ended, `exec` does not type and ends (the text typed would go to that program). When the user and a program type into the same session at once the text mixes, so use separate sessions.
-- When a command's output is longer than the scrollback (10000 rows), that command's prompt is pushed out and how it ended cannot be known. `exec` says so and ends.
+- When a command's output is longer than the scrollback (`scroll.history`, 10000 rows by default), that command's prompt is pushed out and how it ended cannot be known. `exec` says so and ends.
 - `capture` prints line by line: a long line the terminal wrapped into several rows is one line, and `-n` counts those lines. In a narrow session too, a line reads as the program printed it. With `--rows` it prints the screen's rows as they are, and `-n` counts rows.
 - `capture`, `history` and `exec` do not attach to the session: the number of windows and the session's size stay.
 
@@ -1042,6 +1055,7 @@ list-end = "Ctrl+X"       # the keys of each screen are here too
 - Colours that read well: with `text.minimum_contrast` (1–21, default 1) raised, text whose contrast (WCAG) with what is behind it is lower than that is drawn lighter or darker. 4.5 is the usual threshold for ordinary text. The colours of pictures, block characters and powerline shapes are not changed. With 1 the colours are as the program chose them.
 - The cursor: `cursor.style` (`block`, `beam`, `underline`) and `cursor.blink` are for where the program chose no shape. A program that chooses its own, such as an editor, keeps it. `cursor.opacity` (0.1–1) is for every cursor.
 - The click that opens a link: `links.click` is `ctrl` (the default, Ctrl+click), `plain` (a click alone too; in a program that takes the mouse only Ctrl+click) or `menu` (only from the right button's menu).
+- The size of the scrollback: `scroll.history` (100–100,000 rows, default 10,000) is how many rows each session keeps. A row takes 24 bytes a cell, so a session 100 cells wide takes 24 MB with 10,000 rows filled and 240 MB with 100,000. Open sessions follow soon. Made smaller, it does not remove rows a session already has; the session only stops growing.
 - Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `push.away_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color` (in their sections above).
 
 ### Files and environment variables

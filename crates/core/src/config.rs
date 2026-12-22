@@ -503,6 +503,18 @@ pub(crate) const KNOBS: &[Knob] = &[
         "How many steps one notch of the wheel sends a program that takes the mouse or fills the screen (an editor, a pager, an agent). What a step moves is the program's to say",
     ),
     knob(
+        "scroll.history",
+        field!(Number 100.0, 100_000.0, 1000.0: history),
+        "rows",
+        "How many rows of history each session keeps. A row takes 24 bytes a column whatever is on it: 10,000 rows of 100 columns are 24 MB in each session that filled them. Open sessions follow at once. Fewer rows hold from then on, without taking away those a session already has",
+    ),
+    knob(
+        "scroll.mark_new",
+        field!(Bool: mark_new),
+        "",
+        "Draw a line above the output that came while no window you were at showed the session, once you are back at it. The line goes when you type",
+    ),
+    knob(
         "selection.copy",
         field!(Bool: copy_on_select),
         "",
@@ -763,6 +775,9 @@ pub struct Config {
     /// Rows a notch of the wheel moves in the history, and steps it sends a program.
     pub(crate) scroll_lines: f32,
     pub(crate) scroll_program_lines: f32,
+    /// The daemon reads it for itself (`scroll.history`); here for the settings page.
+    pub(crate) history: f32,
+    pub(crate) mark_new: bool,
     pub(crate) copy_on_select: bool,
     pub(crate) link_click: LinkClick,
     /// Mebibytes.
@@ -866,6 +881,8 @@ impl Default for Config {
             cursor_opacity: 1.0,
             scroll_lines: 3.0,
             scroll_program_lines: 3.0,
+            history: subline_terminal_proto::settings::HISTORY as f32,
+            mark_new: true,
             copy_on_select: false,
             link_click: LinkClick::Ctrl,
             upload_limit: 100.0,
@@ -1296,6 +1313,14 @@ mod tests {
         assert_eq!((of("agents.answers").as_deref(), of("size").as_deref(), of("font").as_deref()), (Some("user"), Some("15"), Some("")));
         assert_eq!((of("agents"), of("keys.palette")), (None, None));
         assert!(!Config::default().user_answers(), "the agent answers");
+    }
+
+    #[test]
+    fn the_settings_page_offers_the_history_the_daemon_takes() {
+        let knob = KNOBS.iter().find(|k| k.key == "scroll.history").unwrap();
+        let Kind::Number { min, max, .. } = knob.kind else { panic!("a number") };
+        let (least, most) = subline_terminal_proto::settings::HISTORY_RANGE;
+        assert_eq!((min, max), (least as f32, most as f32));
     }
 
     #[test]

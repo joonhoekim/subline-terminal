@@ -251,6 +251,9 @@ impl View {
         let mut out = Vec::new();
         let tick = |y: f32| Rect::new(x - 3.0 * s, (y - s).round(), w + 3.0 * s, (2.0 * s).max(1.0));
         out.extend(pane.prompt_lines.iter().map(|&l| patch(tick(bar.tick(l)), p.foreground, 0.5)));
+        if let Some(up) = pane.fresh.filter(|_| self.shared.config.mark_new) {
+            out.push(patch(tick(bar.tick(up)), p.cursor, 0.8));
+        }
         if let Some(find) = &pane.find {
             for (i, m) in find.matches.iter().enumerate() {
                 let current = i == find.current;

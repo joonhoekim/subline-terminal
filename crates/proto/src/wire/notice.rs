@@ -132,6 +132,27 @@ pub enum Notice {
     Pushed(Pushed),
     /// Something a setting asks the daemon for could not be done, and why: to one window.
     Trouble(String),
+    /// To a window's pane, before the screen it is about: the user came back to the session, and
+    /// what it put out since they left begins `up` lines up from the bottom, counted as the
+    /// pane's view counts them; none once they typed into it or left it again.
+    New { up: Option<usize> },
+    /// The windows, the first opened first: the answer to [`Request::Windows`].
+    Windows(Vec<WindowInfo>),
+    /// The answer to [`Request::Alive`].
+    Alive,
+}
+
+/// A window on this daemon's sessions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowInfo {
+    /// By which it is named to the daemon; it stays while the window and the daemon run.
+    pub number: u64,
+    /// It has the keys.
+    pub focused: bool,
+    /// Milliseconds since the Unix epoch it was last typed into or given the keys; 0 when never.
+    pub used_ms: u64,
+    /// The sessions its panes show, by number. The first is the one used last.
+    pub sessions: Vec<SessionId>,
 }
 
 /// What passed from one session to another ([`Notice::Message`]).

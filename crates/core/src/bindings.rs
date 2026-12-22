@@ -83,6 +83,12 @@ pub enum Action {
     Help,
     MoveSessionUp,
     MoveSessionDown,
+    ResetTerminal,
+    MuteSession,
+    CopySessionName,
+    CopySessionId,
+    CopyContext,
+    NewOutput,
 }
 
 impl Action {
@@ -245,7 +251,7 @@ impl Action {
         use Action::*;
         match self {
             NewWindow | SelectMode | ToggleWrap | ClearHistory | Find | OpenScrollback | EndSession | RenameSession | MoveSessionUp | MoveSessionDown
-            | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow => true,
+            | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow | ResetTerminal | MuteSession | CopyContext => true,
             _ => matches!(self.category(), Category::History | Category::Line),
         }
     }
@@ -254,12 +260,13 @@ impl Action {
         use Action::*;
         match self {
             NewSession | Sessions | NextSession | PreviousSession | GoTo(_) | LastSession | NextWaiting | RenameSession | EndSession | MoveSessionUp
-            | MoveSessionDown | Sidebar => Category::Sessions,
+            | MoveSessionDown | Sidebar | MuteSession | CopySessionName | CopySessionId => Category::Sessions,
             Split | SplitRight | SplitDown | SplitLeft | SplitUp | FocusLeft | FocusRight | FocusUp | FocusDown | NextPane | PreviousPane | PromotePane
             | MovePaneLeft | MovePaneRight | MovePaneUp | MovePaneDown | ResizePanes | EqualizePanes | RetilePanes | ArrangePanes | TransposePanes
             | ZoomPane | FoldPane | FoldPanes | ViewPanes | ClosePane | PaneToWindow => Category::Panes,
-            ScrollPageUp | ScrollPageDown | ScrollTop | ScrollBottom | ToggleWrap | ClearHistory | Find | Hints | OpenScrollback => Category::Screen,
-            Copy | CopyWithoutIndent | Paste | SelectAll | SelectMode => Category::Selection,
+            ScrollPageUp | ScrollPageDown | ScrollTop | ScrollBottom | ToggleWrap | ClearHistory | Find | Hints | OpenScrollback | NewOutput
+            | ResetTerminal => Category::Screen,
+            Copy | CopyWithoutIndent | CopyContext | Paste | SelectAll | SelectMode => Category::Selection,
             History | PreviousCommand | NextCommand | CopyOutput | OpenOutput => Category::History,
             LineStart | LineEnd | WordBack | WordForward | DeleteToLineStart | DeleteToLineEnd | DeleteWordForward => Category::Line,
             NewWindow | CloseWindow | FontBigger | FontSmaller | FontReset | Palette | Remote | OpenConfig | Help => Category::Window,
@@ -466,6 +473,10 @@ const MOVE_SESSION_DOWN: &str = "Moves it a place down";
 const HELP: &str = "Shows what the terminal is and its keys over the window";
 const PANE_TO_WINDOW: &str = "Shows the focused pane's session in a new window and closes the pane";
 
+const COPY_CONTEXT: &str = "Copies the last 200 rows of the history and the screen as plain text, wrapped lines whole";
+const RESET_TERMINAL: &str = "Puts the terminal's modes back after a program ended without doing so: the mouse and the keys are the shell's again, the main screen and the cursor show. The history and what runs stay";
+const MUTE_SESSION: &str = "Stops the notifications, bells and states of the session shown and of those under it in the list, or lets them through again. The list goes on showing them";
+
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says. The menu bar
 /// tags its items by the place of their row.
 #[cfg(target_os = "macos")]
@@ -516,6 +527,12 @@ const ROWS: &[Binding<Action>] = &[
     Binding::new(Action::LastSession, "last-session", "Shows the session this window showed before here; again, back", &[]),
     Binding::new(Action::OpenOutput, "open-output", "Opens the output of the last command shown in open.file's program, written to a file (in the command history, the output of the command chosen)", &["Ctrl+Shift+O"]),
     Binding::new(Action::OpenScrollback, "open-scrollback", "Opens the whole history and the screen in open.file's program, written to a file", &[]),
+    Binding::new(Action::NewOutput, "new-output", "Scrolls to where the output that came while you were away begins, until you type", &[]),
+    Binding::new(Action::CopyContext, "copy-context", COPY_CONTEXT, &[]),
+    Binding::new(Action::ResetTerminal, "reset-terminal", RESET_TERMINAL, &[]),
+    Binding::new(Action::MuteSession, "mute-session", MUTE_SESSION, &[]),
+    Binding::new(Action::CopySessionName, "copy-session-name", "Copies the name of the session shown", &[]),
+    Binding::new(Action::CopySessionId, "copy-session-id", "Copies the number of the session shown as the commands take it (#12), which stays when it is renamed", &[]),
     Binding::new(Action::Hints, "hints", "Labels every link, path of a file and git hash on the screen with a letter or two: typing them opens the link or file and copies the hash, with Shift copies whichever; any other key stops", &["Ctrl+Shift+E"]).cmd(&["Cmd+Shift+E"]),
     Binding::new(Action::SelectMode, "select-mode", "Selects with the keys: a cursor moves over the screen and the history as vi does (h j k l, w b e, 0 ^ $, g G, H M L, Ctrl+U Ctrl+D), v selects by characters and V by lines, o goes to the other end, y or Enter copies, Esc ends", &["Ctrl+Shift+Space"]),
     Binding::new(Action::Split, "split", SPLIT, &["Ctrl+Shift+D"]),

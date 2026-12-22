@@ -97,8 +97,15 @@ The window's line shows one thing: the first, in this order, of what is up in th
 2. While the list has the keys: a refusal, a question ("Sure? Once more"), the name being typed
 3. What the window tells for a moment: why something was not done ([Refused input](#refused-input)), the result of changing the panes, a hint
 4. That the connection to another machine is lost, and Enter to try again ([Sessions on another machine](remote.md#when-the-connection-is-lost)). A press on it tries again
-5. The preview (while a session chosen in the list is looked at)
-6. The key hints while the list has the keys
+5. That the daemon does not answer ([A daemon that does not answer](#a-daemon-that-does-not-answer))
+6. The preview (while a session chosen in the list is looked at)
+7. The key hints while the list has the keys
+
+### A daemon that does not answer
+
+- A daemon that has stopped takes what is typed and shows nothing, which cannot be told from a program that hangs. So the window's line says which it is.
+- When nothing has come from the daemon for 5 seconds the window asks it with `Request::Alive`, and when nothing comes within 10 seconds it says so. Anything that comes is an answer. A busy daemon answers requests in turn and sends screens, so it is not caught by this.
+- Only a window with the focus asks. Time during which the window or the computer stood still is not counted.
 
 ### When the window's line and a pane's line overlap
 

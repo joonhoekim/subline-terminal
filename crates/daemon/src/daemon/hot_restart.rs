@@ -125,7 +125,9 @@ impl Daemon {
         let locks = saved.locks.into_iter().map(lock_of).collect();
         self.locks = Locks::taken_over(locks, now_ms() + CLAIM_MS);
         for v in saved.sessions {
-            self.sessions.push(Session::taken_over(v, &self.events));
+            let mut session = Session::taken_over(v, &self.events);
+            session.program.keep_history(self.settings.now().history);
+            self.sessions.push(session);
         }
         for message in saved.pushes {
             self.pushes.add(message, None);

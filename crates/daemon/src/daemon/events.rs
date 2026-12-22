@@ -15,6 +15,16 @@ use crate::{
     text,
 };
 
+/// Whether what ended so was killed with no chance to end by itself: the program, or what a shell
+/// it was started through ran and tells of (128 and the signal).
+fn killed(status: std::process::ExitStatus) -> bool {
+    #[cfg(unix)]
+    if std::os::unix::process::ExitStatusExt::signal(&status) == Some(libc::SIGKILL) {
+        return true;
+    }
+    status.code() == Some(137)
+}
+
 impl Daemon {
     /// An event of the program whose terminal and reader tell with `source`. One of no
     /// session's program now (it was replaced, or its session is gone) is dropped. The
@@ -38,7 +48,13 @@ impl Daemon {
             Event::ColorRequest(index, format) => self.color_asked(id, index, |rgb| format(rgb)),
             Event::TextAreaSizeRequest(format) => self.size_asked(id, |size| format(size)),
             Event::ClipboardStore(_, text) => self.tell_owner(id, Notice::Clipboard(text)),
-            Event::ChildExit(status) => self.exited(id, status.code(), dirty),
+            Event::ChildExit(status) => {
+                let out_of_memory = killed(status) && self.memory.just_killed();
+                if let Some(s) = self.session_mut(id) {
+                    s.program.out_of_memory = out_of_memory;
+                }
+                self.exited(id, status.code(), dirty)
+            }
             _ => {}
         }
     }
@@ -73,6 +89,9 @@ impl Daemon {
 
     /// To the window that owns session `id`; when nothing shows it, `elsewhere` to one window.
     fn tell_owner_or_window(&self, id: SessionId, notice: Notice, elsewhere: Notice) {
+        if self.muted(id) {
+            return;
+        }
         if self.attached(id) > 0 {
             return self.tell_owner(id, notice);
         }
@@ -128,7 +147,7 @@ impl Daemon {
         }
         if attached == 0 {
             s.bell = true;
-        } else {
+        } else if !self.muted(id) {
             self.tell_owner(id, Notice::Bell);
         }
         self.list_changed();

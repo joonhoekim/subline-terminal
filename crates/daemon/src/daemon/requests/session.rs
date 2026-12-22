@@ -80,6 +80,13 @@ impl Daemon {
             Act::Arrange => self.ask_layout(client, id, |ticket| Notice::Arrange { ticket }),
             Act::Fold(folded) => self.fold_listed(id, folded),
             Act::Hold { unless_draft } => self.hold(client, id, unless_draft),
+            Act::Reset => {
+                if let Some(s) = self.session_mut(id) {
+                    s.program.reset_modes();
+                }
+                self.show_from_the_bottom(id);
+            }
+            Act::Mute(muted) => self.mute(id, muted),
             Act::Release => {
                 if let Some(s) = self.session_mut(id) {
                     s.released(client);

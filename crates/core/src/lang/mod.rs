@@ -86,8 +86,21 @@ pub struct Words {
     pub(crate) find_newer: &'static str,
     pub(crate) close: &'static str,
     pub(crate) open_link: &'static str,
+    pub(crate) copy_name: &'static str,
+    pub(crate) copy_number: &'static str,
+    pub(crate) mute: &'static str,
+    pub(crate) unmute: &'static str,
+    /// Said once a session was muted, and once it may tell again.
+    pub(crate) muted: fn(&str) -> String,
+    pub(crate) unmuted: fn(&str) -> String,
+    pub(crate) context_copied: fn(usize) -> String,
+    pub(crate) no_new_output: &'static str,
     /// Of a paste, characters that show nothing taken out of it.
     pub(crate) hidden_removed: fn(usize) -> String,
+    pub(crate) daemon_silent: &'static str,
+    /// Why a session ended, beside its exit code.
+    pub(crate) out_of_memory: &'static str,
+    pub(crate) ended_out_of_memory: fn(&str) -> String,
     /// In the settings: the keys that share a combination, and what lists everything again.
     pub(crate) clashes: &'static str,
     pub(crate) every_setting: &'static str,

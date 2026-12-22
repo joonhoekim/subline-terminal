@@ -22,6 +22,12 @@ What fingers and the mouse do is in [Input](input.md), pictures in [Pictures](pi
 - Pressing the mark gives that pane the focus and goes to the bottom. At the bottom the mark goes away.
 - Typing returns to the bottom.
 
+### Where new output begins
+
+- A thin line is drawn above the first row of the output that came while nobody looked at the session: that is, while no window that shows it had the focus. Only the daemon knows which window left when, so the daemon decides the place and tells it with `Notice::New`, as rows up from the bottom.
+- The line stays until something is typed into the session. Taken away on return alone, it would be gone before it is read.
+- It is not drawn over a full-screen program (alt screen). Such a screen is redrawn in place and has no beginning.
+
 ## Scrollbar
 
 - It shows thin at the right edge of the pane while scrolling and while scrolled up. At the bottom it goes away 1.2 seconds after it last moved.

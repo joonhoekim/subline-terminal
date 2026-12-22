@@ -7,6 +7,9 @@ use crate::command_palette::Reach;
 /// How long the window's line says a machine is being reached: past ssh's `ConnectTimeout`.
 const REACHING_FOR: Duration = Duration::from_secs(15);
 
+/// How long the window's line says that a session was ended for lack of memory.
+const OUT_OF_MEMORY_FOR: Duration = Duration::from_secs(30);
+
 impl View {
     pub(super) fn set_title(&mut self) {
         let pane = self.pane();
@@ -41,8 +44,10 @@ impl View {
         if self.reaching.as_ref().is_some_and(|(id, _)| *id == conn) {
             self.reach_failed(notice);
         } else if self.conns.window.is(conn) {
+            self.daemon_heard();
             self.window_notice(notice);
         } else if let Some(id) = self.pane_of(conn) {
+            self.daemon_heard();
             if let Some(pane) = self.panes.all.get_mut(&id) {
                 pane.unheard = false;
             }
@@ -55,6 +60,7 @@ impl View {
         self.link_answered();
         match notice {
             Notice::Sessions(mut sessions) => {
+                self.tell_out_of_memory(&sessions);
                 sessions.retain(|s| s.ended.is_none());
                 let fate = self.settle(&sessions);
                 self.list_came(&sessions);
@@ -99,6 +105,29 @@ impl View {
             }
             _ => {}
         }
+    }
+
+    /// The sessions of `now` that ran until this list and that the kernel ended for lack of
+    /// memory, said: they go from the list and their panes close, which looks as if the program
+    /// had ended by itself.
+    fn tell_out_of_memory(&mut self, now: &[proto::SessionInfo]) {
+        let ran = |s: &&proto::SessionInfo| s.ended.is_some() && s.out_of_memory && self.sidebar.list.sessions.iter().any(|was| was.id == s.id);
+        let killed: Vec<&proto::SessionInfo> = now.iter().filter(ran).collect();
+        if killed.is_empty() {
+            return;
+        }
+        let names: Vec<&str> = killed.iter().map(|s| s.name.as_str()).collect();
+        let words = (lang::t().ended_out_of_memory)(&names.join(", "));
+        // The window may close with its last session, and its line with it.
+        let up = |s: &&proto::SessionInfo| s.parent.and_then(|parent| now.iter().find(|s| s.id == parent));
+        let shown: Vec<String> = killed
+            .iter()
+            .filter(|s| !std::iter::successors(Some(**s), up).take(now.len()).any(|s| s.muted) && self.shows(&s.name))
+            .map(|s| s.name.clone())
+            .collect();
+        self.shared.out.extend(shown.into_iter().map(|title| Effect::Notify { title, body: lang::t().out_of_memory.into(), session: None }));
+        eprintln!("subline-terminal: {words}");
+        self.tell(words, Tone::Alarm, OUT_OF_MEMORY_FOR);
     }
 
     /// What pane `id`'s connection is told of the session it shows.

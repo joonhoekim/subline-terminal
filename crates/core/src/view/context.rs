@@ -21,6 +21,8 @@ pub(super) enum Line {
     Told,
     /// The machine the window is on is not attached to (`View::lost_line`).
     Lost,
+    /// The daemon is connected and answers nothing (`View::tick_health`).
+    Silent,
     /// The keys sizing and placing the panes; the window's line saying why one did nothing
     /// shows over it.
     Resize,
@@ -104,6 +106,7 @@ impl View {
             Some(picker::Say::Alarm(_) | picker::Say::Typing { .. }) => Some(Line::List),
             _ if self.shared.told.is_some() => Some(Line::Told),
             _ if self.away() => Some(Line::Lost),
+            _ if self.health.silent => Some(Line::Silent),
             _ if self.sidebar.browse.is_some() => Some(Line::Browse),
             Some(picker::Say::Keys(_)) => Some(Line::ListKeys),
             None => None,
@@ -248,6 +251,7 @@ impl View {
                 let (words, tone) = self.lost_line();
                 Context { words, right: lang::hints(&[(Some("⏎"), t.reconnect)]), tone, caret: None }
             }
+            Line::Silent => Context { words: t.daemon_silent.into(), right: String::new(), tone: Tone::Alarm, caret: None },
             Line::Browse => {
                 let name = self.sidebar.browse.as_ref().map_or("", |(name, _)| name.as_str());
                 Context { words: (t.browse_bar)(name), right: String::new(), tone: Tone::Look, caret: None }

@@ -126,3 +126,32 @@ fn a_session_to_be_raised_is_asked_of_the_pane_that_shows_it_or_of_who_asks() {
     asks.send(Request::Raise { id: SessionId(999), token: None });
     asks.until("no such session", |n| matches!(n, Notice::Error(_)).then_some(()));
 }
+
+#[test]
+fn a_muted_session_and_those_under_it_are_told_only_in_the_list() {
+    let daemon = start("state-muted");
+    let mut w = window(&daemon);
+    let (mut a, id) = pane(&daemon, "a");
+    let (mut b, under) = pane(&daemon, "b");
+    let (mut c, other) = pane(&daemon, "c");
+    a.send(Request::numbered(under, Act::SetParent(Some(id))));
+    a.send(Request::numbered(id, Act::Mute(true)));
+    assert!(info_of(&a.sessions(), "a").muted);
+    say(&mut a, id, Activity::Waiting, "muted");
+    say(&mut b, under, Activity::Waiting, "under it");
+    b.send(Request::Input(printf(&daemon, "\\033]9;note\\007\\a")));
+    b.until("the bell in the list", |_| Some(()));
+    say(&mut c, other, Activity::Waiting, "told");
+    assert_eq!(told(&mut c).2, "told");
+    let list = b.sessions();
+    assert_eq!(info_of(&list, "b").status.unwrap().state, Activity::Waiting, "the list still says it");
+    let heard = |n: &Notice| matches!(n, Notice::State { .. } | Notice::Notify { .. } | Notice::Elsewhere { .. } | Notice::Bell);
+    w.sessions();
+    assert!(![&a, &b, &w].iter().any(|c| c.notices.iter().any(heard)));
+
+    a.send(Request::numbered(id, Act::Mute(false)));
+    a.sessions();
+    say(&mut b, under, Activity::Busy, "");
+    say(&mut b, under, Activity::Waiting, "again");
+    assert_eq!(told(&mut b).2, "again");
+}

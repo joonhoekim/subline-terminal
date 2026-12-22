@@ -24,6 +24,7 @@ Keep existing assignments with their coordinator. For an slc task, use the brief
 - Before editing, check `subline-terminal peers` in the checkout. Use `peers --changed` before the next piece of work. Tell the user first if a peer is editing the same files.
 - Unless asked, never `send`, `exec` or `kill` in a session you did not start. Read another session's `capture` or `history` only when needed. Leave the daemon and settings alone.
 - Prefer exit codes, reports and output files. Use `subline-terminal ls --reports .` for the team across worktrees, `ls --json` for all sessions and `events` for changes. Ignore unknown fields and events.
+- `subline-terminal windows` lists the open windows and what they show. Use `windows front NUMBER`, `mute NAME` and `unmute NAME` only when the user asks: they take the user's focus or silence a session and those under it.
 - When `self` shows a non-null `hook_ms`, let the hooks report status. Otherwise update the sidebar on changes, using `subline-terminal status busy 'Checking tab focus'` and `subline-terminal say 'Tests passed'` for up to four lines of detail.
 
 | Status | When |

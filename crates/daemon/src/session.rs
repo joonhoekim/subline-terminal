@@ -7,8 +7,10 @@ use subline_terminal_proto::{self as proto, SessionInfo, Size};
 use crate::{
     attention::Attention,
     ids::{ClientId, SessionId},
-    program::Program,
-    pty, text,
+    program::{Program, scrolled},
+    pty,
+    returning::Returning,
+    text,
 };
 #[cfg(unix)]
 use crate::{
@@ -56,6 +58,10 @@ pub(crate) struct Session {
     pub(crate) told_itself_ms: u64,
     /// It rang while no window showed it.
     pub(crate) bell: bool,
+    /// Nothing of it is told but in the list ([`proto::Act::Mute`]).
+    pub(crate) muted: bool,
+    /// Where what the user has not seen begins.
+    pub(crate) returning: Returning,
     /// Another session started it, not the user ([`Session::worker`]).
     pub(crate) started_by_session: bool,
     /// What of its state is to be told.
@@ -103,6 +109,8 @@ impl Session {
             notified_ms: 0,
             told_itself_ms: 0,
             bell: false,
+            muted: false,
+            returning: Returning::default(),
             started_by_session: false,
             attention: Attention::default(),
             tail: Vec::new(),
@@ -235,6 +243,8 @@ impl Session {
             locks: Vec::new(),
             permissions: Vec::new(),
             taken_ms: program.taken.map(|(ms, _)| ms),
+            muted: self.muted,
+            out_of_memory: program.out_of_memory,
         }
     }
 
@@ -255,8 +265,29 @@ impl Session {
             return false;
         }
         self.size = size;
-        self.program.resize(size);
+        let program = &mut self.program;
+        let was = {
+            let mut term = program.term.lock();
+            let scrolled = scrolled(&mut term, &mut program.scrolled);
+            self.returning.before_resize(&term, scrolled)
+        };
+        program.resize(size);
+        let mut term = program.term.lock();
+        let scrolled = scrolled(&mut term, &mut program.scrolled);
+        self.returning.after_resize(was, &term, scrolled);
         true
+    }
+
+    /// The user has it before them from now on, or no longer.
+    pub(crate) fn looked_at(&mut self, on: bool) {
+        let program = &mut self.program;
+        let mut term = program.term.lock();
+        let scrolled = scrolled(&mut term, &mut program.scrolled);
+        if on {
+            self.returning.back(&term, scrolled);
+        } else {
+            self.returning.left(&term, scrolled);
+        }
     }
 }
 
@@ -287,6 +318,8 @@ impl Session {
             taken: self.program.taken,
             started_by_session: Some(self.started_by_session),
             held: self.attention.holds(),
+            muted: self.muted,
+            out_of_memory: self.program.out_of_memory,
             program: self.program.saved(),
         }
     }
@@ -312,15 +345,17 @@ impl Session {
             taken,
             started_by_session,
             held,
+            muted,
+            out_of_memory,
         } = saved;
         let SavedTold { dir, said_ms, by, hook_ms, agents } = told;
         let id = SessionId(id);
         let mut program = Program::taken_over(Source::of(id), size, events, program);
         let teller = [proto::Teller::Command, proto::Teller::Report, proto::Teller::Hook].get(by.0 as usize).copied().unwrap_or(proto::Teller::Command);
         (program.dir, program.said_ms, program.told_by) = (dir, said_ms, (teller, by.1));
-        program.taken = taken;
+        (program.taken, program.out_of_memory) = (taken, out_of_memory);
         let mut session = Self::new(id, name, size, program);
-        (session.hook_ms, session.awaited) = (hook_ms, shown);
+        (session.hook_ms, session.awaited, session.muted) = (hook_ms, shown, muted);
         session.agents = agents.into_iter().map(|(transcript, resume, cwd, at_ms)| proto::Agent { transcript, resume, cwd, at_ms }).collect();
         (session.active_ms, session.used_ms, session.seen_ms, session.notified_ms) = (active_ms, used_ms, seen_ms, notified_ms);
         (session.bell, session.parent, session.folded, session.cwd) = (bell, parent.map(SessionId), folded, cwd);
