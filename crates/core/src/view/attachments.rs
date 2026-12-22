@@ -4,21 +4,13 @@
 use super::*;
 use crate::picture::Picture;
 use std::{fs, io::Read, path::Path, sync::Arc};
+use subline_terminal_proto::remote::upload::quoted;
 
 #[derive(Default)]
 pub(super) struct Recent {
     target: Option<(PaneId, String)>,
     child: Option<SessionId>,
     pub(super) images: Vec<Picture>,
-}
-
-/// `path` as one word of the shell it is typed into: PowerShell's when it is a path of Windows,
-/// which may be another machine's.
-pub(super) fn quoted(path: &str) -> String {
-    if path.bytes().all(|b| b.is_ascii_alphanumeric() || b"/_-.+:".contains(&b)) {
-        return path.to_owned();
-    }
-    format!("'{}'", path.replace('\'', if path.starts_with('/') { "'\\''" } else { "''" }))
 }
 
 /// The sender locks the complete frame before offering it. A regular file

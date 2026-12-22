@@ -24,6 +24,7 @@
       <h1 id="list-title"></h1>
       <p id="may"></p>
     </header>
+    <button id="new-work" type="button" hidden></button>
     <ul id="sessions"></ul>
     <p id="none"></p>
     <button id="leave" type="button"></button>
@@ -72,14 +73,36 @@
     </section>
     <form id="reply" hidden>
       <p id="trouble" role="alert" hidden><span id="trouble-text"></span><button id="anyway" type="button" hidden></button></p>
+      <p id="sending" role="status" hidden><span id="sending-text"></span><button id="sending-stop" type="button"></button></p>
       <div id="keys" role="group"></div>
       <div id="write">
+        <button id="attach" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7"/></svg></button>
+        <input id="files" type="file" multiple hidden>
         <textarea id="words" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter"></textarea>
         <button id="with-enter" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v7a2 2 0 0 1-2 2H6m4-4-4 4 4 4"/></svg></button>
         <button id="send" type="submit"></button>
       </div>
     </form>
     <p id="reads" hidden></p>
+  </section>
+
+  <section id="work" aria-labelledby="work-title">
+    <header>
+      <button id="work-back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
+      <h2 id="work-title"></h2>
+    </header>
+    <form id="work-form">
+      <p id="work-trouble" role="alert" hidden></p>
+      <div id="work-rest" hidden>
+        <fieldset><legend id="work-where"></legend><div id="work-projects"></div></fieldset>
+        <label for="work-text" id="work-what"></label>
+        <textarea id="work-text" rows="5"></textarea>
+        <label for="work-branch" id="work-branch-is"></label>
+        <input id="work-branch" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200">
+        <p id="work-branch-hint"></p>
+        <button id="work-start" type="submit"></button>
+      </div>
+    </form>
   </section>
 
   <section id="unchosen"><p id="unchosen-text"></p></section>

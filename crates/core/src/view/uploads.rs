@@ -3,9 +3,9 @@
 
 use std::{collections::VecDeque, sync::Arc};
 
-use subline_terminal_proto::remote::upload::{Content, Progress, Trouble};
+use subline_terminal_proto::remote::upload::{Content, Progress, Trouble, quoted};
 
-use super::{attachments::quoted, conn::Apart, *};
+use super::{conn::Apart, *};
 
 /// How much of what is typed waits for a copy, bytes.
 const HELD: usize = 1 << 20;

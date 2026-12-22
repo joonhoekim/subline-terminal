@@ -151,6 +151,8 @@ struct Sending<'a> {
     file: Option<&'a str>,
     /// Enter is typed after the text, apart from it.
     enter: bool,
+    /// The text goes in as a paste, where the program asked to be told of one, without Enter.
+    paste: bool,
     /// Text the user typed and did not send is not heeded.
     now: bool,
     /// The time before the text is typed is printed, for `wait --since`.
@@ -168,13 +170,14 @@ fn sending<'a>(words: &'a [&'a str]) -> std::result::Result<(Option<&'a str>, Se
     const SPEC: &[Opt] = &[
         Opt::value(&["--file"]),
         Opt::flag(&["--enter"]),
+        Opt::flag(&["--paste"]),
         Opt::flag(&["--now"]),
         Opt::flag(&["--mark"]),
         Opt::maybe_value(&["--wait"]),
         Opt::value(&["--timeout"]),
         Opt::flag(&["--no-wait"]),
     ];
-    const NAMES: &[&str] = &["--file", "--enter", "--now", "--mark", "--wait", "--timeout", "--no-wait"];
+    const NAMES: &[&str] = &["--file", "--enter", "--paste", "--now", "--mark", "--wait", "--timeout", "--no-wait"];
     let wrong = |reason: &str| super::Usage(reason.to_owned());
     // A first word that is one of the options is one; any other is the text, typed as it is.
     let (text, rest) = match words {
@@ -187,6 +190,7 @@ fn sending<'a>(words: &'a [&'a str]) -> std::result::Result<(Option<&'a str>, Se
     let asked = Sending {
         file: o.value("--file"),
         enter: o.has("--enter"),
+        paste: o.has("--paste"),
         now: o.has("--now"),
         mark: o.has("--mark"),
         quiet,
@@ -200,6 +204,9 @@ fn sending<'a>(words: &'a [&'a str]) -> std::result::Result<(Option<&'a str>, Se
     }
     if asked.timeout.is_some() && asked.quiet.is_none() {
         return Err(wrong("--timeout goes with --wait"));
+    }
+    if asked.paste && asked.enter {
+        return Err(wrong("--enter pastes the text already: --paste is for one without Enter"));
     }
     if asked.now && !asked.enter {
         return Err(wrong("--now goes with --enter"));
@@ -243,21 +250,22 @@ impl Typed {
     }
 }
 
-/// `send NAME (TEXT | --file PATH) [--enter] [--mark] [--wait [500ms]] [--timeout 1m]`: TEXT
+/// `send NAME (TEXT | --file PATH) [--enter | --paste] [--mark] [--wait [500ms]] [--timeout 1m]`: TEXT
 /// typed into the session as it is.
 ///
 /// With `--enter`, Enter is typed after it in a write of its own, once the session wrote what
 /// it got: a line editor that reads in raw mode takes a text and a CR that come in one read as
 /// pasted text, and the CR as a newline of it. Where the program asked for bracketed paste the
 /// text goes as a paste. What it found is told on stderr as `NAME<tab>WORD` ([`Typed`]), and
-/// that the text was in the input already when the screen shows it. With `--mark`, the time
+/// that the text was in the input already when the screen shows it. With `--paste` it is a paste
+/// too and stays in the input. With `--mark`, the time
 /// before the text is typed is printed. With `--wait`, it ends when the session wrote and then
 /// wrote nothing for that long; 124 when the time ran out first.
 ///
 /// From a session it types nothing into another that told it waits, when the settings leave the
 /// answer to the user (`agents.answers`).
 pub fn send(word: &str, words: &[&str]) -> Result<i32> {
-    let (text, Sending { file, enter, now: heedless, mark, quiet, timeout, no_wait }) = sending(words)?;
+    let (text, Sending { file, enter, paste, now: heedless, mark, quiet, timeout, no_wait }) = sending(words)?;
     let target = target(word)?;
     let text = match (text, file) {
         (Some(text), _) => text.to_owned(),
@@ -285,7 +293,7 @@ pub fn send(word: &str, words: &[&str]) -> Result<i32> {
         }
     }
     let before = written(&mut daemon)?;
-    let bytes = match enter && before.is_some() && peek(&mut daemon, &target, &name, 1)?.modes.bracketed_paste {
+    let bytes = match (enter || paste) && before.is_some() && peek(&mut daemon, &target, &name, 1)?.modes.bracketed_paste {
         true => keys::bracketed(&keys::pasted(&text)),
         false => text.as_bytes().to_vec(),
     };
@@ -645,6 +653,8 @@ mod tests {
         assert_eq!(read(&["--file", "-"]).map(|(text, s)| (text, s.file)), Ok((None, Some("-"))), "--file - is stdin");
         assert!(read(&["text", "--file", "f"]).is_err(), "text or file");
         assert!(read(&["--file"]).is_err());
+        assert_eq!(read(&["/tmp/a.png", "--paste"]), Ok((Some("/tmp/a.png"), Sending { paste: true, ..Sending::default() })));
+        assert!(read(&["text", "--paste", "--enter"]).is_err(), "a paste, or a text that is sent");
         assert!(read(&["text", "--timeout", "5s"]).is_err(), "a time to wait at most, and no wait");
         assert!(read(&["text", "--wait", "soon"]).unwrap_err().contains("not a time"));
         assert!(read(&["text", "--now"]).is_err(), "it goes with --enter");

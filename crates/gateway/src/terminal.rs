@@ -4,7 +4,7 @@
 
 use std::{
     io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex, PoisonError, Weak},
     time::Duration,
@@ -20,10 +20,10 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use crate::asks::Held;
+use crate::{asks::Held, files};
 
 /// How long a command that is to end may run.
-const ENDS_WITHIN: Duration = Duration::from_secs(20);
+pub const ENDS_WITHIN: Duration = Duration::from_secs(20);
 /// The time between two starts of a command that watches.
 const AGAIN: Duration = Duration::from_secs(1);
 
@@ -67,7 +67,11 @@ impl Terminal {
     /// A command of the user's, wherever this server was started: in a session it would be that
     /// session's, whose messages are drawn and which may be kept from answering.
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(&self.program);
+        Self::command_of(&self.program, args)
+    }
+
+    fn command_of(program: &Path, args: &[&str]) -> Command {
+        let mut command = Command::new(program);
         command.args(args).env_remove(env::ID_VAR).env_remove(env::NAME_VAR);
         command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
         command
@@ -75,7 +79,12 @@ impl Terminal {
 
     /// `subline-terminal ARGS` given `input` on standard input, run to its end.
     pub async fn run(&self, args: &[&str], input: &str) -> io::Result<Ended> {
-        let mut child = self.command(args).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        self.run_program(&self.program, args, input, ENDS_WITHIN).await
+    }
+
+    /// The same of another program, which may take as long as `within`.
+    pub async fn run_program(&self, program: &Path, args: &[&str], input: &str, within: Duration) -> io::Result<Ended> {
+        let mut child = Self::command_of(program, args).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
         let (mut stdin, input) = (child.stdin.take(), input.to_owned());
         let write = async move {
             if let Some(stdin) = &mut stdin {
@@ -84,7 +93,7 @@ impl Terminal {
             }
         };
         let done = async { tokio::join!(write, child.wait_with_output()).1 };
-        let out = timeout(ENDS_WITHIN, done).await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "subline-terminal did not end in time"))??;
+        let out = timeout(within, done).await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, format!("{} did not end in time", program.display())))??;
         let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
         Ok(Ended { code: out.status.code(), out: text(&out.stdout), error: text(&out.stderr) })
     }
@@ -157,6 +166,11 @@ impl Terminal {
     /// Whether the settings let agents' requests be held for an answer; so when it is not known.
     pub async fn holds_requests(&self) -> bool {
         self.run(&["config", "get", "agents.hold_permissions"], "").await.map_or(true, |ended| ended.out.trim() != "false")
+    }
+
+    /// The most bytes a device may send of one file.
+    pub async fn file_limit(&self) -> u64 {
+        files::limit(&self.run(&["config", "get", "remote.upload_limit"], "").await.map_or(String::new(), |ended| ended.out))
     }
 
     /// The colours of the settings, as JSON; null when they cannot be had.

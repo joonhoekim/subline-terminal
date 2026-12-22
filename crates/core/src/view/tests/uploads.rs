@@ -204,7 +204,7 @@ fn files_are_not_taken_where_no_session_has_the_keys_and_on_this_machine_they_ar
 
 #[test]
 fn a_path_is_quoted_for_the_shell_of_the_machine_it_is_on() {
-    use crate::view::attachments::quoted;
+    use subline_terminal_proto::remote::upload::quoted;
     assert_eq!(quoted("/tmp/it's"), "'/tmp/it'\\''s'");
     assert_eq!(quoted("C:\\it's"), "'C:\\it''s'");
 }

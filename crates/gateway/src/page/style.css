@@ -32,7 +32,7 @@ h1, h2 { font-weight: 650; letter-spacing: -.01em; }
 
 #app { height: var(--height); display: grid; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 #app > * { display: none; min-width: 0; min-height: 0; }
-#app[data-view=start] > #start, #app[data-view=list] > #list, #app[data-view=session] > #session { display: flex; flex-direction: column; }
+#app[data-view=start] > #start, #app[data-view=list] > #list, #app[data-view=session] > #session, #app[data-view=work] > #work { display: flex; flex-direction: column; }
 
 /* Not let in yet. */
 #app > #start { justify-content: center; gap: 12px; padding: 24px; max-width: 34rem; margin: 0 auto; }
@@ -75,6 +75,27 @@ h1, h2 { font-weight: 650; letter-spacing: -.01em; }
   @keyframes working { 50% { opacity: .35; } }
 }
 #leave { color: var(--quiet); font-size: 14px; min-height: 44px; padding: 0 18px; margin-top: 12px; text-align: left; align-self: start; }
+
+#new-work { align-self: stretch; min-height: 48px; margin: 0 18px 10px; background: var(--raised); font-weight: 600; flex: none; }
+
+/* New work. */
+#work > header { flex: none; display: flex; align-items: center; gap: 2px; padding: calc(4px + env(safe-area-inset-top)) 6px 4px; border-bottom: 1px solid var(--faint); }
+#work-back { min-width: 48px; min-height: 48px; display: grid; place-items: center; }
+#work h2 { font-size: 17px; }
+#work-form { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 18px calc(24px + env(safe-area-inset-bottom)); width: 100%; max-width: 40rem; }
+#work fieldset { border: 0; padding: 0; min-width: 0; }
+#work legend, #work-rest > label { display: block; font-weight: 600; padding: 0 0 6px; }
+#work-rest > label { padding-top: 18px; }
+#work-projects label { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--faint); overflow-wrap: anywhere; }
+#work-projects input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--c4); }
+#work-projects b { font-weight: 600; min-width: 0; }
+#work-projects label span { flex: none; margin-left: auto; color: var(--quiet); font-size: 14px; }
+#work-text, #work-branch { display: block; width: 100%; font: 16px/1.4 system-ui, sans-serif; color: inherit; background: var(--raised); border: 1px solid transparent; border-radius: 8px; padding: 11px 12px; resize: vertical; }
+#work-text:focus, #work-branch:focus { outline: none; border-color: var(--c4); }
+#work-branch-hint { color: var(--quiet); font-size: 14px; padding: 6px 0 18px; }
+#work-start { width: 100%; min-height: 48px; background: var(--fg); color: var(--bg); font-weight: 650; }
+#work-start:disabled { opacity: .5; }
+#work-trouble { border-left: 3px solid var(--c1); padding: 2px 0 2px 12px; margin-bottom: 14px; overflow-wrap: anywhere; }
 
 /* One session. */
 #session { position: relative; }
@@ -175,6 +196,11 @@ h1, h2 { font-weight: 650; letter-spacing: -.01em; }
 #words { flex: 1; min-width: 0; resize: none; font: 16px/1.4 system-ui, sans-serif; color: inherit; background: var(--raised); border: 1px solid transparent; border-radius: 8px; padding: 11px 12px; min-height: 46px; max-height: 38vh; }
 #words::placeholder { color: var(--quiet); opacity: 1; }
 #words:focus { outline: none; border-color: var(--c4); }
+#attach { min-width: 40px; min-height: 46px; display: grid; place-items: center; color: var(--quiet); }
+#attach:disabled { opacity: .4; }
+#sending { display: flex; gap: 8px; align-items: center; padding: 0 4px 6px; font-size: 14px; }
+#sending span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#sending button { min-height: 44px; padding: 0 14px; background: var(--raised); font-weight: 600; }
 #with-enter { min-width: 44px; min-height: 46px; display: grid; place-items: center; color: var(--quiet); }
 #with-enter[aria-pressed=true] { color: var(--fg); background: var(--raised); }
 #with-enter[aria-pressed=false] svg { opacity: .55; }
@@ -194,7 +220,8 @@ h1, h2 { font-weight: 650; letter-spacing: -.01em; }
   #app:not([data-view=start]) { grid-template-columns: minmax(280px, 340px) 1fr; }
   #app:not([data-view=start]) > #list { display: flex; flex-direction: column; border-right: 1px solid var(--faint); }
   #app[data-view=list] > #unchosen { display: flex; }
-  #back { display: none; }
+  #back, #work-back { display: none; }
+  #work h2 { padding: 13px 12px; }
   #about { padding-left: 12px; }
   #keys { max-width: 640px; }
 }

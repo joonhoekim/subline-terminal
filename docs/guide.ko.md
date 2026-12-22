@@ -79,11 +79,11 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 세션과 그 아래 세션의 알림 끄기, 다시 켜기 | `subline-terminal mute NAME`, `subline-terminal unmute NAME` |
 | 열린 창 보기 (번호, 포커스가 있으면 `focused`, 보이는 세션을 탭으로 나눠), 한 창을 앞으로 가져오기(1초 안에 데스크톱이 포커스를 주지 않으면 실패) | `subline-terminal windows [--json]`, `subline-terminal windows front NUMBER` |
 | 어느 세션에도 없는 이름 얻기 (COUNT개, 없으면 하나. 한 줄에 하나씩) | `subline-terminal names [COUNT]` |
-| 세션에 글 보내기 (`--file`이면 파일의 글, `--enter`면 Enter까지, `--mark`면 `wait --since`가 받는 시각을 찍는다) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter] [--mark] [--no-wait]` |
+| 세션에 글 보내기 (`--file`이면 파일의 글, `--enter`면 Enter까지, `--paste`면 붙여넣기를 받는 프로그램에 붙여넣기로, `--mark`면 `wait --since`가 받는 시각을 찍는다) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter \| --paste] [--mark] [--no-wait]` |
 | 세션에 키 하나 보내기 | `subline-terminal send NAME --key KEY` |
 | 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 줄, `--rows`면 화면의 행 그대로) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | 화면을 색까지 JSON으로 읽기 (`--watch`면 바뀔 때마다 한 줄씩) | `subline-terminal capture NAME --json [-n ROWS] [--watch]` |
-| 휴대폰의 브라우저에서 세션 보기 ([아래](#휴대폰에서-보기-serve)) | `subline-terminal serve [--input] [--answer]` |
+| 휴대폰의 브라우저에서 세션 보기 ([아래](#휴대폰에서-보기-serve)) | `subline-terminal serve [--input] [--answer] [--start]` |
 | 세션에서 친 명령들 (종료 코드, 걸린 시간, 명령) | `subline-terminal history NAME` |
 | 세션에서 한 줄 실행하고 끝나기를 기다리기 | `subline-terminal exec NAME -- COMMAND...` |
 | 데몬을 디스크의 새 버전으로 바꾸기 | `subline-terminal daemon restart` |
@@ -958,8 +958,9 @@ subline-terminal remote --list --check           # 기계의 목록, 답하는�
 
 ```sh
 subline-terminal serve                 # 읽기만
-subline-terminal serve --input         # 글과 키도 보낸다
+subline-terminal serve --input         # 글과 키, 파일도 보낸다
 subline-terminal serve --answer        # 에이전트의 권한 요청에 답한다 (--input과 함께 쓸 수 있다)
+subline-terminal serve --start         # 허락한 프로젝트에서 새 작업을 시작한다
 ```
 
 띄우면 링크와 QR 코드가 나온다. 휴대폰에서 10분 안에 한 번 열면 그 브라우저가 30일 동안 들어온다. 목록은 사이드바의 순서 그대로이고, 세션을 누르면 화면과 스크롤백이 보인다. 휴대폰으로 보아도 책상에 있는 창의 크기와 새 출력 표시는 그대로다.
@@ -973,13 +974,17 @@ subline-terminal serve --answer        # 에이전트의 권한 요청에 답한
 
 | 하려는 것 | 명령 |
 | --- | --- |
-| 기기 하나 더 들이기 (`serve`를 띄울 때 준 권한 모두, 적으면 적은 것만, `--read-only`면 읽기만) | `subline-terminal serve pair [--read-only \| [--input] [--answer]]` |
+| 기기 하나 더 들이기 (`serve`를 띄울 때 준 권한 모두, 적으면 적은 것만, `--read-only`면 읽기만) | `subline-terminal serve pair [--read-only \| [--input] [--answer] [--start]]` |
 | 들어온 기기와 그 권한 보기 | `subline-terminal serve devices` |
 | 기기 내보내기 | `subline-terminal serve revoke (NUMBER \| --all)` |
 
 - `--input`으로 들인 기기는 모든 세션에 입력할 수 있다. 셸을 넘기는 것과 같으므로 휴대폰을 잃으면 `serve revoke`로 내보낸다.
 - `--answer`로 띄우고 [`agents.hold_permissions`](#권한-요청에-밖에서-답하기)를 켜 두면, 에이전트가 허락을 청하는 세션의 입력 칸 위에 카드가 나온다. 청하는 것이 모두 보이고, 허락하거나 이유를 써서 거절하거나 질문에 답하는 단추가 있다. 끝까지 스크롤해야 허락할 수 있다. 다른 곳에서 먼저 답했으면 어떻게 끝났는지 페이지가 알린다. `--answer`가 없으면 카드에 단추가 없다.
+- 작업을 시작할 수 있는 휴대폰을 잃으면, 주운 사람이 허락한 프로젝트에서 에이전트가 묻지 않고 하는 일은 무엇이든 시킬 수 있다. `serve revoke`로 내보낸다.
 - 답할 수 있는 휴대폰을 잃으면, 주운 사람이 에이전트의 요청을 허락하고 할 일을 시킬 수 있다. 이것도 내보내고, 에이전트에 남은 권한을 살펴본다.
+- 입력 칸 옆의 클립 단추로 휴대폰의 사진이나 다른 파일을 보낸다. 파일은 이 기계로 복사되고, 그 경로가 세션에 Enter 없이 입력된다. `remote.upload_limit`메가바이트보다 큰 파일은 거절하고, 100MB보다 큰 파일은 늘 거절한다. 다른 기계로 복사한 파일과 같이 복사본은 사용자만 읽을 수 있고 7일 뒤에 지워진다.
+- **사진을 찍은 위치는 지운다.** 카메라, 시각처럼 그림이 아닌 다른 정보도 함께 지운다. HEIC, AVIF, TIFF 사진과 MP4, MOV 영상에서는 위치만 지운다. 그 밖의 파일은 그대로 복사하고, 그것이 사진이나 영상이면 페이지가 그렇다고 알린다.
+- `--start`로 띄우면 목록에 **새 작업**이 나온다. 프로젝트를 고르고 할 일을 쓴다. 에이전트에 따로 워크트리를 주려면 새 브랜치의 이름도 쓴다. 이 기계에 `slc`(subline-code)가 있어야 하고, 먼저 `slc phone projects add FOLDER --agent NAME`으로 프로젝트마다 허락한다. 그전에는 아무것도 시작할 수 없다.
 - 책상에서 치다 만 글이 있는 세션에 보내면 페이지가 먼저 묻는다.
 - 페이지가 가려지면 연결을 닫고, 다시 보이면 이어진다. 알림은 보내지 않는다.
 
