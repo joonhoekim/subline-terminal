@@ -54,6 +54,7 @@ Besides the screen, the daemon holds semantic information about a session and se
 | The title, the time of the last output, the exit code, the program's process (another after a respawn) | The parser and the PTY |
 | The told status and note, the bell, the times of the bell and of the notification, progress | [Session status](status.md) |
 | The last lines, the order of the list, unseen output | [Sidebar](sidebar.md) |
+| Whether it is muted, whether it was ended for lack of memory | [Sessions and the daemon](sessions.md#muted-sessions) |
 | The parent and the folding | [The sidebar's tree](sidebar.md#the-tree) |
 
 - The daemon also holds the boundaries between prompts and command output (OSC 133. [Shell integration](shell-integration.md)), but does not put them in the list. An attached client asks with `Request::Prompts`, `Request::History` and `Request::CommandOutput`.

@@ -11,6 +11,25 @@ fn pasted_text_ends_lines_in_cr_and_is_bracketed_when_asked() {
 }
 
 #[test]
+fn characters_that_show_nothing_are_taken_out_of_a_paste_and_the_window_says_so() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.paste("cu\u{200b}rl \u{202e}👩\u{200d}💻".into());
+    assert_eq!(rig.inputs(), ["curl 👩\u{200d}💻".as_bytes()], "a joined emoji stays one");
+    assert_eq!(rig.view.context().unwrap().words, (lang::t().hidden_removed)(2));
+
+    rig.view.paste("a\u{200b}\nb".into());
+    let asked = rig.view.context().unwrap().words;
+    assert!(asked.contains(&(lang::t().hidden_removed)(1)), "in the question: {asked}");
+    rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    assert_eq!(rig.inputs(), [b"a\rb".to_vec()]);
+
+    rig.view.shared.config.strip_hidden = false;
+    rig.view.paste("a\u{200b}b".into());
+    assert_eq!(rig.inputs(), ["a\u{200b}b".as_bytes()], "paste.strip_hidden");
+}
+
+#[test]
 fn many_lines_are_asked_about_before_they_go_to_a_program_that_would_run_each() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());

@@ -177,6 +177,28 @@ choice! {
 }
 
 choice! {
+    /// The cursor's shape where the program chose none.
+    pub(crate) enum CursorStyle {
+        #[default]
+        Block = "block",
+        Beam = "beam",
+        Underline = "underline",
+    }
+}
+
+choice! {
+    /// The click that opens a link.
+    pub(crate) enum LinkClick {
+        #[default]
+        Ctrl = "ctrl",
+        /// A click with nothing held, where the program does not take the mouse.
+        Plain = "plain",
+        /// None: the menu alone opens and copies links.
+        Menu = "menu",
+    }
+}
+
+choice! {
     /// A named look of the marks of messages between panes: the defaults of the keys of
     /// `FLOW_LOOK`, which those keys written in the file go over.
     pub(crate) enum FlowPreset {
@@ -450,6 +472,61 @@ pub(crate) const KNOBS: &[Knob] = &[
         "The color of hints' labels and boxes: one of the color theme's named colors, so it follows the theme",
     ),
     knob(
+        "text.minimum_contrast",
+        field!(Number 1.0, 21.0, 0.5: minimum_contrast),
+        ":1",
+        "The least contrast between a program's text and what is behind it: text closer than that is drawn lighter or darker until it reads (4.5 is the usual least for text, 7 for small text). 1 leaves the colors as the program chose them. Pictures, block characters and powerline shapes keep theirs",
+    ),
+    knob(
+        "cursor.style",
+        field!(Choice CursorStyle: cursor_style),
+        "",
+        "The cursor's shape where the program chose none, as at most shells' prompts. A program that chooses one (an editor's insert mode) keeps its own",
+    ),
+    knob("cursor.blink", field!(Bool: cursor_blink), "", "Blink the cursor where the program chose no shape of its own"),
+    knob(
+        "cursor.opacity",
+        field!(Number 0.1, 1.0, 0.05: cursor_opacity),
+        "",
+        "How solid the cursor is drawn: 1 covers what is behind it, less lets it show through",
+    ),
+    knob(
+        "scroll.lines",
+        field!(Number 1.0, 50.0, 1.0: scroll_lines),
+        "rows",
+        "How far one notch of the wheel moves through the history and the terminal's own lists. A touchpad moves as far as the fingers do",
+    ),
+    knob(
+        "scroll.program_lines",
+        field!(Number 1.0, 50.0, 1.0: scroll_program_lines),
+        "steps",
+        "How many steps one notch of the wheel sends a program that takes the mouse or fills the screen (an editor, a pager, an agent). What a step moves is the program's to say",
+    ),
+    knob(
+        "scroll.history",
+        field!(Number 100.0, 100_000.0, 1000.0: history),
+        "rows",
+        "How many rows of history each session keeps. A row takes 24 bytes a column whatever is on it: 10,000 rows of 100 columns are 24 MB in each session that filled them. Open sessions follow at once. Fewer rows hold from then on, without taking away those a session already has",
+    ),
+    knob(
+        "scroll.mark_new",
+        field!(Bool: mark_new),
+        "",
+        "Draw a line above the output that came while no window you were at showed the session, once you are back at it. The line goes when you type",
+    ),
+    knob(
+        "selection.copy",
+        field!(Bool: copy_on_select),
+        "",
+        "Copy what the mouse selects to the clipboard as soon as the button is let go. A click that selects nothing leaves the clipboard alone, and a middle click pastes the selection either way",
+    ),
+    knob(
+        "links.click",
+        field!(Choice LinkClick: link_click),
+        "",
+        "What opens a link or a path on the screen: ctrl, Ctrl+click; plain, a click alone too (a program that takes the mouse keeps plain clicks); menu, only the right button's menu, which opens and copies links in every case",
+    ),
+    knob(
         "input.shift_enter_newline",
         field!(Bool: shift_enter_newline),
         "",
@@ -460,6 +537,12 @@ pub(crate) const KNOBS: &[Knob] = &[
         field!(Choice PasteConfirm: paste_confirm),
         "",
         "Asks before pasting text of more than one line (Enter pastes, any other key does not): unbracketed, when the program has not turned bracketed paste on and each line would run; multiline, always; never",
+    ),
+    knob(
+        "paste.strip_hidden",
+        field!(Bool: strip_hidden),
+        "",
+        "Take characters that show nothing out of what is pasted, and say how many there were: spaces without a width, turns of the writing direction, tags. What joined emoji and scripts such as Persian or Hindi need stays",
     ),
     knob(
         "remote.upload_limit",
@@ -683,6 +766,20 @@ pub struct Config {
     pub(crate) start: StartOn,
     pub(crate) shift_enter_newline: bool,
     pub(crate) paste_confirm: PasteConfirm,
+    pub(crate) strip_hidden: bool,
+    /// WCAG's ratio; 1 leaves every colour as it is.
+    pub(crate) minimum_contrast: f32,
+    pub(crate) cursor_style: CursorStyle,
+    pub(crate) cursor_blink: bool,
+    pub(crate) cursor_opacity: f32,
+    /// Rows a notch of the wheel moves in the history, and steps it sends a program.
+    pub(crate) scroll_lines: f32,
+    pub(crate) scroll_program_lines: f32,
+    /// The daemon reads it for itself (`scroll.history`); here for the settings page.
+    pub(crate) history: f32,
+    pub(crate) mark_new: bool,
+    pub(crate) copy_on_select: bool,
+    pub(crate) link_click: LinkClick,
     /// Mebibytes.
     pub(crate) upload_limit: f32,
     pub(crate) hint_style: hints::Style,
@@ -777,6 +874,17 @@ impl Default for Config {
             start: StartOn::Recent,
             shift_enter_newline: true,
             paste_confirm: PasteConfirm::Unbracketed,
+            strip_hidden: true,
+            minimum_contrast: 1.0,
+            cursor_style: CursorStyle::Block,
+            cursor_blink: false,
+            cursor_opacity: 1.0,
+            scroll_lines: 3.0,
+            scroll_program_lines: 3.0,
+            history: subline_terminal_proto::settings::HISTORY as f32,
+            mark_new: true,
+            copy_on_select: false,
+            link_click: LinkClick::Ctrl,
             upload_limit: 100.0,
             hint_style: hints::Style::Box,
             hint_color: hints::Tint::Yellow,
@@ -979,6 +1087,23 @@ impl Config {
             Some(Value::String(s)) => s,
             value => value.map(|v| v.to_string()).unwrap_or_default(),
         })
+    }
+
+    /// How a program's screen is drawn where the program leaves it to the window.
+    pub(crate) fn look(&self) -> crate::scene::Look {
+        use subline_terminal_proto::CursorShape;
+        let cursor = match self.cursor_style {
+            CursorStyle::Block => CursorShape::Block,
+            CursorStyle::Beam => CursorShape::Beam,
+            CursorStyle::Underline => CursorShape::Underline,
+        };
+        crate::scene::Look { contrast: self.minimum_contrast, cursor, opacity: self.cursor_opacity }
+    }
+
+    /// Whether `cursor` blinks: as the program asked, else as the settings do where it chose
+    /// no shape.
+    pub(crate) fn blinks(&self, cursor: &subline_terminal_proto::Cursor) -> bool {
+        cursor.blinking || (self.cursor_blink && cursor.shape == subline_terminal_proto::CursorShape::Default)
     }
 
     /// What a session an agent started waits at is left to the user.
@@ -1188,6 +1313,14 @@ mod tests {
         assert_eq!((of("agents.answers").as_deref(), of("size").as_deref(), of("font").as_deref()), (Some("user"), Some("15"), Some("")));
         assert_eq!((of("agents"), of("keys.palette")), (None, None));
         assert!(!Config::default().user_answers(), "the agent answers");
+    }
+
+    #[test]
+    fn the_settings_page_offers_the_history_the_daemon_takes() {
+        let knob = KNOBS.iter().find(|k| k.key == "scroll.history").unwrap();
+        let Kind::Number { min, max, .. } = knob.kind else { panic!("a number") };
+        let (least, most) = subline_terminal_proto::settings::HISTORY_RANGE;
+        assert_eq!((min, max), (least as f32, most as f32));
     }
 
     #[test]

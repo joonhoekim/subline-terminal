@@ -79,6 +79,33 @@ impl Palette {
         if contrast(text, behind) >= contrast(self.background, behind) { text } else { self.background }
     }
 
+    /// `text` moved toward white or black, no further than it must, until it stands out from
+    /// `behind` by `least` (WCAG's ratio). Where neither end reaches that, the better of them.
+    pub fn readable(text: Rgb, behind: Rgb, least: f32) -> Rgb {
+        let (own, under) = (light(text), light(behind));
+        let ratio = |over: f32| over.max(under) / over.min(under);
+        if ratio(own) >= least {
+            return text;
+        }
+        let toward = |end: f32, by: f32| text.map(|v| v + (end - v) * by);
+        // The light of white and of black.
+        let ends = [(1.0, 1.05), (0.0, 0.05)];
+        // The end on the text's own side of what is behind it first: light text stays light.
+        let [first, second] = if own >= under { ends } else { [ends[1], ends[0]] };
+        let Some((end, _)) = [first, second].into_iter().find(|(_, over)| ratio(*over) >= least) else {
+            return if ratio(ends[0].1) > ratio(ends[1].1) { [1.0; 3] } else { [0.0; 3] };
+        };
+        // Past where the text crosses what is behind it, the contrast only grows.
+        let (mut short, mut enough) = (0.0, 1.0);
+        for _ in 0..8 {
+            let middle = (short + enough) / 2.0;
+            let over = light(toward(end, middle));
+            let on_its_side = (over >= under) == (end == 1.0);
+            if on_its_side && ratio(over) >= least { enough = middle } else { short = middle }
+        }
+        toward(end, enough)
+    }
+
     /// Apply intensity and reverse video before selection, cursor and picture overlays.
     pub fn cell(&self, fg: Color, bg: Color, attrs: u16) -> (Rgb, Rgb) {
         let mut fg = if attrs & flags::BOLD != 0 { self.bold(fg) } else { self.rgb(fg) };
@@ -103,12 +130,34 @@ impl Palette {
 
 /// WCAG's contrast ratio of two colours, 1 to 21.
 pub fn contrast(a: Rgb, b: Rgb) -> f32 {
-    let light = |c: Rgb| {
-        let [r, g, b] = c.map(|v| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
-        0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
-    };
     let (a, b) = (light(a), light(b));
     a.max(b) / a.min(b)
+}
+
+/// A colour's relative luminance as WCAG's ratio takes it.
+fn light(c: Rgb) -> f32 {
+    let [r, g, b] = c.map(|v| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
+    0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+}
+
+#[cfg(test)]
+#[test]
+fn text_is_moved_only_as_far_as_the_least_contrast_asks() {
+    let grey = |v: u8| float([v; 3]);
+    let readable = Palette::readable;
+    assert_eq!(readable(grey(0xff), grey(0), 4.5), grey(0xff), "enough already");
+    for (text, behind) in
+        [(grey(0x30), grey(0x20)), (grey(0x20), grey(0x20)), (float([0, 0, 0x90]), grey(0)), (grey(0xe8), grey(0xff)), (grey(0x70), grey(0x80))]
+    {
+        for least in [2.0, 4.5] {
+            let got = readable(text, behind, least);
+            let ratio = contrast(got, behind);
+            assert!((least..least * 1.1).contains(&ratio), "{text:?} over {behind:?}: {ratio} for {least}");
+        }
+    }
+    let blue = readable(float([0, 0, 0x90]), grey(0), 4.5);
+    assert!(blue[2] > blue[0], "still blue: {blue:?}");
+    assert_eq!(readable(grey(0x90), grey(0x77), 21.0), [0.0; 3], "out of reach: the better end");
 }
 
 #[cfg(test)]

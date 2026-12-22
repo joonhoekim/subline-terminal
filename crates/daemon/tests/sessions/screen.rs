@@ -257,3 +257,56 @@ fn on_windows_clearing_the_history_keeps_powershells_prompt_at_the_top() {
     let text = a.screen.as_ref().unwrap().text();
     assert!(text[0].starts_with("PS ") && text[1..].iter().all(|l| l.is_empty()), "{text:?}");
 }
+
+/// The rows of history the client is told of, once `text` is on the last of its screen.
+#[cfg(unix)]
+fn history_after(client: &mut Client, input: &str, text: &str) -> usize {
+    client.send(Request::Input(format!("{input}\n").into_bytes()));
+    client.until_line(text);
+    client.screen.as_ref().unwrap().history
+}
+
+#[cfg(unix)]
+#[test]
+fn a_history_set_smaller_leaves_a_session_the_rows_it_has_and_larger_it_grows() {
+    let daemon = start_with_program("history", "scroll.history = 200\n", "unused", "");
+    let config = daemon.dir.join("subline-terminal/config.toml");
+    let mut a = attached(&daemon, "a");
+    assert_eq!(history_after(&mut a, "seq 1000; echo one-end", "one-end"), 200);
+    let set = |rows: u32| {
+        std::fs::write(&config, format!("scroll.history = {rows} # {rows}\n")).unwrap();
+    };
+    set(1000);
+    subline_terminal_testkit::wait("the larger history", || (history_after(&mut a, "seq 1000; echo two-end", "two-end") == 1000).then_some(()));
+    set(100);
+    let mut b = daemon.client();
+    subline_terminal_testkit::wait("the smaller history", || {
+        make(&mut b, None, Vec::new());
+        (history_after(&mut b, "seq 1000; echo new-end", "new-end") == 100).then_some(())
+    });
+    assert_eq!(history_after(&mut a, "seq 50; echo three-end", "three-end"), 1000, "no row it had is dropped for the setting");
+    a.send(Request::ClearHistory);
+    a.until("cleared", |n| matches!(n, Notice::Screen(s) if s.history == 0).then_some(()));
+    assert_eq!(history_after(&mut a, "seq 1000; echo four-end", "four-end"), 100);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reset_clears_the_modes_a_program_left_and_nothing_else() {
+    let daemon = start("reset");
+    let mut a = attached(&daemon, "a");
+    let left = "\\033[?2004hkept\\033]2;title\\007\\033[?1049h\\033[?1003h\\033[?1006h\\033[?1016h\\033[>5u\\033[?1h\\033[5;8r\\033[?25l";
+    a.send(Request::Input(printf(&daemon, left)));
+    let modes = a.until("the modes left", |n| if let Notice::Screen(s) = n { (s.modes.sgr_pixels && s.modes.app_cursor).then_some(s.modes) } else { None });
+    assert!(modes.alt_screen && modes.mouse && modes.kitty != 0);
+    a.send(Request::named("a", Act::Reset));
+    a.until("the reset", |n| if let Notice::Screen(s) = n { (!s.modes.alt_screen).then_some(()) } else { None });
+    let screen = a.screen.clone().unwrap();
+    assert_eq!(screen.modes, subline_terminal_proto::Modes { bracketed_paste: true, ..Default::default() });
+    assert!(screen.cursor.visible);
+    assert!(screen.text().iter().any(|l| l.contains("kept")), "{:?}", screen.text());
+    assert_eq!(a.sessions()[0].title, "title");
+    a.send(Request::Input(b"clear; seq 40; echo end\n".to_vec()));
+    a.until_line("end");
+    assert_eq!(a.screen.as_ref().unwrap().text()[0], "19", "the whole screen scrolls again");
+}

@@ -50,10 +50,29 @@ impl Daemon {
             told.extend(s.attention.due(now).map(|moment| (s.id, moment)));
         }
         for (id, moment) in told {
+            if self.muted(id) {
+                continue;
+            }
             self.push_state(id, &moment);
             self.tell_state(id, moment);
         }
         self.sessions.iter().filter_map(|s| s.attention.wait(now)).min()
+    }
+
+    /// Whether nothing of session `id` is told to the user: it is muted, or one it is listed
+    /// under is.
+    pub(super) fn muted(&self, id: SessionId) -> bool {
+        let up = |s: &&Session| s.parent.and_then(|parent| self.session(parent));
+        std::iter::successors(self.session(id), up).take(self.sessions.len()).any(|s| s.muted)
+    }
+
+    /// Session `id` told of no more, or again: what it came to meanwhile is not told later.
+    pub(super) fn mute(&mut self, id: SessionId, muted: bool) {
+        if let Some(s) = self.session_mut(id) {
+            s.muted = muted;
+            s.attention.let_go();
+        }
+        self.list_changed();
     }
 
     fn tell_state(&self, id: SessionId, moment: Moment) {

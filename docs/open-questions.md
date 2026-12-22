@@ -150,9 +150,3 @@ This document collects what is not decided yet. Until it is decided, the "Now" w
 - **Now**: the terminal computes the inertia and the spring of scrolling itself.
 - **Known**: using subline's `subline-motion` and `subline-gesture` crates was a candidate.
 - **Documents**: [Drawing](design/drawing.md)
-
-### Light or dark mode on Linux
-
-- **Now**: the window on Linux does not read the OS's light or dark mode. Even with `colors.theme_light` and `colors.theme_dark` written, it uses the theme of `colors.theme`.
-- **Known**: desktops tell the mode through the XDG desktop portal (`org.freedesktop.portal.Settings`) as `org.freedesktop.appearance` `color-scheme` (0 no preference, 1 dark, 2 light), and send the signal `SettingChanged` when it changes. The Linux window has a D-Bus client (`zbus`), which it connects only at its first notification. The core, the daemon and the protocol may not. What is left to decide is how a mode that changes while a theme is being previewed behaves. Commands such as `gdbus` and `busctl` are not used, because which of them a distribution has differs.
-- **Documents**: [Drawing](design/drawing.md#colour-themes-and-the-oss-light-or-dark-mode)

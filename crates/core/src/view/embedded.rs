@@ -38,7 +38,7 @@ impl View {
         let pending = self.reaching.is_some()
             || self.sending.under_way()
             || !pane.cwd_for.is_empty()
-            || pane.scrollback_asked
+            || pane.text_for.is_some()
             || pane.select_cut.is_some()
             || pane.pending_jump != 0;
         let reading = pane.selection.is_some()

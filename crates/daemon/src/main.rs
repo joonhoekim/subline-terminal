@@ -9,11 +9,13 @@ mod daemon;
 mod draft;
 mod dump;
 mod event_loop;
+mod find;
 #[cfg(unix)]
 mod hot_restart;
 mod ids;
 mod layouts;
 mod locks;
+mod memory;
 mod output;
 mod permissions;
 mod pictures;
@@ -21,6 +23,7 @@ mod program;
 #[cfg_attr(windows, path = "pty_windows.rs")]
 mod pty;
 mod push;
+mod returning;
 mod scan;
 mod screen;
 mod server;

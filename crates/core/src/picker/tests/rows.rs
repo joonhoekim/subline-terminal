@@ -286,3 +286,16 @@ fn a_session_row_says_the_locks_it_holds_and_waits_for() {
     assert!(text.contains("waits for bench (lead)"), "{text}");
     assert!(text.contains("waits for bench (pid 41)"), "{text}");
 }
+
+#[test]
+fn a_muted_session_is_marked_so_while_it_has_output_unseen_and_not_when_it_rang() {
+    let row = |s: SessionInfo| {
+        let mut p = Picker::default();
+        p.set_sessions(vec![s]);
+        side(&p)[find(&p, "worker").0].clone()
+    };
+    let muted = |unseen, bell| row(SessionInfo { muted: true, unseen, bell, ..session("worker", 0, None) });
+    assert!(muted(false, false).contains('⊘') && muted(true, false).contains('⊘'), "{:?}", muted(true, false));
+    assert!(muted(true, true).contains('!'));
+    assert!(row(SessionInfo { unseen: true, ..session("worker", 0, None) }).contains('•'));
+}

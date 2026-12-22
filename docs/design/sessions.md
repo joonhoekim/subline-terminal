@@ -134,6 +134,23 @@ A session whose program ended by itself is removed from the list at once when th
 - The CLI can read retained results. The window [moves on](panes.md#a-pane-whose-session-ended) whatever the exit code.
 - Before it is removed, the list is sent once with the session ended and its exit code. A `wait` or `events` that is running gets the exit code from there.
 
+### A session ended for lack of memory
+
+- When the kernel ends a session's program for lack of memory, the list keeps that (`out_of_memory`) and the windows tell of it with their line and a notification. If it looked as though the program had ended by itself, there would be no way to find the cause.
+- It is taken to be so when the program ended by SIGKILL and `oom_kill` in `memory.events` of the daemon's cgroup (v2) grew within the 5 seconds before. One kill counted stands for one session. A program started with `run` that ended with 137 counts too, since `sh -c` tells so of what it ran; a shell that ended with 137 does not, since that is its last command's code. Another process of the cgroup killed at that moment can still be mistaken for it. Anybody can send SIGKILL, so the signal alone does not tell. Where that file cannot be read (another OS, cgroup v1) nothing is told.
+- It is known only of the program that started the session. When a command inside a shell was ended, the shell says `Killed`.
+
+## The size of the scrollback
+
+- Each session keeps `scroll.history` rows. A cell is 24 bytes, so 10,000 rows of 100 cells are 24 MB. Rows take memory as they fill, so a session with little output takes little. The limit of 100,000 rows is 240 MB for one session at that width.
+- A changed setting reaches running sessions too. Made smaller, it does not remove rows a session already has: text lost to a slip in the settings could not be brought back. That session grows no further than what it has.
+
+## Muted sessions
+
+- The daemon holds a session's `muted` and hands it over in a hot restart. Held by each window, it would have to be set again in every new one.
+- When the parent is muted, the sessions under it tell nothing either. Muting the one session that started many workers makes them all quiet.
+- What is muted is the telling, not the status. The list, `wait` and `events` are as before. So a permission question of a muted session shows in the list, and is not told.
+
 ## Where the daemon lives
 
 - The terminal starts the daemon when it first needs it: when it cannot attach to the socket it starts the daemon and attaches again (it waits up to 5 seconds).

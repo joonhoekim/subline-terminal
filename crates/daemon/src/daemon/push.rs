@@ -65,6 +65,9 @@ impl Daemon {
         }
         let held: Vec<_> = self.sessions.iter_mut().filter_map(|s| s.attention.let_go().map(|moment| (s.id, moment))).collect();
         for (id, moment) in held {
+            if self.muted(id) {
+                continue;
+            }
             self.push_state(id, &moment);
         }
         None
