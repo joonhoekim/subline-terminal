@@ -176,6 +176,9 @@ impl View {
                 let (pane, shared) = (self.panes.all.get_mut(&id).expect("held above"), &mut self.shared);
                 let screen = matches!(notice, Notice::Screen(_) | Notice::Rows(_));
                 pane.notice(shared, &place, notice);
+                if let Some(text) = pane.to_send.take() {
+                    self.choose_session_for_pane(id, text);
+                }
                 if screen && id == self.panes.focus {
                     self.inline.updated = true;
                 }
@@ -348,7 +351,7 @@ impl View {
         if self.reaching.as_ref().is_some_and(|(id, _)| *id == conn) {
             return self.reached();
         }
-        if self.try_ended(conn) || self.upload_ended(conn) {
+        if self.try_ended(conn) || self.upload_ended(conn) || self.send_ended(conn) {
             return;
         }
         if !self.conns.window.is(conn) && self.pane_of(conn).is_none() {

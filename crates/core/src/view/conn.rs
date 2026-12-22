@@ -213,6 +213,20 @@ impl Conns {
         self.apart(work, out)
     }
 
+    /// `work` done with a connection of its own, on a thread of its own.
+    pub(super) fn with_daemon<T: Send + 'static>(
+        &mut self,
+        env: &SessionEnv,
+        work: impl FnOnce(&mut proto::Stream) -> T + Send + 'static,
+        out: &mut Vec<Effect>,
+    ) -> io::Result<Apart<T>> {
+        if let Some(why) = &self.cut {
+            return Err(io::Error::other(why.clone()));
+        }
+        let mut daemon = self.opener.connector.connect(ConnKind::Pane, env)?;
+        self.apart(Box::new(move || work(&mut daemon)), out)
+    }
+
     /// `work` done on a thread of its own. The window hears its end as a connection's
     /// (`Effect::Listen`), and what it came to is there then.
     fn apart<T: Send + 'static>(&mut self, work: Box<dyn FnOnce() -> T + Send>, out: &mut Vec<Effect>) -> io::Result<Apart<T>> {
