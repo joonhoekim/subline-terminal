@@ -1,5 +1,5 @@
-//! `hook claude`: what Claude Code's hooks tell of a session, and what they bring into its
-//! prompt's context of the others.
+//! `hook`: what the agents' hooks tell of a session, and what they bring into its prompt's
+//! context of the others; and what connects them.
 
 use std::{
     io::{ErrorKind, Write},
@@ -8,6 +8,7 @@ use std::{
 };
 
 use serde_json::Value;
+use subline_terminal_proto::env::AGENT_TOOL_VARS;
 use subline_terminal_testkit::{daemon::Daemon, output};
 
 use crate::helpers::{Cli, finish, id, listed, repository, said, start, text};
@@ -43,9 +44,18 @@ impl Tree {
 
     /// As [`Tree::hook`], the event with `more` members.
     fn hook_with(&self, id: Option<u64>, event: &str, more: &str) -> String {
-        let mut command = self.daemon.cli(&["hook", "claude"]);
-        // As the Claude Code of a session's terminal: the tests may run under another one.
+        self.agent_hook("claude", id, event, more, &[])
+    }
+
+    /// What the hook of `agent` prints at `event` with `more` members, with `vars` set.
+    fn agent_hook(&self, agent: &str, id: Option<u64>, event: &str, more: &str, vars: &[(&str, &str)]) -> String {
+        let mut command = self.daemon.cli(&["hook", agent]);
+        // As an agent at a session's terminal: the tests may run under another one.
         command.env_remove("CLAUDE_CODE_ENTRYPOINT");
+        for var in AGENT_TOOL_VARS {
+            command.env_remove(var);
+        }
+        command.envs(vars.iter().copied());
         command.current_dir(&self.repo).stdin(Stdio::piped()).stdout(Stdio::piped());
         if let Some(id) = id {
             command.env("SUBLINE_TERMINAL_ID", id.to_string());
@@ -158,4 +168,76 @@ fn hook_check_tells_which_events_claude_codes_settings_do_not_call_it_for() {
     assert!(text(&some.stdout).contains("not set for SessionStart"), "{some:?}");
     set(&all);
     assert_eq!(check().status.code(), Some(0));
+}
+
+#[test]
+fn codexs_hook_tells_the_session_from_a_prompt_to_its_answer() {
+    let t = Tree::start("hook-codex");
+    let hook = |event: &str, more: &str| t.agent_hook("codex", Some(t.b), event, more, &[]);
+    assert!(hook("SessionStart", r#","source":"startup""#).contains(&format!("a [id {}]", t.a)), "the others, as text for the context");
+    hook("UserPromptSubmit", r#","prompt":"fix it","session_id":"s1""#);
+    let b = listed(&t.daemon, "b");
+    assert_eq!((&b["status"]["state"], &b["agents"][0]["resume"]), (&"busy".into(), &"codex resume s1".into()));
+    hook("PermissionRequest", r#","tool_name":"Bash","tool_input":{"command":"make install"}"#);
+    let b = listed(&t.daemon, "b");
+    assert_eq!((&b["status"]["state"], &b["tail"][0]), (&"waiting".into(), &"Bash: make install".into()));
+    hook("Interrupt", "");
+    assert_eq!(t.state_of_b(), "idle");
+}
+
+#[test]
+fn geminis_hook_prints_the_others_as_the_json_it_takes() {
+    let t = Tree::start("hook-gemini");
+    let printed: Value = serde_json::from_str(&t.agent_hook("gemini", Some(t.b), "SessionStart", "", &[])).unwrap();
+    assert!(printed["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains(&format!("a [id {}]", t.a)));
+    assert_eq!(t.agent_hook("gemini", Some(t.b), "BeforeAgent", r#","prompt":"x""#, &[]), "", "told once, until it changes");
+    assert_eq!(t.state_of_b(), "busy");
+}
+
+#[test]
+fn an_agent_that_another_agents_tool_runs_leaves_the_sessions_status() {
+    let t = Tree::start("hook-nested");
+    t.hook(Some(t.b), "UserPromptSubmit");
+    for agent in ["codex", "gemini"] {
+        t.agent_hook(agent, Some(t.b), "SessionEnd", "", &[("CLAUDECODE", "1")]);
+        assert_eq!(t.state_of_b(), "busy", "{agent}");
+    }
+    t.agent_hook("codex", Some(t.b), "SessionEnd", "", &[]);
+    assert_eq!(t.state_of_b(), Value::Null);
+}
+
+#[test]
+fn what_config_prints_is_what_check_looks_for() {
+    let daemon = start("hook-config");
+    let home = daemon.dir.join("home");
+    let run = |words: &[&str]| -> Output { output(daemon.cli(words).env("HOME", &home).env_remove("CODEX_HOME").env("XDG_CONFIG_HOME", home.join(".config"))) };
+    let codex = home.join(".codex");
+    std::fs::create_dir_all(&codex).unwrap();
+    std::fs::create_dir_all(home.join(".gemini")).unwrap();
+    for (agent, file) in [("codex", ".codex/hooks.json"), ("gemini", ".gemini/settings.json")] {
+        assert_eq!(run(&["hook", agent, "--check"]).status.code(), Some(1), "{agent}");
+        let printed = run(&["hook", agent, "--config"]);
+        assert!(text(&printed.stderr).contains(file), "says where it goes");
+        std::fs::write(home.join(file), printed.stdout).unwrap();
+    }
+    assert_eq!(run(&["hook", "gemini", "--check"]).status.code(), Some(0));
+    let shared = run(&["hook", "codex", "--check"]);
+    assert_eq!(shared.status.code(), Some(1));
+    assert!(text(&shared.stdout).contains("daemon_auto_start"), "its windows share a server");
+    std::fs::write(codex.join("config.toml"), "[features]\ndaemon_auto_start = false\n").unwrap();
+    assert_eq!(run(&["hook", "codex", "--check"]).status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn opencodes_plugin_is_written_by_the_script_config_prints() {
+    let daemon = start("hook-opencode");
+    let home = daemon.dir.join("home with space");
+    let run = |words: &[&str]| -> Output { output(daemon.cli(words).env("HOME", &home).env("XDG_CONFIG_HOME", home.join("config"))) };
+    let check = || run(&["hook", "opencode", "--check"]).status.code();
+    assert_eq!(check(), Some(1));
+    let script = daemon.dir.join("plugin.sh");
+    std::fs::write(&script, run(&["hook", "opencode", "--config"]).stdout).unwrap();
+    assert!(output(std::process::Command::new("sh").arg(&script).env("XDG_CONFIG_HOME", home.join("config"))).status.success());
+    assert_eq!(check(), Some(0));
 }

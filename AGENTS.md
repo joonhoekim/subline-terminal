@@ -56,7 +56,7 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 
 | What it does | Where |
 | --- | --- |
-| The commands that open no window: making, reading and ending sessions, status (`ls --json`, `status`, `say`, `peers`, `wait`), agent handover notes (`msg`), `hook claude`, `skill`, `config`, `prompt`, tmux compatibility, `attach --here`, starting beside, `layout`, `remote` (another machine's daemon through ssh) | `cli/` |
+| The commands that open no window: making, reading and ending sessions, status (`ls --json`, `status`, `say`, `peers`, `wait`), agent handover notes (`msg`), `hook`, `skill`, `config`, `prompt`, tmux compatibility, `attach --here`, starting beside, `layout`, `remote` (another machine's daemon through ssh) | `cli/` |
 | The Wayland window (smithay-client-toolkit), GLES, text-input-v3, the clipboard, pointer shapes, the touchpad's pinch, fractional scale, opening a link in the desktop's app | `platform/linux/` |
 | The AppKit window (objc2, many windows in one process), Metal, the input method client, the menu bar, notifications | `platform/macos/` |
 | A terminal view in another macOS host and its local daemon connection | `lib.rs`, `platform/macos/{embedded,local}.rs` |

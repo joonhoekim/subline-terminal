@@ -111,8 +111,9 @@ The session a command runs in
   status clear                                takes that back
   say [TEXT...]                               the session's last line in the sidebar
   peers [--changed | --json]                  the other sessions in the same git work tree
-  hook claude                                 Claude Code's hook: tells the session's status
-  hook claude --check                         whether Claude Code's settings call it at every event
+  hook claude|codex|gemini|opencode           the agent's hook: tells the session's status
+  hook claude|codex|gemini|opencode --config  prints what connects it, and where that goes
+  hook claude|codex|gemini|opencode --check   whether the agent's settings have that
 
 Another machine
   remote HOST [COMMAND...]                    COMMAND, or a window when none is given, on the
@@ -335,11 +336,15 @@ fn main() {
         ["claude", args @ ..] => cli::tmux::claude(args).map(done),
         #[cfg(not(unix))]
         ["claude", ..] => Err("subline-terminal claude is for macOS and Linux: on Windows, run claude in a session and its teammates in-process".into()),
-        ["hook", "claude"] => {
-            hook::run();
-            Ok(0)
-        }
-        ["hook", "claude", "--check"] => hook::check(),
+        ["hook", agent, rest @ ..] => match (hook::Agent::named(agent), rest) {
+            (Some(agent), []) => {
+                hook::run(agent);
+                Ok(0)
+            }
+            (Some(agent), ["--config"]) => hook::setup::config(agent),
+            (Some(agent), ["--check"]) => hook::setup::check(agent),
+            _ => usage(&words),
+        },
         ["kill", rest @ ..] if rest.first() == Some(&"--tree") => match options(rest, &[Opt::value(&["--tree"])]).filter(|o| o.rest.is_empty()) {
             Some(o) => sessions::kill_tree(o.value("--tree").unwrap_or_default()).map(done),
             None => usage(&words),
@@ -555,6 +560,7 @@ mod tests {
         assert_eq!(fault(&["status", "--of", "worker", "--why", "--since", "12"]), None);
         assert_eq!(fault(&["status", "busy", "--dir", "wt", "--transcript", "t.jsonl", "--resume", "claude --resume x"]), None);
         assert_eq!(fault(&["hook", "claude", "--check"]), None);
+        assert_eq!(fault(&["hook", "aider"]).as_deref(), Some("hook has no aider"));
         assert_eq!(fault(&["wait", "a", "b", "--for", "done", "--since", "$mark"]), None);
         assert_eq!(fault(&["wait", "a", "b", "--all", "--timeout", "60m"]), None);
         assert_eq!(fault(&["send", "worker", "text", "--enter", "--mark"]), None);

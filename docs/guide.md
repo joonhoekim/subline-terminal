@@ -581,7 +581,30 @@ Only an interactive Claude Code in the session's terminal tells its status throu
 
 Outside a session or without a daemon it does nothing and always ends with success, so it can stay set when Claude Code is used in another terminal.
 
+`subline-terminal hook claude --config` prints these settings too.
+
 With the hook, Claude Code also tells the folder it works in (`dir`, so a session that moved into a worktree is that tree's for `peers` and `kill --tree`) and its conversation (`agents`). `subline-terminal hook claude --check` says which of the events above `~/.claude/settings.json` (`$CLAUDE_CONFIG_DIR/settings.json` when it is set) does not call the hook, and ends with 1 when any is missing.
+
+#### Codex, Gemini CLI, OpenCode
+
+Codex, Gemini CLI and OpenCode 2 tell their status, the prompt and the answer, the files edited and the conversation through hooks too. `--config` prints what to add to the settings and where it goes, and `--check` says whether it is there. Neither changes a file.
+
+```sh
+subline-terminal hook codex --config            # what to add to ~/.codex/hooks.json
+subline-terminal hook gemini --config           # what to add to ~/.gemini/settings.json
+subline-terminal hook opencode --config | sh    # writes the plugin to ~/.config/opencode/plugins/subline-terminal
+subline-terminal hook codex --check             # ends with 0 when all of it is there
+```
+
+- To take it back, remove what you added, or the plugin's folder.
+- Codex needs this in `~/.codex/config.toml` too. Without it several windows share one server, which cannot tell which session an event is of, and nothing is told. Codex asks to trust the hooks when it starts next.
+
+  ```toml
+  [features]
+  daemon_auto_start = false
+  ```
+- When you dismiss a permission of Gemini CLI with Esc, the session shows as `waiting` until the next prompt.
+- Start OpenCode again after writing the plugin. OpenCode 1 is not supported.
 
 ### Locks on shared resources
 

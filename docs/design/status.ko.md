@@ -210,7 +210,7 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 - 짐작한 상태면 쓰인 [규칙](#짐작한-상태)을 찍는다.
 - `wait`는 셸이 앞에 있어도 출력으로 짐작한다([상태를 기다리는 명령](#상태를-기다리는-명령)). 그래서 규칙이 다르면 `wait`가 보는 상태와 규칙을 한 행 더 찍는다.
 - `--since MARK`를 주면 그 상태가 `wait --since MARK`에서 MARK 뒤의 것으로 세어지는지 찍는다.
-- `claude`가 앞에 있는데 알린 상태가 없고 hook이 한 번도 알리지 않았으면, `hook claude --check`를 해 보라고 찍는다.
+- hook이 있는 에이전트(`claude`, `codex`, `gemini`, `opencode`)가 앞에 있는데 알린 상태가 없고 hook이 한 번도 알리지 않았으면, 그 에이전트의 `hook NAME --check`를 해 보라고 찍는다.
 - 알린 길, 그룹, 상태가 지금 것이 된 시각은 데몬이 세션의 목록에 함께 보낸다(`SessionInfo::told`). 상태가 바뀐 시각은 [마지막 줄들](#마지막-줄들을-알리기)을 흐리게 그릴지 정하는 데에도 쓴다.
 
 ## Claude Code hook
@@ -245,3 +245,34 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 - 세션의 터미널에 있는 Claude Code만 알린다(환경의 `CLAUDE_CODE_ENTRYPOINT`가 없거나 `cli`). 그 안에서 돈 `claude -p`나 편집기가 띄운 Claude Code는 알리지 않는다.
 - hook이 알린 상태와 마지막 줄들도 [앞의 프로세스 그룹](#알린-상태가-지워질-때)과 함께 적힌다. Claude Code가 끝나 셸이 앞에 오면 SessionEnd가 오지 않았어도 지워진다.
 - 세션 밖이거나 데몬이 없으면 아무것도 하지 않는다. 실패하지 않는다(실패하면 에이전트가 멈춘다).
+
+## Codex, Gemini CLI, OpenCode의 hook
+
+`subline-terminal hook codex|gemini|opencode`는 [Claude Code hook](#claude-code-hook)과 같은 일을 각 에이전트의 이벤트로 한다. 이벤트 이름과 입력은 다음 버전에서 읽었고, 실제 프로그램을 네트워크 없이 돌려 확인했다.
+
+| 에이전트 | 읽은 것 | 돌려 본 버전 |
+| --- | --- | --- |
+| Codex | 소스 `codex-rs/hooks`, 0.179.0 | 0.179.0 |
+| Gemini CLI | `docs/hooks/reference.md`와 소스, 0.74.1 | 0.47.0 |
+| OpenCode | `@opencode/plugin` 2.6.6의 타입 | 2.5.1 |
+
+| 상태 | Codex | Gemini CLI | OpenCode |
+| --- | --- | --- | --- |
+| idle, 메모를 비운다 | SessionStart | SessionStart | 창이 시작할 때 |
+| busy, 메모를 비우고 프롬프트를 보인다 | UserPromptSubmit | BeforeAgent | `session.inbox.enqueued` |
+| waiting, 무엇을 묻는지 보인다 | PermissionRequest | Notification(`ToolPermission`) | `permission.asked`, `form.created` |
+| busy, 쓴 파일을 메모에 둔다 | PostToolUse(`apply_patch`의 파일) | AfterTool(`write_file`, `replace`) | `session.tool.success`(`edit`, `write`, `patch`) |
+| busy | | | `session.execution.started`, 권한과 질문에 답했을 때 |
+| done, 마지막 답변을 보인다 | Stop | AfterAgent | `session.execution.succeeded` |
+| idle | Interrupt | | `session.execution.interrupted` |
+| error | | | `session.execution.failed` |
+| 알린 상태를 지운다 | SessionEnd | SessionEnd | 창이 끝날 때 |
+
+- 대화를 다시 여는 명령은 `codex resume ID`, `gemini --resume ID`, `opencode --session ID`다.
+- 다른 에이전트의 도구가 실행한 에이전트는 세션의 상태를 알리지 않는다. 에이전트들은 도구가 실행하는 명령의 환경에 표시를 둔다(`CLAUDECODE`, `CODEX_THREAD_ID`, `GEMINI_CLI`, `OPENCODE_TERMINAL`). 새 세션은 이 변수를 물려받지 않으므로, 에이전트가 세션을 만들어 띄운 에이전트는 알린다.
+- **Codex**는 여러 창이 백그라운드 서버 하나를 함께 쓴다. hook은 그 서버가 실행하므로, 환경의 세션 번호는 서버를 처음 띄운 창의 것이고 이벤트가 난 창의 것이 아니다. 그래서 서버가 실행한 hook(부모 프로세스의 명령이 `codex app-server`)은 아무것도 알리지 않는다. `config.toml`에 `[features] daemon_auto_start = false`를 두면 창마다 제 서버를 써서 알린다. Windows에서는 부모의 명령을 읽지 않으므로 이 설정이 꼭 필요하다.
+- Codex의 압축(SessionStart, `source`가 `compact`)은 일하는 도중에 오므로 상태를 바꾸지 않고 `peers`만 다시 찍는다. 서브에이전트의 이벤트는 권한 요청만 알린다.
+- **Gemini CLI**는 hook의 출력을 JSON으로만 받으므로 `peers`를 `additionalContext`에 넣어 찍는다. 권한 창을 Esc로 닫으면 아무 이벤트도 오지 않아, 다음 프롬프트까지 `waiting`으로 남는다. API 오류로 끝난 턴도 따로 알려 오지 않는다.
+- **OpenCode**에는 명령 hook이 없고 플러그인이 있다. 서버의 플러그인은 여러 창이 함께 쓰는 서버에서 돌아 어느 세션의 일인지 모르므로, 창에서 도는 플러그인(`./tui`)을 쓴다. 창이 보이는 대화와 그 서브에이전트의 이벤트만 알린다. OpenCode 1에는 이 플러그인이 없어 상태를 알리지 않는다. 플러그인의 출력은 맥락에 들어가지 않으므로 `peers`를 찍지 않는다.
+- Codex와 OpenCode는 상태를 OSC 7501로도 직접 알린다. hook은 대화, 프롬프트와 답변, 고친 파일을 더한다.
+- `hook NAME --config`는 설정에 더할 것을 표준 출력에, 둘 곳과 되돌리는 법을 표준 오류에 찍는다. `hook NAME --check`는 그것이 있는지 찍고 0이나 1로 끝난다. 둘 다 파일을 고치지 않는다. 에이전트의 설정은 사용자의 것이고 다른 hook이 함께 있기 때문이다.

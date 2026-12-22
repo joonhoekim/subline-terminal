@@ -113,7 +113,7 @@ pub enum Teller {
     Command,
     /// The program's own report (OSC 7501).
     Report,
-    /// A hook of an agent (`hook claude`).
+    /// A hook of an agent (`subline-terminal hook`).
     Hook,
 }
 
