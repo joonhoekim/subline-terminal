@@ -6,14 +6,14 @@ use super::rig::{Win, key};
 #[test]
 fn finding_goes_to_each_match_and_esc_stops() {
     let Some((rig, win)) = shell("find") else { return };
-    rig.type_text("for i in 1 2 3; do echo needle-$i; seq 1 60; done\n");
+    rig.type_text("echo needle; for i in 1 2 3; do echo needle-$i; seq 1 60; done\n");
     win.until("the output", |s| Win::has_line(s, "60") && Win::at_prompt(s));
     rig.chord(&[key::CTRL, key::SHIFT, key::F]);
     win.until("the bar", |s| !s["find"].is_null());
     rig.type_text("needle-");
-    // The command line has it too.
-    let s = win.until("four found", |s| s["find"][1] == 4);
-    assert_eq!(s["find"][0], "needle-");
+    // The command line counts too. The extra line makes every shorter query match
+    // more often, so four results can only be the reply to the complete query.
+    let s = win.until("four found for needle-", |s| s["find"][0] == "needle-" && s["find"][1] == 4);
     let line = &s["context"];
     assert!(line[0].as_str().is_some_and(|w| w.starts_with("찾기: needle-")), "{line}");
     let (top, h) = (f(&line[1][1]), f(&line[1][3]));

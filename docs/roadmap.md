@@ -8,7 +8,7 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 
 | What | Now |
 | --- | --- |
-| Waiting for input in the Find window test | In `finding_goes_to_each_match_and_esc_stops`, the search returned four matches for `needle` before the final character of `needle-` arrived. Wait for both the query and the match count. |
+| Enter while a search is pending | After the query changes, Enter can move through the previous results. The next reply resets the selection to the first match. Consider applying that key to the new results instead. |
 | Cancelling a queued command | After SIGTERM was sent to a `lock` process last seen waiting, it exited with status 143 but two test servers kept their ports open. Check cancellation just before and after acquisition with a runner that starts child processes. Make it clear whether the command started and which processes can outlive the lock. |
 | More image formats | Check SVG rendering with external resources disabled and bounded memory. Evaluate AVIF and HEIC decoders on each supported platform. Leave unsupported links available to the program. |
 | Image links in narrow panes | When there is no free space next to a link or below it, the link stays visible on its own. Explore a temporary preview on hover or long press without changing the program's grid. A label alone needs the program to supply the destination through OSC 8. |
