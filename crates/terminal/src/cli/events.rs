@@ -163,7 +163,7 @@ pub fn events() -> Result<i32> {
             Ok(Heard::Error(why)) => return Err(format!("{why}; run events again, and ls --json for the sessions as they are").into()),
             Err(RecvTimeoutError::Timeout) if told.started => told.changes(&list, now_ms()),
             Err(RecvTimeoutError::Timeout) => Vec::new(),
-            Err(RecvTimeoutError::Disconnected) => return Err("no daemon".into()),
+            Err(RecvTimeoutError::Disconnected) => return Err(super::no_daemon()),
         };
         for line in lines {
             writeln!(out, "{line}")?;

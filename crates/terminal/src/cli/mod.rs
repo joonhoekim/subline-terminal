@@ -115,6 +115,12 @@ fn connect_to_running() -> std::io::Result<Option<proto::Stream>> {
     }
 }
 
+/// Why a command that needs the daemon has none: one that answers and speaks another protocol is
+/// not a missing one.
+fn no_daemon() -> Box<dyn std::error::Error> {
+    connect_to_running().err().map_or_else(|| "no daemon".into(), Into::into)
+}
+
 /// Tells the daemon that this command handed something of session `of` to the program that
 /// called it, when that program runs in a session: the windows that show both draw it passing
 /// from the one to the other. The daemon has told them when this returns.

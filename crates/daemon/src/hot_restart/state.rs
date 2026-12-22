@@ -569,6 +569,25 @@ mod tests {
         assert_eq!((restored.version, p.version, p.natural, p.grid, &p.rgba[..]), (5, 2, (3, 3), (2, 1), &[1, 2, 3, 4][..]));
     }
 
+    /// The bytes are what the build of protocol 42 itself wrote, for a folded session that two
+    /// windows showed: sessions are taken over from it without a restart of their programs.
+    #[test]
+    fn the_state_a_daemon_of_protocol_42_hands_over_is_read_whole() {
+        #[rustfmt::skip]
+        const HANDED_OVER: [u8; 136] = [
+            5, 6, 1, 1, 1, 0, 4, 107, 101, 112, 116, 0, 1, 2, 77, 3, 4, 107, 101, 112, 116, 80, 24, 8,
+            16, 0, 1, 2, 47, 119, 7, 9, 8, 6, 1, 1, 116, 2, 104, 105, 1, 0, 1, 120, 5, 24, 1, 1,
+            4, 115, 97, 105, 100, 24, 5, 255, 255, 255, 7, 1, 7, 2, 1, 1, 3, 3, 2, 1, 0, 4, 1, 2,
+            3, 4, 0, 82, 18, 5, 116, 121, 112, 101, 100, 1, 0, 0, 0, 0, 0, 0, 0, 2, 40, 4, 4, 111,
+            118, 101, 114, 80, 24, 8, 16, 1, 3, 0, 7, 7, 6, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 7,
+            0, 1, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        let mut handed_over = saved();
+        handed_over.sessions[0].folded = true;
+        handed_over.sessions[0].shown = 2;
+        assert_eq!(Saved::read(&HANDED_OVER).unwrap(), handed_over);
+    }
+
     /// The state with a field after its last, and a field after the last of each session.
     fn newer() -> Vec<u8> {
         let saved = saved();

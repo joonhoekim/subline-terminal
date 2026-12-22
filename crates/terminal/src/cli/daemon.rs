@@ -23,9 +23,19 @@ pub const INCOMPATIBLE: i32 = 12;
 /// A daemon newer than this command: `daemon restart` fails and the daemon stays.
 pub const NEWER: i32 = 13;
 
-/// The daemon running becomes the one on disk; one is started when none runs.
+/// The daemon running becomes the one on disk; one is started when none runs. One that became a
+/// build of another protocol was restarted too, which stderr says.
 pub fn restart() -> Result<()> {
-    client::connect_or_start(&SessionEnv::default()).map(drop).map_err(Into::into)
+    match client::connect_or_start(&SessionEnv::default()) {
+        Ok(_) => Ok(()),
+        Err(err) => match client::Became::just_now(&err) {
+            Some(became) => {
+                eprintln!("subline-terminal: {became}");
+                Ok(())
+            }
+            None => Err(err.into()),
+        },
+    }
 }
 
 /// Prints what runs on the daemon's socket in one line (its first word the kind, then the

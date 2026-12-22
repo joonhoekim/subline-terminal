@@ -84,6 +84,12 @@ When the viewer cannot start on Windows or Linux, the desktop opens the address 
 - When it installed but the running daemon did not become the new version, it writes the reason in a line that begins with `installed, but` and ends with 4. This happens when a daemon with a newer protocol is running. The programs are installed, and the daemon runs as it was.
 - When `tools/install.sh` gets an argument it does not know, it prints the usage and ends with 2. The arguments it takes are `--end-sessions`, and `--short` and `--no-short` of [the short name](#the-short-name).
 
+### Going back to an earlier version
+
+- The earlier version's `subline-terminal` does not take a newer daemon back. When the earlier version is installed, the newer daemon and its sessions go on as they are, and the earlier version's commands say that the daemon is newer and end. No session ends.
+- To go back with the sessions kept, give the earlier daemon to the newer version's command before the newer version is removed: `SUBLINE_TERMINALD=EARLIER/subline-terminald NEWER/subline-terminal daemon restart`.
+- What the earlier version does not know (that a session is muted, a text being typed and the like) does not go over.
+
 ## The short name
 
 An install makes the `subline-terminal` command usable under the short name `slt` too. `slt ls` is the same as `subline-terminal ls`.
