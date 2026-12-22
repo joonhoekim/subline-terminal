@@ -158,3 +158,22 @@ fn escape_leaves_the_mode_before_the_page_and_an_inline_page_can_be_picked_on() 
     let s = win.until("the page folded", |s| s["page"].is_null());
     assert!(!shown(&s).contains("^[["), "nothing was pasted: {}", shown(&s));
 }
+
+#[test]
+fn a_page_with_no_room_for_the_text_takes_the_window_to_be_picked_on() {
+    let Some((rig, win)) = page_on("picksmall", "--inline", true, (420, 260), 1.0) else { return };
+    rig.chord(&[key::CTRL, key::SHIFT, key::C]);
+    says(&win, "요소를 클릭");
+    let button = (100.0, 36.0 + 40.0);
+    rig.point(button);
+    says(&win, "button#save 160×44");
+    rig.click(button);
+    says(&win, "메모");
+    rig.shot("small-review");
+    // The terminal's own keys for copying copy here too, and do not throw the pick away.
+    rig.chord(&[key::CTRL, key::SHIFT, key::C]);
+    says(&win, "클립보드에 복사했다");
+    let copied = win.state().unwrap()["copied"].as_str().unwrap().to_owned();
+    assert!(copied.contains("\nselector: #save\n"), "{copied}");
+    std::fs::remove_file(copied.split("picture: ").nth(1).unwrap()).unwrap();
+}

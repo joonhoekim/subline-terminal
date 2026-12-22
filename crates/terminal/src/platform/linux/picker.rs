@@ -23,8 +23,9 @@ const SIDE: f64 = 2048.;
 
 pub enum Found {
     Aimed(Option<Aim>),
-    Picked(Box<Picked>),
-    Missed,
+    /// The element at the point asked for.
+    Picked((f64, f64), Box<Picked>),
+    Missed((f64, f64)),
 }
 
 pub struct Picker {
@@ -50,7 +51,7 @@ impl Picker {
             }
             let found = match ask {
                 Ask::Aim(..) => Found::Aimed(self.text(ask).as_deref().and_then(Aim::read)),
-                Ask::Pick(..) => self.pick(ask).map_or(Found::Missed, |picked| Found::Picked(Box::new(picked))),
+                Ask::Pick(x, y) => self.pick(ask).map_or(Found::Missed((x, y)), |picked| Found::Picked((x, y), Box::new(picked))),
                 _ => {
                     self.text(Ask::Off);
                     continue;
@@ -267,7 +268,7 @@ mod tests {
         fn pick(&self, at: (f64, f64)) -> String {
             self.browser.ask(Ask::Pick(at.0, at.1));
             match self.found() {
-                Found::Picked(picked) => {
+                Found::Picked(_, picked) => {
                     let text = picked.text("", false);
                     let (_, path) = text.rsplit_once("picture: ").unwrap();
                     let size = image::open(path).unwrap_or_else(|e| panic!("{path}: {e}")).into_rgba8();

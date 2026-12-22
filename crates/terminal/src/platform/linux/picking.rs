@@ -67,7 +67,7 @@ impl Picking {
         match &self.step {
             Step::Off => None,
             Step::Aim { aim, .. } => aim.as_ref().map(|aim| aim.seen),
-            Step::Review { picked, .. } => Some(picked.aim.seen),
+            Step::Review { picked, .. } => Some(picked.aim.seen).filter(|[_, _, w, h]| *w > 0. && *h > 0.),
         }
     }
 
@@ -110,11 +110,43 @@ impl Picking {
         self.on()
     }
 
+    /// Takes the page's answer. One for a click that Esc took back is not the next click's.
+    fn answered(&mut self, found: Found) -> Answered {
+        let Step::Aim { at, aim, reading } = &mut self.step else { return Answered::Nothing };
+        match found {
+            Found::Aimed(found) if !*reading => {
+                let found = found.filter(|_| at.is_some());
+                if *aim == found {
+                    return Answered::Nothing;
+                }
+                *aim = found;
+                Answered::Changed
+            }
+            Found::Missed(point) if *reading && *at == Some(point) => {
+                *reading = false;
+                self.say(lang::t().pick_missed.to_owned());
+                Answered::Changed
+            }
+            Found::Picked(point, picked) if *reading && *at == Some(point) => {
+                self.step = Step::Review { picked, note: String::new(), preedit: String::new(), scroll: 0 };
+                Answered::Review
+            }
+            _ => Answered::Nothing,
+        }
+    }
+
     fn scroll_by(&mut self, rows: isize) {
         if let Step::Review { scroll, .. } = &mut self.step {
             *scroll = scroll.saturating_add_signed(rows);
         }
     }
+}
+
+#[derive(Debug, PartialEq)]
+enum Answered {
+    Nothing,
+    Changed,
+    Review,
 }
 
 fn type_into(note: &mut String, text: &str) {
@@ -130,8 +162,12 @@ impl App {
         if web.picking.on() {
             return self.leave_pick();
         }
-        if !web.picking.offered() || !web.loaded {
+        // A button held down is the page's until it is let go.
+        if !web.picking.offered() || !web.loaded || web.buttons != 0 {
             return;
+        }
+        if web.in_place() && !web.readable(&self.view) {
+            web.toggle_size();
         }
         web.picking.said = None;
         web.picking.step = Step::Aim { at: None, aim: None, reading: false };
@@ -161,28 +197,15 @@ impl App {
     /// The page's answer.
     pub fn found(&mut self, found: Found) {
         let Some(web) = &mut self.web else { return };
-        let Step::Aim { at, aim, reading } = &mut web.picking.step else { return };
-        match found {
-            Found::Aimed(_) if *reading => return,
-            Found::Aimed(found) => {
-                let found = found.filter(|_| at.is_some());
-                if *aim == found {
-                    return;
-                }
-                *aim = found;
-            }
-            Found::Missed => {
-                *reading = false;
-                web.picking.say(lang::t().pick_missed.to_owned());
-            }
-            Found::Picked(picked) if *reading => {
-                web.picking.step = Step::Review { picked, note: String::new(), preedit: String::new(), scroll: 0 };
+        match web.picking.answered(found) {
+            Answered::Nothing => return,
+            Answered::Changed => {}
+            Answered::Review => {
                 web.picking.ime = Some(self.ime.cursor);
                 let [x, y, ..] = web.area;
                 self.ime.set_cursor((x as i32 + 8, y as i32, 1, BAR as i32));
                 self.ime.discard();
             }
-            Found::Picked(_) => return,
         }
         self.draw_web_soon();
     }
@@ -260,9 +283,18 @@ impl App {
 
     /// The user confirmed what the panel shows: into the session the page was opened from, or
     /// on the clipboard when asked for or when that session cannot take it. The keys stay with
-    /// the page, so that no second Enter sends it.
+    /// the page, so that no second Enter sends it. Where the panel has no room to show it, the
+    /// page takes the window first, and the next Enter pastes.
     pub fn paste_pick(&mut self, copy: bool) {
         let Some(web) = &mut self.web else { return };
+        if !copy && web.in_place() && !web.readable(&self.view) {
+            // The page is laid out anew: the element is not where it was.
+            if let Step::Review { picked, .. } = &mut web.picking.step {
+                picked.aim.seen = [0.; 4];
+            }
+            web.toggle_size();
+            return self.draw_web_soon();
+        }
         let Step::Review { picked, note, preedit, .. } = std::mem::replace(&mut web.picking.step, Step::Aim { at: None, aim: None, reading: false }) else {
             return self.leave_pick();
         };
@@ -292,5 +324,32 @@ impl App {
         } else if let Some(web) = &mut self.web {
             web.stale = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picked() -> Box<Picked> {
+        let data = r#"{"rect":{"box":[0,0,9,9],"seen":[0,0,9,9],"own":[9,9]},"label":"b"}"#;
+        Box::new(Picked::read(data).unwrap())
+    }
+
+    fn reading(at: (f64, f64)) -> Picking {
+        let mut picking = Picking::new(None);
+        picking.step = Step::Aim { at: Some(at), aim: None, reading: true };
+        picking
+    }
+
+    #[test]
+    fn an_answer_for_a_click_taken_back_is_not_the_next_clicks() {
+        let mut picking = reading((5., 5.));
+        assert_eq!(picking.answered(Found::Picked((1., 1.), picked())), Answered::Nothing);
+        assert_eq!(picking.answered(Found::Missed((1., 1.))), Answered::Nothing);
+        assert!(!picking.reviewing());
+        assert_eq!(picking.answered(Found::Picked((5., 5.), picked())), Answered::Review);
+        let mut picking = Picking::new(None);
+        assert_eq!(picking.answered(Found::Picked((5., 5.), picked())), Answered::Nothing, "the mode is off");
     }
 }

@@ -31,7 +31,7 @@ pub struct Sheet {
     pub live: bool,
     pub loaded: bool,
     pub frame: Option<image::RgbaImage>,
-    buttons: u32,
+    pub buttons: u32,
     pub folded: bool,
     drag: Option<(f64, f64, f64)>,
     pub drawn: (f64, f64),
@@ -251,7 +251,14 @@ impl App {
             return true;
         }
         let Some(web) = self.web.as_ref().filter(|web| web.keys) else { return false };
-        if down && !repeat && self.modifiers.ctrl && self.modifiers.shift && matches!(event.keysym, Keysym::c | Keysym::C) && web.picking.offered() {
+        if down
+            && !repeat
+            && self.modifiers.ctrl
+            && self.modifiers.shift
+            && matches!(event.keysym, Keysym::c | Keysym::C)
+            && web.picking.offered()
+            && !web.picking.reviewing()
+        {
             self.web_shortcut = Some(event.keysym);
             self.toggle_pick();
         } else if web.picking.on() {
@@ -330,7 +337,7 @@ impl App {
             self.cursor.entered(serial);
         }
         let grip = web.grip();
-        let top_grip = y < BAR as f64 && x >= BAR as f64 && x < width - 3. * BAR as f64 && !web.picking.speaks();
+        let top_grip = y < BAR as f64 && x >= BAR as f64 && x < width - f64::from((2 + u32::from(web.picking.offered())) * BAR) && !web.picking.speaks();
         if grip > 0. && web.buttons == 0 && (top_grip || y >= height - grip) {
             if matches!(event.kind, PointerEventKind::Axis { .. }) {
                 return false;
@@ -364,10 +371,7 @@ impl App {
                     self.minimise_web();
                 } else if web.inline.is_some() && x >= width - 2. * BAR as f64 {
                     self.web_close_press = true;
-                    if !web.expanded {
-                        web.before_expand = Some(web.area[3]);
-                    }
-                    web.expanded = !web.expanded;
+                    web.toggle_size();
                     self.draw();
                 } else if x < BAR as f64 && web.live {
                     web.reload();
@@ -444,6 +448,20 @@ fn viewport_with_grip(mut area: [f64; 6], grip: bool) -> (u32, u32) {
 impl Sheet {
     pub fn grip(&self) -> f64 {
         if self.in_place() && is_resizable(self.inline.as_deref()) { GRIP } else { 0. }
+    }
+
+    pub fn toggle_size(&mut self) {
+        if !self.expanded {
+            self.before_expand = Some(self.area[3]);
+        }
+        self.expanded = !self.expanded;
+    }
+
+    /// Whether the text to paste can be read here: the page's rows may be few, or scrolled half
+    /// out of the pane.
+    pub fn readable(&self, view: &View) -> bool {
+        let [_, y, _, height, top, bottom] = self.area;
+        top <= y && bottom >= y + height && view.page_text_fits(height - BAR as f64 - self.grip())
     }
 
     /// What the bar keeps at its right for the buttons drawn there while it says something.

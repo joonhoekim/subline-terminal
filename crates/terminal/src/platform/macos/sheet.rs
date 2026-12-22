@@ -191,11 +191,12 @@ impl Sheet {
                     self.end();
                     return true;
                 }
-                "C" if self.ivars().pick.is_some() => {
+                // Caps Lock makes a capital too, and that is still Copy.
+                "C" if self.ivars().pick.is_some() && flags.contains(NSEventModifierFlags::Shift) => {
                     self.pick();
                     return true;
                 }
-                "c" => Some(sel!(copy:)),
+                "c" | "C" => Some(sel!(copy:)),
                 "v" => Some(sel!(paste:)),
                 "x" => Some(sel!(cut:)),
                 "a" => Some(sel!(selectAll:)),

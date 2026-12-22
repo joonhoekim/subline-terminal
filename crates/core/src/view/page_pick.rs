@@ -159,6 +159,11 @@ impl View {
         labels
     }
 
+    /// Whether a page's text can be read in `space` logical pixels between the bar and the foot.
+    pub fn page_text_fits(&self, space: f64) -> bool {
+        space * self.shared.scale >= 3.0 * f64::from(self.shared.fonts.cell_height) + 8.0 * self.shared.scale
+    }
+
     /// How wide the button with `words` is in the viewer's bar, logical pixels.
     pub fn page_button_width(&self, words: &str) -> f64 {
         (words.width() as f32 + 2.0) as f64 * self.shared.fonts.cell_width as f64 / self.shared.scale
