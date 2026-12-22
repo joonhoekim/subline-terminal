@@ -190,7 +190,7 @@ async function cards(tab, id) {
   await tab.tap("#ask-back");
   await ready();
   // A double tap, with the next request coming under the finger.
-  const at = await tab.js(`(() => { const r = document.querySelector("#ask-do").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const at = await tab.js(`globalThis.place = (() => { const r = document.querySelector("#ask-do").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   for (let i = 0; i < 6; i += 1) {
     for (const type of ["mousePressed", "mouseReleased"]) await tab.do("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
     await sleep(50);
@@ -253,6 +253,28 @@ async function cards(tab, id) {
   await tab.js("globalThis.back()");
   check("an answer no word came back of is told as that", lost.decision.behavior === "allow" && (await text("#ask-over-text")).includes("not known whether your answer"));
 
+  // A finger that came down where the card then appears, before its button takes a tap.
+  const place = await tab.js(`globalThis.place`);
+  const early = hook(of, "Bash", { command: "make early" });
+  await tab.js(`new Promise((done) => { const look = () => (document.querySelector("#ask").hidden ? requestAnimationFrame(look) : done()); look(); })`);
+  await sleep(350);
+  const unready = await tab.js(`document.querySelector("#ask-do").disabled`);
+  await tab.do("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: place[0], y: place[1] }] });
+  await ready();
+  await tab.do("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await sleep(300);
+  check("a tap that began before the button stood does not allow", unready && early.decision === null && held().length === 1);
+  // What is below the card gets lower: the button comes down to where something else was.
+  await tab.js(`(() => { const box = document.querySelector("#words"); box.value = "1\\n2\\n3"; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await sleep(100);
+  check("a button that was moved takes no tap at first", await tab.js(`document.querySelector("#ask-do").disabled`));
+  await tab.js(`(() => { const box = document.querySelector("#words"); box.value = ""; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await ready();
+  await tab.tap("#ask-do");
+  await over(early);
+  check("and one after that does", early.decision.behavior === "allow");
+  await gone();
+
   const questions = [
     { question: "Which theme for the site?", header: "Theme", options: [{ label: "Paper", description: "Light, with a serif" }, { label: "Night", description: "Dark" }] },
     { question: "Which pages?", multiSelect: true, options: [{ label: "Guide" }, { label: "Install" }, { label: "Design\u200b" }] },
@@ -271,6 +293,12 @@ async function cards(tab, id) {
   await tab.size(390, 844, { scheme: "light" });
   await tab.picture("card-question-light");
   await tab.size(390, 844);
+  // As on a phone without a home button, where the lowest part takes a swipe for the phone.
+  await tab.do("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
+  await tab.until("the button clear of the lowest part", `innerHeight - document.querySelector("#ask-do").getBoundingClientRect().bottom >= 34`);
+  await tab.do("Emulation.setSafeAreaInsetsOverride", { insets: {} });
+  await sleep(100);
+  await ready();
   await tab.tap("#ask-do");
   const { answers } = (await over(question)).updatedInput;
   check("what was chosen and written is the answer", answers["Which theme for the site?"] === "Something in between" && answers["Which pages?"] === "Guide, Install");

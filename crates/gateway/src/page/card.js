@@ -6,8 +6,8 @@ import { put } from "./visible.js";
 import { words } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
-/** A button that acts takes a tap once it stood there this long: one meant for what was there
-    before, as the second of a double tap, does nothing. */
+/** A button that acts takes a tap once it stood in its place this long, a tap that began before
+    not either: one meant for what was there before, as the second of a double tap, does nothing. */
 const STANDS_MS = 700;
 
 const make = (name, className, text) => {
@@ -28,6 +28,10 @@ export class Card {
   /** And the end of its lasting choices. */
   #choicesSeen = false;
   #stands = false;
+  /** Since when. */
+  #stood = 0;
+  /** When the finger of the tap on its way came down; 0 when it is of none, but of a key. */
+  #pressed = 0;
   #timer = 0;
   #busy = false;
   #may = false;
@@ -45,7 +49,15 @@ export class Card {
     $("ask-deny").addEventListener("click", () => this.#go("deny"));
     $("ask-always").addEventListener("click", () => this.#go("always"));
     $("ask-back").addEventListener("click", () => this.#go("main"));
-    $("ask-do").addEventListener("click", () => this.#send());
+    $("ask-do").addEventListener("click", () => {
+      if (!this.#pressed || this.#pressed >= this.#stood) void this.#send();
+    });
+    // Anywhere, as the finger may have come down on what the card then covered.
+    document.addEventListener("pointerdown", () => (this.#pressed = performance.now()), true);
+    for (const end of ["click", "pointercancel", "keydown"]) document.addEventListener(end, () => (this.#pressed = 0));
+    // What is under the card, and the room there is, move it.
+    const moved = new ResizeObserver(() => this.#stand());
+    for (const id of ["session", "reply"]) moved.observe($(id));
     $("ask-body").addEventListener("input", () => this.#update());
     // A press on a button leaves the keyboard up, or the button would move away under it.
     for (const press of ["pointerdown", "mousedown"]) {
@@ -229,6 +241,7 @@ export class Card {
     this.#stands = false;
     this.#timer = setTimeout(() => {
       this.#stands = true;
+      this.#stood = performance.now();
       this.#update();
     }, STANDS_MS);
     this.#update();

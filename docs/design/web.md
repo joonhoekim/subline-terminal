@@ -51,7 +51,8 @@ When an agent's request is [held](permissions.md) in a session, a card with it s
 - **What cannot be seen is written out**, as `U+202E`: control characters, those that turn the direction of the text, those that show nothing, and spaces that are not the common one. A gap of 40 blank characters or more is written as its length, as it could push a command's end out of sight. So it is in the names of sessions too. An input of more than 300 parts is shown as its JSON.
 - The text of the agent is in the part that scrolls only. The title and the buttons have words of the page alone, in a font that a terminal's screen here does not have.
 - "Allow" is the lowest button. The ones between it and the part that scrolls (deny, always) only open a step, so a thumb that scrolls and slips allows nothing. On a phone on its side the buttons share one row, and "Allow" stands apart at its end.
-- A button that acts takes a tap once it stood there for 0.7 seconds. The second tap of a double tap does not answer the next request, which comes to the same place.
+- A button that acts takes a tap once it stood in its place for 0.7 seconds, and only one that began after that. So the second tap of a double tap does not answer the next request, which comes to the same place, and a finger that came down before the card appeared answers nothing. When the reply field or the keyboard moves the card, the time starts again.
+- With nothing below the card, its buttons stay above the strip at the bottom where the phone itself takes a swipe.
 - "Always" shows the agent's choices in full, and takes choosing one. A question takes one answer to each question: options, other words, or both where several can be chosen. A denial takes a reason.
 - When several requests wait in a session, the oldest is shown first and stays until it is over.
 - The card can be put away to see the screen. While a reason or an answer to a question is written, the reply field gives it its place.

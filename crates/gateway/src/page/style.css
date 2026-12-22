@@ -111,6 +111,8 @@ h1, h2 { font-weight: 650; letter-spacing: -.01em; }
 
 /* What an agent asks: the words of the agent are in #ask-body alone, which scrolls. */
 #ask { flex: 0 1 auto; min-height: 0; max-height: min(calc(var(--height) * .62), calc(var(--height) - 180px)); display: flex; flex-direction: column; border-top: 3px solid var(--c3); background: color-mix(in srgb, var(--c3) 7%, var(--bg)); }
+/* With nothing under it, its buttons stay clear of where the phone takes a swipe for itself. */
+#ask:not(:has(~ :is(#reply, #reads):not([hidden]))) { padding-bottom: env(safe-area-inset-bottom); }
 #ask > header { flex: none; display: flex; align-items: center; padding-left: 16px; }
 #ask-title { flex: 1; font-size: 15px; font-weight: 650; line-height: 1.25; }
 #ask-fold { min-width: 52px; min-height: 44px; display: grid; place-items: center; }
@@ -201,6 +203,7 @@ h1, h2 { font-weight: 650; letter-spacing: -.01em; }
   #ask-acts { flex-wrap: nowrap; }
   #ask-acts #ask-do { flex: 2 1 0; margin-left: 40px; }
   #ask:not([hidden], .folded) ~ #reply { display: none; }
+  #ask:not(.folded):not(:has(~ #reads:not([hidden]))) { padding-bottom: env(safe-area-inset-bottom); }
 }
 /* A keyboard over a phone on its side leaves little: the name goes. */
 @media (max-height: 260px) {
