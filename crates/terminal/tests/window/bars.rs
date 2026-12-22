@@ -49,8 +49,10 @@ fn the_command_palette_finds_an_action_and_enter_does_it() {
     rig.chord(&[key::CTRL, key::SHIFT, key::P]);
     win.until("the palette", |s| !s["palette"].is_null());
     rig.type_text("find");
-    let s = win.until("find found first", |s| s["palette"][1].as_array().and_then(|r| r.last()).is_some_and(|w| w == "찾기"));
-    assert_eq!(s["context"][0], "명령 › find▏");
+    // It is the first found before all of the word is typed.
+    win.until("find typed, and found first", |s| {
+        s["context"][0] == "명령 › find▏" && s["palette"][1].as_array().and_then(|r| r.last()).is_some_and(|w| w == "찾기")
+    });
     rig.chord(&[key::ENTER]);
     win.until("finding, the palette gone", |s| !s["find"].is_null() && s["palette"].is_null());
 }
