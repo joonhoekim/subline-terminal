@@ -20,10 +20,16 @@ pub(super) struct Select {
     pub(super) anchor: Option<(Mark, Span)>,
 }
 
-/// What is copied once the rows asked for come: the columns the first and the last row are cut
-/// at, none for whole lines.
+/// What is copied once the rows asked for come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Cut(Option<(usize, usize)>);
+pub(super) struct Cut {
+    /// The columns the first and the last row are cut at, none for whole lines.
+    columns: Option<(usize, usize)>,
+    /// Without the indentation the lines share.
+    unindented: bool,
+    /// The row above was asked for too: whether its line goes on in the first row.
+    above: bool,
+}
 
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -46,11 +52,18 @@ fn columns(text: &str, from: usize, to: Option<usize>) -> String {
 
 /// The rows the daemon sent as the text selected: cut at the columns, lines the terminal wrapped
 /// joined again, what is blank at a line's end left out.
-pub(super) fn selected_text(rows: &[(String, bool)], cut: Cut) -> String {
+fn selected_text(rows: &[(String, bool)], cut: Cut) -> String {
+    if cut.unindented {
+        let (above, rows) = rows.split_at(usize::from(cut.above && rows.len() > 1));
+        let start = cut.columns.map_or(0, |(from, _)| from);
+        let before = rows.first().zip(start.checked_sub(1)).map(|((row, _), last)| columns(row, 0, Some(last))).unwrap_or_default();
+        let begins = before.trim().is_empty() && !above.first().is_some_and(|(_, goes_on)| *goes_on);
+        return selection::without_indent(&selected_text(rows, Cut { unindented: false, ..cut }), begins.then_some(start));
+    }
     let mut out = String::new();
     for (i, (text, goes_on)) in rows.iter().enumerate() {
         let (first, last) = (i == 0, i + 1 == rows.len());
-        let line = match cut.0 {
+        let line = match cut.columns {
             Some((from, to)) => columns(text, if first { from } else { 0 }, last.then_some(to)),
             None => text.clone(),
         };
@@ -58,7 +71,7 @@ pub(super) fn selected_text(rows: &[(String, bool)], cut: Cut) -> String {
             out.push_str(&line);
         } else {
             out.push_str(line.trim_end());
-            if !last || cut.0.is_none() {
+            if !last || cut.columns.is_none() {
                 out.push('\n');
             }
         }
@@ -213,15 +226,17 @@ impl Pane {
                     std::mem::swap(anchor, &mut select.cursor);
                 }
             }
-            (Keysym::Return | Keysym::KP_Enter, _) | (_, "y") => {
+            (Keysym::Return | Keysym::KP_Enter, _) | (_, "y" | "Y") => {
                 let (anchor, span) = select.anchor.unwrap_or((select.cursor, Span::Chars));
                 let (first, last) = if (std::cmp::Reverse(anchor.0), anchor.1) <= (std::cmp::Reverse(select.cursor.0), select.cursor.1) {
                     (anchor, select.cursor)
                 } else {
                     (select.cursor, anchor)
                 };
-                self.select_cut = Some(Cut((span == Span::Chars).then_some((first.1, last.1))));
-                self.send(Request::TextRows { top: first.0, bottom: last.0 });
+                let unindented = typed == "Y";
+                let above = unindented && first.0 < top;
+                self.select_cut = Some(Cut { columns: (span == Span::Chars).then_some((first.1, last.1)), unindented, above });
+                self.send(Request::TextRows { top: first.0 + usize::from(above), bottom: last.0 });
                 ends = true;
             }
             _ => {}
@@ -246,16 +261,32 @@ impl Pane {
 mod tests {
     use super::*;
 
+    fn cut(columns: Option<(usize, usize)>) -> Cut {
+        Cut { columns, unindented: false, above: false }
+    }
+
+    #[test]
+    fn without_the_indentation_the_rows_lines_share() {
+        let rows = |rows: &[(&str, bool)]| rows.iter().map(|(text, on)| (text.to_string(), *on)).collect::<Vec<_>>();
+        let unindented = |columns, above| Cut { columns, unindented: true, above };
+        let block = rows(&[("$ cat a   ", false), ("  if a    ", false), ("    b     ", false)]);
+        assert_eq!(selected_text(&block, unindented(None, true)), "if a\n  b\n", "the row above is not copied");
+        assert_eq!(selected_text(&block, unindented(Some((3, 9)), true)), "f a\nb", "begun after words");
+        assert_eq!(selected_text(&block[1..], unindented(Some((1, 9)), false)), "if a\n  b", "begun inside the indentation");
+        let wrapped = rows(&[("a long line", true), ("  goes on  ", false), ("    b      ", false)]);
+        assert_eq!(selected_text(&wrapped, unindented(None, true)), "  goes on\nb\n", "the row carries on a line");
+    }
+
     #[test]
     fn rows_are_cut_at_the_selections_columns_and_wrapped_lines_joined() {
         let rows = |rows: &[(&str, bool)]| rows.iter().map(|(text, on)| (text.to_string(), *on)).collect::<Vec<_>>();
         let three = rows(&[("$ echo one   ", false), ("one two three", false), ("$            ", false)]);
-        assert_eq!(selected_text(&three, Cut(Some((2, 6)))), "echo one\none two three\n$", "from a column to a column, blanks at the ends left out");
-        assert_eq!(selected_text(&three[1..2], Cut(Some((4, 6)))), "two", "inside one row");
-        assert_eq!(selected_text(&three[..2], Cut(None)), "$ echo one\none two three\n", "whole lines end in one");
+        assert_eq!(selected_text(&three, cut(Some((2, 6)))), "echo one\none two three\n$", "from a column to a column, blanks at the ends left out");
+        assert_eq!(selected_text(&three[1..2], cut(Some((4, 6)))), "two", "inside one row");
+        assert_eq!(selected_text(&three[..2], cut(None)), "$ echo one\none two three\n", "whole lines end in one");
         let wrapped = rows(&[("a long line that goes ", true), ("on here      ", false)]);
-        assert_eq!(selected_text(&wrapped, Cut(Some((2, 1)))), "long line that goes on", "a line the terminal wrapped is one");
+        assert_eq!(selected_text(&wrapped, cut(Some((2, 1)))), "long line that goes on", "a line the terminal wrapped is one");
         let wide = rows(&[("한글 abc", false)]);
-        assert_eq!(selected_text(&wide, Cut(Some((2, 5)))), "글 a", "a wide character is two columns");
+        assert_eq!(selected_text(&wide, cut(Some((2, 5)))), "글 a", "a wide character is two columns");
     }
 }

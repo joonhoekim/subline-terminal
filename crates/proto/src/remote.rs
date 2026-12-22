@@ -17,6 +17,11 @@ use std::{
 
 use crate::{Listener, Stream, env::SessionEnv};
 
+mod again;
+pub mod upload;
+
+pub use again::{Again, Refusal, Signs, attach, uptime};
+
 /// The variable that names the machine (an ssh destination) whose daemon a process's clients
 /// attach to.
 pub const VAR: &str = "SUBLINE_TERMINAL_REMOTE";
@@ -47,7 +52,19 @@ pub fn here() -> Option<PathBuf> {
 /// all, its master socket in the relay's folder `dir` and kept a while after the last, a
 /// connection that dropped silently noticed, and a machine that does not answer given up on.
 pub fn ssh(dir: &Path, host: &str) -> Command {
+    ssh_with(dir, host, &[])
+}
+
+/// As [`ssh`], but it fails where it would ask the user for a password or about a host key.
+fn quiet_ssh(dir: &Path, host: &str) -> Command {
+    ssh_with(dir, host, &["BatchMode=yes"])
+}
+
+fn ssh_with(dir: &Path, host: &str, more: &[&str]) -> Command {
     let mut ssh = Command::new("ssh");
+    for option in more {
+        ssh.arg("-o").arg(option);
+    }
     for option in [
         "ControlMaster=auto".to_owned(),
         format!("ControlPath={}", dir.join("ssh").display()),
@@ -220,6 +237,14 @@ pub fn proxy() -> io::Result<()> {
     let mut daemon = daemon;
     copy_flushed(&mut daemon, &mut io::stdout().lock())?;
     Ok(())
+}
+
+/// What a client asks of the other machine before it attaches again ([`attach`]): how long the
+/// machine has been up. It touches no daemon.
+pub fn check() {
+    if let Some(up) = uptime() {
+        println!("up {}", up.as_secs());
+    }
 }
 
 /// What `from` gives, written to `to` piece by piece as it comes, until `from` ends. Not

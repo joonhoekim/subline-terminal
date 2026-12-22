@@ -64,7 +64,7 @@
 | 세션 목록 | 세션 목록의 키(`list-…`) |
 | pane | `split`, `split-right`, `split-left`, `split-down`, `split-up`, `focus-…`, `next-pane`, `previous-pane`, `promote-pane`, `move-pane-…`, `resize-panes`와 그 안의 키(`resize-…`), `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes`, `zoom-pane`, `close-pane`, `pane-to-window` |
 | 화면과 스크롤 | `scroll-…`, `toggle-wrap`, `clear-history`, `find`과 찾기의 키(`find-older`, `find-newer`), `hints`, `open-scrollback` |
-| 선택과 복사 | `copy`, `paste`, `select-all`, `select-mode` |
+| 선택과 복사 | `copy`, `copy-without-indent`, `paste`, `select-all`, `select-mode` |
 | 명령 기록 | `history`, `previous-command`, `next-command`, `copy-output`, `open-output`, 명령 기록의 키(`history-…`) |
 | 줄 편집 | 셸에 줄 편집 키를 보내는 것(`line-start`, `line-end`, `word-back`, `word-forward`, `delete-…`) |
 | 창 | `new-window`, `close-window`, `font-bigger`, `font-smaller`, `font-reset`, `palette`, `remote`, `open-config`, `help` |
@@ -78,7 +78,7 @@
 
 - 목록을 오가고 줄을 고치는 키는 `[keys]`에 이름이 없다: ↑↓, ←→(설정의 값 바꾸기, 세션 목록의 묶음 접기. 색 고르기의 방향키는 위의 이름으로 바꾼다), PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab, 도움말 페이지의 Space. 어느 화면에서나 같은 키라 이름을 주지 않았다.
 - 목록(세션 목록, 설정 페이지, 테마와 글꼴 목록, command palette, 명령 기록)에서 ↑↓는 끝에서 반대쪽 끝으로 넘어간다. PageUp·PageDown과 Home·End는 끝에서 멈춘다.
-- 한 동작이 키를 가진 동안의 키도 이름이 없다: 붙여넣기 물음의 Enter, hints의 라벨 글자, 키보드로 글 고르기의 키([입력](input.ko.md)), pane이나 사이드바의 세션을 끌어 옮기는 것을 그만두는 Esc.
+- 한 동작이 키를 가진 동안의 키도 이름이 없다: 붙여넣기 물음의 Enter, hints의 라벨 글자, 키보드로 글 고르기의 키([입력](input.ko.md)), pane이나 사이드바의 세션을 끌어 옮기는 것을 그만두는 Esc, 다른 기계로 파일을 복사하는 것을 취소하는 Esc, 연결이 끊긴 기계에 다시 붙는 Enter ([다른 기계의 세션](remote.ko.md)).
 - 테마 목록에서 찾는 말이 비었을 때의 P(미리보기)와 글꼴 목록에서 찾는 말이 비었을 때의 A(모든 글꼴)도 하드코딩이다. 글자라서 자판과 입력기를 따른다. 두벌식 한글 자판의 같은 자리 글자(ㅔ, ㅁ)도 받는다.
 
 ## 키를 받는 순서

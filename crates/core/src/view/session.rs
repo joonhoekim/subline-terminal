@@ -43,16 +43,24 @@ impl View {
         } else if self.conns.window.is(conn) {
             self.window_notice(notice);
         } else if let Some(id) = self.pane_of(conn) {
+            if let Some(pane) = self.panes.all.get_mut(&id) {
+                pane.unheard = false;
+            }
             self.pane_notice(id, notice);
         }
     }
 
     /// What the window's own connection is told: the sessions, and what of them no pane shows.
     fn window_notice(&mut self, notice: Notice) {
+        self.link_answered();
         match notice {
             Notice::Sessions(mut sessions) => {
                 sessions.retain(|s| s.ended.is_none());
+                let fate = self.settle(&sessions);
                 self.list_came(&sessions);
+                if let Some(words) = fate {
+                    self.tell_fate(words);
+                }
                 if !self.sidebar.focused {
                     self.sidebar.list.choose_current();
                 }
@@ -119,6 +127,9 @@ impl View {
                 self.set_title();
             }
             Notice::Exited(exit) => {
+                if self.panes.all[&id].upload.is_some() {
+                    self.cancel_upload(id);
+                }
                 let pane = self.panes.all.get_mut(&id).expect("held above");
                 pane.ended = Some(exit);
                 // One that ended is no session to go back to: the one before it stays.
@@ -195,6 +206,9 @@ impl View {
     }
 
     pub(super) fn choose(&mut self, choice: picker::Choice) {
+        if self.away() && self.needs_daemon(&choice) {
+            return self.untyped();
+        }
         let current = self.page.as_ref().and_then(|p| p.current.clone());
         match choice {
             picker::Choice::New(name) => self.new_view(name),
@@ -255,6 +269,17 @@ impl View {
         self.set_title();
     }
 
+    /// Whether what is chosen is done to the sessions, or shows one that no pane here does.
+    fn needs_daemon(&self, choice: &picker::Choice) -> bool {
+        use picker::Choice;
+        match choice {
+            Choice::Attach(name) => self.pane_showing(name).is_none() && self.page.as_ref().and_then(|p| p.current.as_ref()) != Some(name),
+            Choice::New(_) | Choice::Open(_) | Choice::OpenAll(_) | Choice::Beside(_) | Choice::Fold(..) | Choice::Kill(_) | Choice::KillAll(_) => true,
+            Choice::Rename { .. } => true,
+            _ => false,
+        }
+    }
+
     /// The focused pane shows session `name` in place of its own.
     pub(super) fn show_here(&mut self, name: String) {
         let size = self.grid_of(self.panes.focus);
@@ -263,10 +288,17 @@ impl View {
 
     /// The focused pane shows another session, as `request` asks.
     pub(super) fn show_session(&mut self, request: Request) {
+        if self.away() {
+            return self.untyped();
+        }
         let size = match &request {
             Request::New { size, .. } | Request::Attach { size, .. } => Some(*size),
             _ => None,
         };
+        // The files were for the session shown before.
+        if self.pane().upload.is_some() {
+            self.cancel_upload(self.panes.focus);
+        }
         let (pane, shared) = self.parts();
         pane.switched();
         pane.part = Part::Switching { agent: pane.part.is_agent() };
@@ -283,17 +315,22 @@ impl View {
         if self.reaching.as_ref().is_some_and(|(id, _)| *id == conn) {
             return self.reached();
         }
+        if self.try_ended(conn) || self.upload_ended(conn) {
+            return;
+        }
         if !self.conns.window.is(conn) && self.pane_of(conn).is_none() {
             return;
+        }
+        // Another machine may be out of reach for long, and this program could not start there.
+        if self.machine.is_some() {
+            return self.lose();
         }
         // The others' ends, still to come, are of connections no longer held.
         self.conns.window.close();
         for pane in self.panes.all.values_mut() {
             pane.conn.close();
         }
-        if proto::program::stamp(&self.exe.0) != self.exe.1 {
-            let args = self.reopen_args();
-            self.shared.out.push(Effect::Become(self.exe.0.clone(), args));
+        if self.became_new() {
             return;
         }
         if let Some(client) = self.conns.client_of_running_daemon(&self.exe.0) {
@@ -302,6 +339,16 @@ impl View {
             return;
         }
         self.reconnect();
+    }
+
+    /// True when this program was installed anew: the new one takes the window's place.
+    pub(super) fn became_new(&mut self) -> bool {
+        if proto::program::stamp(&self.exe.0) == self.exe.1 {
+            return false;
+        }
+        let args = self.reopen_args();
+        self.shared.out.push(Effect::Become(self.exe.0.clone(), args));
+        true
     }
 
     /// The folder new sessions start in: this one's own when it was given one, else the
@@ -399,7 +446,11 @@ impl View {
     /// Connects again (to the new daemon) and shows what was shown: the window's connection,
     /// then each pane's. While the daemon is still starting it is tried again at every tick,
     /// the window saying so on its line, until `RECONNECT_FOR` has gone; then the window closes.
+    /// On another machine it is tried for as long as the window is there ([`Self::lose`]).
     pub fn reconnect(&mut self) {
+        if self.machine.is_some() {
+            return self.lose();
+        }
         self.conns.window.close();
         for pane in self.panes.all.values_mut() {
             pane.conn.close();

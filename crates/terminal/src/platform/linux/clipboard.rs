@@ -1,4 +1,5 @@
-//! The clipboard: pasting what another app copied (Ctrl+Shift+V, Shift+Insert). Pictures can also be dropped.
+//! The clipboard: pasting what another app copied (Ctrl+Shift+V, Shift+Insert). Pictures can also
+//! be dropped, and files of any kind on a window on another machine.
 
 use std::io::{BufRead, BufReader};
 
@@ -23,10 +24,17 @@ use wayland_client::{
 };
 
 use super::App;
-use crate::attachment::{LIMIT, Source, local_url};
+use crate::attachment::{LIMIT, Source, local_files, paste_all};
 
-fn picture_type(types: &[String]) -> Option<String> {
-    ["image/png", "image/jpeg", "image/webp", "image/gif", "image/tiff", "image/bmp", "image/x-icon", "text/uri-list"]
+const FILES: &str = "text/uri-list";
+
+/// The type to read a picture or files as. A window on another machine (`away`) takes the files
+/// first: a picture's file is copied as it is.
+fn picture_type(types: &[String], away: bool) -> Option<String> {
+    if away && types.iter().any(|t| t == FILES) {
+        return Some(FILES.into());
+    }
+    ["image/png", "image/jpeg", "image/webp", "image/gif", "image/tiff", "image/bmp", "image/x-icon", FILES]
         .iter()
         .find(|t| types.iter().any(|m| m == **t))
         .map(|s| s.to_string())
@@ -38,12 +46,20 @@ impl App {
     /// Pasting a picture keeps its preview in the window.
     pub fn paste_clipboard(&mut self) {
         let Some(offer) = self.data_device.as_ref().and_then(|d| d.data().selection_offer()) else { return };
-        if let Some(mime) =
-            offer.with_mime_types(|types| picture_type(types).filter(|mime| mime != "text/uri-list" || !types.iter().any(|t| TEXT.contains(&t.as_str()))))
+        // Files with text are pasted as text here. On another machine their paths say nothing.
+        let away = self.view.on_another_machine();
+        let texts = |types: &[String]| types.iter().any(|t| TEXT.contains(&t.as_str()));
+        if let Some(mime) = offer.with_mime_types(|types| picture_type(types, away).filter(|mime| mime != FILES || away || !texts(types)))
             && let Ok(pipe) = offer.receive(mime.clone())
         {
             return self.paste_from(pipe, Some(mime), None);
         }
+        self.paste_text();
+    }
+
+    /// The clipboard's text, handed to the session.
+    fn paste_text(&mut self) {
+        let Some(offer) = self.data_device.as_ref().and_then(|d| d.data().selection_offer()) else { return };
         let Some(mime) = offer.with_mime_types(|types| TEXT.iter().find(|t| types.iter().any(|m| m == *t)).map(|t| t.to_string())) else { return };
         let Ok(pipe) = offer.receive(mime) else { return };
         self.paste_from(pipe, None, None);
@@ -81,13 +97,16 @@ impl App {
             match reader.fill_buf() {
                 Ok([]) => {
                     if let Some(mime) = &mime {
-                        let source = if mime == "text/uri-list" {
-                            std::str::from_utf8(&data).ok().and_then(|list| list.lines().find_map(local_url))
+                        let away = app.view.on_another_machine();
+                        let sources = if mime == FILES {
+                            local_files(String::from_utf8_lossy(&data).lines(), away)
                         } else {
-                            Some(Source::Bytes(std::mem::take(&mut data)))
+                            vec![Source::Bytes(std::mem::take(&mut data))]
                         };
-                        if let Some(source) = source {
-                            source.paste(&mut app.view, drag.as_ref().map(|d| (d.x, d.y)));
+                        let taken = paste_all(sources, &mut app.view, drag.as_ref().map(|d| (d.x, d.y)));
+                        // Addresses of the web are a list of addresses too.
+                        if !taken && away && drag.is_none() {
+                            app.paste_text();
                         }
                         if let Some(offer) = &drag {
                             offer.finish();
@@ -102,6 +121,8 @@ impl App {
                 Ok(buf) => {
                     let n = buf.len();
                     if mime.is_some() && data.len() + n > LIMIT {
+                        app.view.large_picture(LIMIT);
+                        app.apply();
                         if let Some(offer) = &drag {
                             offer.destroy();
                         }
@@ -142,7 +163,7 @@ impl PrimarySelectionSourceHandler for App {
 impl DataDeviceHandler for App {
     fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64, _: &WlSurface) {
         if let Some(offer) = self.data_device.as_ref().and_then(|d| d.data().drag_offer()) {
-            offer.accept_mime_type(offer.serial, offer.with_mime_types(picture_type));
+            offer.accept_mime_type(offer.serial, offer.with_mime_types(|types| picture_type(types, self.view.on_another_machine())));
             offer.set_actions(DndAction::Copy, DndAction::Copy);
         }
     }
@@ -155,7 +176,7 @@ impl DataDeviceHandler for App {
 
     fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
         if let Some(offer) = self.data_device.as_ref().and_then(|d| d.data().drag_offer())
-            && let Some(mime) = offer.with_mime_types(picture_type)
+            && let Some(mime) = offer.with_mime_types(|types| picture_type(types, self.view.on_another_machine()))
             && let Ok(pipe) = offer.receive(mime.clone())
         {
             self.paste_from(pipe, Some(mime), Some(offer));

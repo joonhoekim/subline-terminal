@@ -9,6 +9,8 @@ pub(crate) enum Item {
     OpenLink(crate::links::Link),
     Reply(String),
     Copy,
+    /// Without the indentation the selected lines share, when they share any.
+    CopyWithoutIndent,
     Paste,
     NewWindow,
     Split,
@@ -45,6 +47,7 @@ impl Item {
             Item::OpenLink(_) => crate::lang::t().open_link,
             Item::Reply(_) => "Reply",
             Item::Copy => crate::lang::t().copy,
+            Item::CopyWithoutIndent => crate::lang::t().copy_without_indent,
             Item::Paste => crate::lang::t().paste,
             Item::NewWindow => crate::lang::t().new_window,
             Item::Split => crate::lang::t().split,
