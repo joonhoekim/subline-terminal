@@ -17,6 +17,7 @@ pub mod prompt;
 pub mod push;
 pub mod remote;
 pub mod remote_list;
+pub mod remote_ports;
 pub mod screen;
 pub mod serve;
 pub mod sessions;

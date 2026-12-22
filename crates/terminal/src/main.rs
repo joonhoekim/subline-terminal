@@ -143,12 +143,19 @@ Another machine
                                               settings: whether an ssh connection is up and the
                                               version there; --check reaches each first, asking
                                               for no password
+  remote HOST --ports [--json]                the ports the programs of HOST's sessions listen on,
+                                              and those open here
+  remote HOST --forward PORT [--local PORT]   HOST's PORT opened on this machine's loopback until
+                                              Ctrl+C, on another port when that one is taken
+  remote HOST --stop PORT                     HOST's PORT open here no more
   remote HOST --relay                         this machine's end of the connections to HOST,
                                               which remote starts
   proxy                                       the other machine's end of a connection: joins
                                               standard input and output to the daemon
   proxy --check | --receive                   how long the machine has been up; a file a window
                                               sends, kept in the temporary folder, and its path
+  proxy --files | --ports                     a file or the folders a window asks for; the ports
+                                              the sessions' programs listen on, as they change
 
 A phone's browser
   serve [--input] [--answer] [--listen ADDRESS[:PORT]] [--origin URL]...
@@ -427,12 +434,19 @@ fn main() {
         ["exec", name, "--", line @ ..] if !line.is_empty() => sessions::exec(name, &line.join(" ")),
         ["remote", "--list", rest @ ..] => cli::remote_list::list(rest).unwrap_or_else(|| usage(&words)),
         ["remote", host, "--relay"] => proto::remote::relay(host).map(done).map_err(Into::into),
+        ["remote", host, "--ports", rest @ ..] if !host.starts_with('-') => cli::remote_ports::list(host, rest).unwrap_or_else(|| usage(&words)),
+        ["remote", host, "--forward", port, rest @ ..] if !host.starts_with('-') => {
+            cli::remote_ports::forward(host, port, rest).unwrap_or_else(|| usage(&words))
+        }
+        ["remote", host, "--stop", port] if !host.starts_with('-') => cli::remote_ports::stop(host, port).unwrap_or_else(|| usage(&words)),
         ["remote", host, rest @ ..] if !host.starts_with('-') => cli::remote::run(host, rest),
         ["proxy"] => proto::remote::proxy().map(done).map_err(Into::into),
         ["proxy", "--check"] => {
             proto::remote::check();
             Ok(0)
         }
+        ["proxy", "--files"] => proto::remote::files::serve(&mut std::io::stdin().lock(), &mut std::io::stdout().lock()).map(done).map_err(Into::into),
+        ["proxy", "--ports"] => proto::remote::ports::tell(&mut std::io::stdout().lock()).map(done).map_err(Into::into),
         ["proxy", "--receive"] => proto::remote::upload::receive(&mut std::io::stdin().lock())
             .map(|path| {
                 println!("{}", path.display());

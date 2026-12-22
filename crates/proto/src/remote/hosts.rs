@@ -44,7 +44,7 @@ impl Version {
             let protocol = rest.split_once("protocol ")?.1;
             let digits = protocol.find(|c: char| !c.is_ascii_digit()).unwrap_or(protocol.len());
             let plain = version.len() < 64 && version.bytes().all(|b| b.is_ascii_graphic());
-            Some(Self { version: version.to_owned(), protocol: protocol[..digits].parse().ok()? }).filter(|_| plain)
+            if plain { Some(Self { version: version.to_owned(), protocol: protocol[..digits].parse().ok()? }) } else { None }
         })
     }
 

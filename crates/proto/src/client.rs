@@ -116,7 +116,7 @@ pub(crate) fn attach_remote(host: &str, within: Option<Duration>) -> Result<Stre
 
 /// The relay for `host`, started apart: `subline-terminal remote HOST --relay`, of the
 /// `subline-terminal` beside this program, else this program.
-fn start_relay(host: &str) -> io::Result<()> {
+pub(crate) fn start_relay(host: &str) -> io::Result<()> {
     use std::process::{Command, Stdio};
 
     let exe = std::env::current_exe()?;

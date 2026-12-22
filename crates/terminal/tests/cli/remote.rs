@@ -2,12 +2,13 @@
 //! stands for the other machine, and an `ssh` that runs the command it is given there.
 
 use std::{
+    io::{BufRead, BufReader},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     sync::atomic::{AtomicU32, Ordering},
 };
 
-use subline_terminal_testkit::{Scratch, daemon::Daemon, output};
+use subline_terminal_testkit::{Scratch, daemon::Daemon, output, wait};
 
 use crate::helpers::{Cli, daemon_program, program, said, shows, text};
 
@@ -32,7 +33,7 @@ impl Here {
         std::fs::create_dir_all(dir.join("work")).unwrap();
         let built = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).parent().unwrap();
         let ssh = format!(
-            "#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -o) shift 2;; --) shift; break;; *) break;; esac; done\nshift\n{ssh_says}\nunset SUBLINE_TERMINAL_REMOTE SUBLINE_TERMINALD LOCAL_ONLY\nexport SUBLINE_TERMINAL_SOCKET='{}' PATH='{}':$PATH\nexec sh -c \"$*\"\n",
+            "#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -O) exit 0;; -o|-F) shift 2;; --) shift; break;; *) break;; esac; done\nshift\n{ssh_says}\nunset SUBLINE_TERMINAL_REMOTE SUBLINE_TERMINALD LOCAL_ONLY\nexport SUBLINE_TERMINAL_SOCKET='{}' PATH='{}':$PATH\nexec sh -c \"$*\"\n",
             there.socket().display(),
             built.display()
         );
@@ -174,4 +175,27 @@ fn a_session_starts_in_the_folder_given_which_is_the_other_machines() {
     shows(&there, "s", "[a folder]");
     let out = output(&mut here.remote(&["new", "-d", "--cwd", "a folder", "t"]));
     assert!(!out.status.success() && text(&out.stderr).contains("no full path"), "{}", text(&out.stderr));
+    let gone = there.dir.join("gone");
+    let out = output(&mut here.remote(&["new", "-d", "--cwd", gone.to_str().unwrap(), "t"]));
+    assert!(!out.status.success() && text(&out.stderr).contains("gone"), "{}", text(&out.stderr));
+}
+
+#[test]
+fn a_port_there_is_open_here_until_it_is_stopped() {
+    let there = there("remote-ports");
+    let here = Here::new(&there, "");
+    let mut forward = here.remote(&["--forward", "5173"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(forward.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let local: u16 = line.trim().strip_prefix("localhost:").and_then(|p| p.parse().ok()).unwrap_or_else(|| panic!("{line}"));
+    let ports = || serde_json::from_str::<serde_json::Value>(&said(&mut here.remote(&["--ports", "--json"])).unwrap()).unwrap();
+    assert_eq!(ports()["forwards"], serde_json::json!([{ "port": 5173, "local": local, "up": true }]));
+    assert_eq!(output(&mut here.remote(&["--forward", "0"])).status.code(), Some(2), "no port");
+    said(&mut here.remote(&["--stop", "5173"])).unwrap();
+    wait("the command to end", || forward.try_wait().unwrap());
+    let out = forward.wait_with_output().unwrap();
+    assert!(text(&out.stderr).contains("open here no more"), "{}", text(&out.stderr));
+    assert_eq!(ports()["forwards"], serde_json::json!([]));
+    let again = output(&mut here.remote(&["--stop", "5173"]));
+    assert!(!again.status.success() && text(&again.stderr).contains("not open here"), "{}", text(&again.stderr));
 }

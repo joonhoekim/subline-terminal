@@ -52,12 +52,20 @@ fn table(rows: &[[String; 3]], aligned: bool) -> Vec<String> {
 }
 
 /// The folder a new session starts in: `asked`, else this process's, unless the daemon is
-/// another machine's. There only a full path says a folder, and that machine finds it.
+/// another machine's. There only a full path says a folder, and that machine is asked for it.
 pub fn folder(asked: Option<&str>) -> Result<Option<PathBuf>> {
     let Some(asked) = asked else { return Ok(proto::remote::here()) };
     let folder = PathBuf::from(asked);
     if let Some(host) = proto::remote::host() {
-        return if asked.starts_with('/') || folder.is_absolute() { Ok(Some(folder)) } else { Err(format!("{asked} is no full path on {host}").into()) };
+        if !(asked.starts_with('/') || folder.is_absolute()) {
+            return Err(format!("{asked} is no full path on {host}").into());
+        }
+        // The daemon would start the session in the home folder instead.
+        return match proto::remote::files::folders(Some(&host), asked.to_owned()) {
+            Ok(_) => Ok(Some(folder)),
+            Err(proto::remote::files::Miss::Failed(why)) => Err(format!("{host}: {why}").into()),
+            Err(_) => Err(format!("{asked} is not a folder on {host}").into()),
+        };
     }
     let folder = std::path::absolute(folder)?;
     if folder.is_dir() { Ok(Some(folder)) } else { Err(format!("{asked} is not a folder").into()) }

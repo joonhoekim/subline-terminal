@@ -19,7 +19,9 @@ use crate::{Listener, Stream, env::SessionEnv};
 
 mod again;
 pub mod ask;
+pub mod files;
 pub mod hosts;
+pub mod ports;
 pub mod upload;
 
 pub use again::{Again, Refusal, Signs, attach, uptime};
@@ -195,6 +197,7 @@ pub fn relay(host: &str) -> io::Result<()> {
     let log = std::fs::File::create(dir.join("relay.log"))?;
     let _ = std::fs::remove_file(dir.join(LET_GO));
     let live = Arc::new(AtomicUsize::new(0));
+    let ports = ports::Keeper::start(&dir, host, live.clone())?;
     let last = Arc::new(Mutex::new(Instant::now()));
     {
         let (live, last, path, dir, host) = (live.clone(), last.clone(), path.clone(), dir.clone(), host.to_owned());
@@ -206,6 +209,7 @@ pub fn relay(host: &str) -> io::Result<()> {
                     let _ = std::fs::remove_file(&path);
                     let _ = std::fs::remove_file(dir.join(LET_GO));
                     end_master(&dir, &host);
+                    ports.end();
                     std::process::exit(0);
                 }
             }
