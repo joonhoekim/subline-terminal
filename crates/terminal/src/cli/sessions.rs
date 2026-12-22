@@ -420,7 +420,7 @@ fn hold(daemon: &mut proto::Stream, target: &Target, name: &str, unless_draft: b
         if asked.elapsed() >= within {
             match draft {
                 false => eprintln!("subline-terminal: {name} is being typed into: nothing is typed"),
-                true => eprintln!("subline-terminal: {name} has text the user typed and did not send: nothing is typed (--now types it all the same)"),
+                true => eprintln!("subline-terminal: {name} has text that was typed or pasted and not sent: nothing is typed (--now types it all the same)"),
             }
             return Ok(None);
         }

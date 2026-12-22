@@ -17,6 +17,18 @@ pub(crate) struct Draft {
     backslash: bool,
 }
 
+/// How bytes for a program came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Typed {
+    /// The user typed them, or a program put them in the input for the user to send.
+    Text,
+    /// A program sent them as keys: text it types in pieces is its own to send. What it puts in
+    /// the brackets of a paste is text all the same.
+    Keys,
+    /// Keys that answer a question or drive a full-screen program.
+    Answer,
+}
+
 /// Where in an escape sequence the bytes are.
 #[derive(Debug, Default)]
 enum At {
@@ -58,26 +70,27 @@ impl Draft {
         self.chars > 0
     }
 
-    /// `bytes` went to the program. Text counts only when the `user` typed it; keys that send
-    /// or clear it count whoever did. `parks`: the program puts its text aside at Ctrl+S, and
+    /// `bytes` went to the program. What of them is text [`Typed`] says; keys that send or clear
+    /// it count however they came. `parks`: the program puts its text aside at Ctrl+S, and
     /// takes a newline by Ctrl+J or a backslash before Enter.
-    pub(crate) fn typed(&mut self, bytes: &[u8], user: bool, parks: bool) {
+    pub(crate) fn typed(&mut self, bytes: &[u8], how: Typed, parks: bool) {
         for &b in bytes {
+            let counts = how == Typed::Text || (how == Typed::Keys && self.paste);
             let escaped = std::mem::take(&mut self.backslash);
             match &mut self.at {
                 At::Text => match b {
                     0x1b => self.at = At::Escape,
-                    b'\r' | b'\n' if self.paste => self.chars += user as usize,
+                    b'\r' | b'\n' if self.paste => self.chars += counts as usize,
                     b'\r' if parks && escaped => {}
                     b'\n' if parks => {}
                     b'\r' | b'\n' => self.sent(),
-                    _ if self.paste => self.text(b, user),
+                    _ if self.paste => self.text(b, counts),
                     0x7f | 0x08 => self.chars = self.chars.saturating_sub(1),
                     0x03 | 0x15 => self.chars = 0,
                     0x13 if parks => std::mem::swap(&mut self.chars, &mut self.aside),
                     _ => {
                         self.backslash = b == b'\\';
-                        self.text(b, user);
+                        self.text(b, counts);
                     }
                 },
                 At::Escape => {
@@ -92,7 +105,7 @@ impl Draft {
                 At::Control(read) if (0x40..=0x7e).contains(&b) => {
                     let read = std::mem::take(read);
                     self.at = if b == b'M' && read.is_empty() { At::Mouse(3) } else { At::Text };
-                    self.control(&read, b, user, parks);
+                    self.control(&read, b, counts, parks);
                 }
                 At::Control(read) if read.len() < LONGEST => read.push(b),
                 At::Control(_) => self.at = At::Text,
@@ -123,24 +136,24 @@ impl Draft {
     }
 
     /// A byte of text; of a character's several the first counts.
-    fn text(&mut self, b: u8, user: bool) {
-        if user && b >= 0x20 && b & 0xc0 != 0x80 {
+    fn text(&mut self, b: u8, counts: bool) {
+        if counts && b >= 0x20 && b & 0xc0 != 0x80 {
             self.chars += 1;
         }
     }
 
     /// A control sequence: a paste's brackets, or a key as the kitty protocol writes it.
-    fn control(&mut self, read: &[u8], last: u8, user: bool, parks: bool) {
+    fn control(&mut self, read: &[u8], last: u8, counts: bool, parks: bool) {
         match (read, last) {
             (b"200", b'~') => self.paste = true,
             (b"201", b'~') => self.paste = false,
-            (_, b'u') => self.key(read, user, parks),
+            (_, b'u') => self.key(read, counts, parks),
             _ => {}
         }
     }
 
     /// `CODE;MODIFIERS:EVENT u`: the key let go of is nothing, and the locks are no modifiers.
-    fn key(&mut self, read: &[u8], user: bool, parks: bool) {
+    fn key(&mut self, read: &[u8], counts: bool, parks: bool) {
         let mut fields = read.split(|&b| b == b';').map(|f| {
             let mut parts = f.split(|&b| b == b':').map(|p| std::str::from_utf8(p).ok().and_then(|p| p.parse::<u32>().ok()));
             (parts.next().flatten(), parts.next().flatten())
@@ -158,7 +171,7 @@ impl Draft {
             (99 | 117, CTRL) => self.chars = 0,
             (115, CTRL) if parks => std::mem::swap(&mut self.chars, &mut self.aside),
             // The private use area has the keys that type nothing.
-            (code, 0 | SHIFT) if code >= 32 && !(57344..=63743).contains(&code) => self.chars += user as usize,
+            (code, 0 | SHIFT) if code >= 32 && !(57344..=63743).contains(&code) => self.chars += counts as usize,
             _ => {}
         }
     }
@@ -171,7 +184,7 @@ mod tests {
     /// How many characters `keys` leave, typed by the user into a program that parks its text.
     fn left(keys: &str) -> usize {
         let mut draft = Draft::default();
-        draft.typed(keys.as_bytes(), true, true);
+        draft.typed(keys.as_bytes(), Typed::Text, true);
         draft.chars
     }
 
@@ -208,22 +221,35 @@ mod tests {
     #[test]
     fn what_is_put_aside_is_back_after_the_next_enter() {
         let mut draft = Draft::default();
-        draft.typed("mine".as_bytes(), true, true);
-        draft.typed(b"\x13", false, true);
+        draft.typed("mine".as_bytes(), Typed::Text, true);
+        draft.typed(b"\x13", Typed::Keys, true);
         assert!(!draft.any());
-        draft.typed(b"theirs", false, true);
+        draft.typed(b"theirs", Typed::Keys, true);
         assert!(!draft.any(), "only the user's text counts");
-        draft.typed(b"\r", false, true);
+        draft.typed(b"\r", Typed::Keys, true);
         assert_eq!(draft.chars, 4);
-        draft.typed(b"\x13\r", true, false);
+        draft.typed(b"\x13\r", Typed::Text, false);
         assert!(!draft.any(), "a program that puts nothing aside");
+    }
+
+    #[test]
+    fn what_a_program_pastes_is_a_draft_and_what_it_types_is_none() {
+        let left = |keys: &str, how| {
+            let mut draft = Draft::default();
+            draft.typed(keys.as_bytes(), how, false);
+            draft.chars
+        };
+        assert_eq!(left("ab\x1b[200~cd\re\x1b[201~fg", Typed::Keys), 4);
+        assert_eq!(left("\x1b[200~cd\x1b[201~\r", Typed::Keys), 0, "sent by itself");
+        assert_eq!(left("\x1b[200~cd\x1b[201~", Typed::Answer), 0);
+        assert_eq!(left("cd", Typed::Text), 2);
     }
 
     #[test]
     fn the_esc_key_takes_nothing_of_what_comes_after_it() {
         for keys in [["a", "\x1b", "\r"], ["a", "\x1b", "^\r"], ["a", "\x1b]", "b\r"]] {
             let mut draft = Draft::default();
-            keys.into_iter().for_each(|key| draft.typed(key.as_bytes(), true, false));
+            keys.into_iter().for_each(|key| draft.typed(key.as_bytes(), Typed::Text, false));
             assert!(!draft.any(), "{keys:?}");
         }
     }
@@ -232,7 +258,7 @@ mod tests {
     fn a_sequence_may_come_in_pieces() {
         let mut draft = Draft::default();
         for piece in ["\x1b[20", "0~a\r", "\x1b", "[201", "~"] {
-            draft.typed(piece.as_bytes(), true, false);
+            draft.typed(piece.as_bytes(), Typed::Text, false);
         }
         assert_eq!(draft.chars, 2);
     }

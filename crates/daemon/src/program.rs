@@ -26,7 +26,7 @@ use subline_terminal_proto::{self as proto, Size, Status, settings::HISTORY};
 use crate::hot_restart::{SavedLife, SavedPictures, SavedProgram};
 use crate::{
     agent, answers,
-    draft::Draft,
+    draft::{Draft, Typed},
     dump,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
     ids::Source,
@@ -413,14 +413,13 @@ impl Program {
         }
     }
 
-    /// As [`Self::write`], what the `user` typed, or a program did for it. A key the user
-    /// answers a question with is no text of a message, nor are the keys of a full-screen
-    /// program.
-    pub(crate) fn typed(&mut self, bytes: Vec<u8>, user: bool) {
+    /// As [`Self::write`], what was typed, by the user or a program. A key that answers a
+    /// question is no text of a message, nor are the keys of a full-screen program.
+    pub(crate) fn typed(&mut self, bytes: Vec<u8>, how: Typed) {
         let parks = self.front.name.as_deref() == Some(proto::PARKS_DRAFTS);
         let asks = self.status.as_ref().is_some_and(|(s, _)| s.state == proto::Activity::Waiting);
-        let text = user && !asks && (parks || !alt_screen(&self.term.lock()));
-        self.draft.typed(&bytes, text, parks);
+        let text = !asks && (parks || !alt_screen(&self.term.lock()));
+        self.draft.typed(&bytes, if text { how } else { Typed::Answer }, parks);
         self.write(bytes);
     }
 
