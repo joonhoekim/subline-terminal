@@ -659,7 +659,7 @@ impl Picker {
             && let Some(status) = status
         {
             right -= 17.0;
-            l.line(Rect::new(right, title_y, 16.0, title_h), status.mark, 12.0, colour, Role::Detail);
+            l.line(Rect::new(right, title_y, 16.0, title_h), self.mark(status), 12.0, colour, Role::Detail);
         }
         let numbered = !s.title.is_empty() && s.name.chars().all(|c| c.is_ascii_digit());
         let title = if numbered { &s.title } else { &s.name };
@@ -703,7 +703,7 @@ impl Picker {
             parts.push(words);
         }
         if let Some(status) = status {
-            parts.push(status.mark.to_string());
+            parts.push(self.mark(status).to_string());
         }
         if l.style != Style::Instrument
             && let Some(progress) = s.progress
@@ -774,6 +774,28 @@ mod tests {
             Paint::Text { text, rect, .. } if text == word => panel.hit(rect.x + rect.w * 0.5, rect.y + rect.h * 0.5),
             _ => None,
         })
+    }
+
+    #[test]
+    fn the_activity_frame_keeps_the_same_panel_targets() {
+        use subline_terminal_proto::{Activity, Status};
+
+        let mut picker = Picker::default();
+        let mut list = listed(&["lead", "job<lead"]);
+        list[1].status = Some(Status { state: Activity::Busy, note: "building".into(), since_ms: 0 });
+        picker.set_sessions(list);
+        for style in [Style::Workstation, Style::Garden, Style::Instrument, Style::Silence, Style::Gameboy, Style::Editorial] {
+            for motion in [Motion::default(), Motion::at(crate::view::TICK)] {
+                picker.begin_frame(Some(motion));
+                picker.simple = false;
+                let full = panel(&picker, style);
+                let glyph = motion.glyph();
+                assert_eq!(text_hit(&full, &format!("{glyph} ← job")), Some(Hit::Item(0)));
+                assert_eq!(text_hit(&full, &format!("{glyph} building")), Some(Hit::Item(1)));
+                picker.simple = true;
+                assert_eq!(text_hit(&panel(&picker, style), glyph), Some(Hit::Item(0)));
+            }
+        }
     }
 
     #[test]

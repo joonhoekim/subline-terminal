@@ -238,7 +238,7 @@ impl View {
         let name = if let Some(i) = info.and_then(|s| self.sidebar.list.indicator(s))
             && let Some(source) = &i.source
         {
-            format!("{} {name} {source}", i.mark)
+            format!("{} {name} {source}", self.sidebar.list.mark(i))
         } else if pocket {
             format!("▶ {name}")
         } else {

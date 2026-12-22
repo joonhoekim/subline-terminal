@@ -214,6 +214,33 @@ fn workstation() -> Rig {
 }
 
 #[test]
+fn only_the_working_meter_lamp_pulses() {
+    let mut rig = workstation();
+    let status = Some(proto::Status { state: proto::Activity::Busy, note: String::new(), since_ms: 0 });
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { status, ..info("s") }]));
+    let meter = |rig: &mut Rig, motion| {
+        rig.view.sidebar.list.begin_frame(motion);
+        rig.view.instruments(&rig.view.arrangement())
+    };
+    let still = meter(&mut rig, None);
+    let dimmer = meter(&mut rig, Some(proto::activity::Motion::at(TICK)));
+    assert_eq!(still.len(), dimmer.len());
+    let mut changed = 0;
+    for (a, b) in still.iter().zip(dimmer) {
+        assert_eq!(a.text, b.text);
+        assert_eq!(a.rect, b.rect);
+        if a.alpha != b.alpha {
+            assert!(b.alpha > 0.0 && b.alpha < a.alpha && a.text.is_empty());
+            changed += 1;
+        }
+    }
+    assert_eq!(changed, 1);
+    rig.view.shared.config.ui_motion = false;
+    rig.frame();
+    assert!(!rig.view.sidebar.list.work_changed(proto::activity::Motion::at_tick(TICK, TICK)));
+}
+
+#[test]
 fn the_workstation_meter_counts_only_states_shown_on_the_list() {
     let mut rig = workstation();
     let status = |state| Some(proto::Status { state, note: String::new(), since_ms: 0 });

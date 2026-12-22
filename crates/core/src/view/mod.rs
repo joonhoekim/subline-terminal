@@ -289,6 +289,7 @@ pub struct View {
     /// What passes between the panes' sessions, on its way along the borders.
     flows: Flows,
     focus_transition: Option<FocusTransition>,
+    activity_start: Instant,
     /// The views left, one for each tree, the latest first: their layouts, the panes detached.
     views: Vec<panes::Kept>,
     slc: slc::Slc,
@@ -373,6 +374,7 @@ impl View {
             env: None,
             flows: Flows::default(),
             focus_transition: None,
+            activity_start: Instant::now(),
             views: Vec::new(),
             following: None,
             seen: (String::new(), None),
@@ -488,7 +490,7 @@ impl View {
             let elapsed = now.saturating_duration_since(*t.start.get_or_insert(now));
             let duration = if self.shared.config.style == config::Style::Garden { 0.32 } else { 0.18 };
             let fraction = (elapsed.as_secs_f32() / duration).min(1.0);
-            t.fraction = fraction * fraction * (3.0 - 2.0 * fraction);
+            t.fraction = proto::activity::Motion::ease(fraction);
             if fraction == 1.0 {
                 self.focus_transition = None;
             }
@@ -500,11 +502,23 @@ impl View {
         self.shared.dirty
     }
 
+    fn activity_frame(&self) -> proto::activity::Motion {
+        proto::activity::Motion::at_tick(self.activity_start.elapsed(), TICK).with_style(self.shared.config.ui_activity_style)
+    }
+
+    fn refresh_activity(&mut self, next: proto::activity::Motion) {
+        if self.sidebar.list.work_changed(next) || self.page.as_ref().is_some_and(|page| page.work_changed(next)) {
+            // An idle window has no pending frame callback. Wake its event loop.
+            self.changed();
+        }
+    }
+
     /// Every TICK: the settings file read again when it changed, the session looked at from the
     /// list asked for again, and what the panes keep up.
     pub fn tick(&mut self) {
         self.reconnect_now();
         self.reload();
+        self.refresh_activity(self.activity_frame());
         self.ask_browse();
         self.told_lapsed();
         self.offered_picture();

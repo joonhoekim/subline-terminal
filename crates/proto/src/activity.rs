@@ -5,6 +5,9 @@ use std::collections::HashMap;
 
 use crate::{Activity, SessionId, SessionInfo};
 
+mod motion;
+pub use motion::{Motion, MotionStyle};
+
 /// Recent output from a recognised agent suggests activity for this long.
 pub const BUSY_MS: u64 = 3000;
 /// A question may finish drawing after the alert sounds.

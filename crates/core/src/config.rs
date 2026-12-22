@@ -22,7 +22,7 @@
 
 use std::path::PathBuf;
 
-use subline_terminal_proto::env::SessionEnv;
+use subline_terminal_proto::{activity::MotionStyle, env::SessionEnv};
 use toml::Value;
 
 use crate::{
@@ -302,7 +302,17 @@ pub(crate) const KNOBS: &[Knob] = &[
         "A complete interface, fonts and colours. Each edition remembers its adjustments. Choose custom to return to your own settings",
     ),
     knob("ui.style", field!(Choice Style: style), "", "The style of the window controls and layout. Leaves the terminal font and colour theme alone"),
-    knob("ui.motion", field!(Bool: ui_motion), "", "Animate pane focus in Garden and Instrument. Shared by all editions"),
+    knob("ui.motion", field!(Bool: ui_motion), "", "Animate working indicators in all styles and pane focus in Garden and Instrument. Shared by all editions"),
+    knob(
+        "ui.activity_style",
+        Kind::Choice {
+            names: MotionStyle::NAMES,
+            get: |c| c.ui_activity_style.key(),
+            set: |c, name| MotionStyle::named(name).map(|style| c.ui_activity_style = style),
+        },
+        "",
+        "The working indicator in all editions. Press Enter to compare the styles. Turn on ui.motion to animate the previews",
+    ),
     knob(
         "ui.sidebar_width",
         field!(Number 184.0, 440.0, 4.0: ui_sidebar_width),
@@ -553,6 +563,7 @@ pub struct Config {
     /// The scale of UI labels and styled sidebar text.
     pub(crate) ui_scale: f32,
     pub(crate) ui_motion: bool,
+    pub(crate) ui_activity_style: MotionStyle,
     pub(crate) edition: Edition,
     pub(crate) style: Style,
     /// Sidebar width in logical pixels for Editorial and Workstation.
@@ -634,6 +645,7 @@ impl Default for Config {
             ui_font: None,
             ui_scale: 1.0,
             ui_motion: true,
+            ui_activity_style: MotionStyle::default(),
             edition: Edition::Custom,
             style: Style::default(),
             ui_sidebar_width: 256.0,
@@ -1379,6 +1391,7 @@ mod tests {
         agree(hints::Tint::ALL, hints::Tint::NAMES, hints::Tint::name, hints::Tint::named);
         agree(ThemeColor::ALL, ThemeColor::NAMES, ThemeColor::name, ThemeColor::named);
         agree(FlowPreset::ALL, FlowPreset::NAMES, FlowPreset::name, FlowPreset::named);
+        agree(&MotionStyle::ALL, MotionStyle::NAMES, MotionStyle::key, MotionStyle::named);
         agree(lang::Choice::ALL, lang::Choice::NAMES, lang::Choice::name, lang::Choice::named);
         agree(&Mode::ALL, LAYOUTS, Mode::name, Mode::named);
         agree(Small::ALL, Small::NAMES, Small::name, Small::named);

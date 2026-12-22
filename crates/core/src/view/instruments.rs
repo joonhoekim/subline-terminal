@@ -57,7 +57,8 @@ impl View {
             }
             let colour = if counts[i] == 0 { ui.rule } else { colours[i] };
             let y = r.y + ((r.h - side) / 2.0).round();
-            labels.push(Label::patch(Rect::new(x + gap, y, side, side), colour, 1.0));
+            let alpha = if i == 0 && counts[i] > 0 { self.sidebar.list.lamp(State::Working) } else { 1.0 };
+            labels.push(Label::patch(Rect::new(x + gap, y, side, side), colour, alpha));
             x += gap * 2.0 + side;
             labels.push(text(tag, x, w, if counts[i] == 0 { ui.muted } else { p.foreground }));
             x += w + gap;
@@ -129,7 +130,7 @@ impl View {
         let tile = a.tile(id);
         let mut value = status.map_or_else(String::new, |i| {
             if let Some(source) = &i.source {
-                return format!("{} {source}", i.mark);
+                return format!("{} {source}", self.sidebar.list.mark(i));
             }
             let labels = lang::t().meter_labels;
             match i.state {
@@ -152,7 +153,9 @@ impl View {
             value = format!("{} × {}", size.cols, size.rows);
         }
         let y = r.y + ui.px(30.0);
-        out.push(Label::shape(Rect::new(x, y + ui.px(6.0), ui.px(7.0), ui.px(7.0)), lamp, Shape::Disc));
+        let intensity = status.map_or(1.0, |i| self.sidebar.list.lamp(i.state));
+        let light = std::array::from_fn(|i| lamp[i] * intensity + bg[i] * (1.0 - intensity));
+        out.push(Label::shape(Rect::new(x, y + ui.px(6.0), ui.px(7.0), ui.px(7.0)), light, Shape::Disc));
         let offset = ui.px(13.0);
         out.push(Label {
             text: value,

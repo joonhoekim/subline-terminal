@@ -253,3 +253,27 @@ fn compact_tabs_keep_help_reachable_in_every_style() {
         }
     }
 }
+
+#[test]
+fn the_settings_preview_keeps_moving_without_a_working_session() {
+    let mut rig = beside_sidebar(&[]);
+    rig.view.set_size((1280, 820));
+    rig.view.open_settings();
+    rig.view.input_method(String::new(), Some("ui.activity_style".into()));
+    let changes = |view: &mut View| {
+        view.effects();
+        for at in [Duration::ZERO, TICK] {
+            view.refresh_activity(proto::activity::Motion::at_tick(at, TICK));
+        }
+        view.effects().iter().any(|effect| matches!(effect, Effect::Redraw))
+    };
+    rig.frame();
+    assert!(changes(&mut rig.view));
+    rig.view.shared.config.ui_motion = false;
+    rig.frame();
+    assert!(!changes(&mut rig.view));
+    rig.view.shared.config.ui_motion = true;
+    rig.view.open_help();
+    rig.frame();
+    assert!(!changes(&mut rig.view));
+}

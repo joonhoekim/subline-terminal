@@ -160,6 +160,35 @@ fn the_time_is_short_and_in_a_badge() {
 }
 
 #[test]
+fn working_moves_in_one_cell_only_while_shown() {
+    use std::time::Duration;
+
+    let mut p = picker();
+    let mut list = crate::tree::tests::listed(&["build", "review"]);
+    for (session, state) in list.iter_mut().zip([Activity::Busy, Activity::Waiting]) {
+        session.status = Some(subline_terminal_proto::Status { state, note: "check".into(), since_ms: 0 });
+    }
+    p.set_sessions(list);
+    let step = crate::view::TICK;
+    let first = Motion::at(Duration::ZERO);
+    let next = Motion::at_tick(step, step);
+    assert_ne!(first.glyph(), next.glyph());
+    for motion in [Some(first), Some(next), None] {
+        p.begin_frame(motion);
+        let glyph = motion.map_or("▸", Motion::glyph);
+        assert_eq!(width(glyph), 1);
+        let lines = side(&p);
+        assert!(lines.iter().any(|l| l.contains(&format!("{glyph} check"))));
+        assert!(lines.iter().any(|l| l.contains("? check")));
+        assert_eq!(p.work_changed(next), motion == Some(first));
+    }
+    typing(&mut p, "review");
+    p.begin_frame(Some(first));
+    assert!(side(&p).iter().any(|l| l.contains("? check")));
+    assert!(!p.work_changed(next));
+}
+
+#[test]
 fn a_sessions_second_row_says_what_it_is_doing_before_its_title() {
     let mut p = picker();
     let said = |state, note: &str| Some(subline_terminal_proto::Status { state, note: note.into(), since_ms: 0 });

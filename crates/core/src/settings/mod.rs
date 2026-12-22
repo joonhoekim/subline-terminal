@@ -24,6 +24,7 @@ mod themes;
 
 use std::{cell::Cell, path::PathBuf};
 
+use subline_terminal_proto::activity::{Motion, MotionStyle};
 use toml_edit::{DocumentMut, Item, Value};
 
 use self::{
@@ -81,7 +82,8 @@ pub(crate) enum Group {
 }
 
 /// Keep the complete design next to the controls that can be mixed independently.
-const APPEARANCE: &[&str] = &["ui.edition", "ui.style", "colors.theme", "font", "size", "line_height", "ui.font", "ui.scale", "ui.sidebar_width", "ui.motion"];
+const APPEARANCE: &[&str] =
+    &["ui.edition", "ui.style", "colors.theme", "font", "size", "line_height", "ui.font", "ui.scale", "ui.sidebar_width", "ui.motion", "ui.activity_style"];
 
 impl Group {
     const ALL: [Self; 9] = [Self::Appearance, Self::Start, Self::Programs, Self::Colors, Self::Window, Self::Prompt, Self::Agents, Self::Language, Self::Keys];
@@ -274,6 +276,8 @@ pub(crate) struct Settings {
     doc: DocumentMut,
     /// The settings `doc` makes, read when it changes.
     config: config::Config,
+    motion: Option<Motion>,
+    motion_shown: Cell<bool>,
     entries: Vec<Entry>,
     query: String,
     /// Into the entries found.
@@ -327,6 +331,20 @@ impl Turned {
 }
 
 impl Settings {
+    pub(crate) fn begin_frame(&mut self, motion: Option<Motion>) {
+        self.motion = motion.filter(|_| self.config.ui_motion);
+        self.motion_shown.set(false);
+    }
+
+    pub(crate) fn motion_shown(&self) -> bool {
+        self.motion_shown.get()
+    }
+
+    fn sample(&self, style: MotionStyle) -> &'static str {
+        self.motion_shown.set(self.motion.is_some());
+        style.glyph(self.motion.unwrap_or_default())
+    }
+
     /// The settings file as it is now (none: an empty one, made when first written), its
     /// colours those of the theme of the OS's `appearance`.
     pub(crate) fn load(appearance: config::Appearance) -> Self {
@@ -354,6 +372,8 @@ impl Settings {
             theme: Theme::of(&doc, appearance),
             appearance,
             config: config::Config::parse(&doc.to_string()).0,
+            motion: None,
+            motion_shown: Cell::new(false),
             doc,
             entries: entries(),
             query: String::new(),
@@ -390,6 +410,7 @@ impl Settings {
                 let named = match e.key.as_str() {
                     "ui.edition" => Edition::NAMES.iter().any(|name| name.eq_ignore_ascii_case(term)),
                     "ui.style" => config::Style::NAMES.iter().any(|name| name.eq_ignore_ascii_case(term)),
+                    "ui.activity_style" => MotionStyle::named(term).is_some(),
                     "colors.theme" => crate::color_themes::COLOR_THEMES.iter().any(|(name, _)| name.eq_ignore_ascii_case(term)),
                     _ => false,
                 };
@@ -435,6 +456,9 @@ impl Settings {
     fn shown(&self, e: &Entry) -> (String, bool) {
         if theme_color(&e.key) {
             return self.color(&self.target(e));
+        }
+        if e.key == "ui.activity_style" {
+            return (self.config.ui_activity_style.key().to_owned(), self.item(&e.key).is_some());
         }
         // The theme of one mode, not written, is the one for any.
         if config::THEME_KEYS[1..].contains(&e.key.as_str()) && self.item(&e.key).is_none() {

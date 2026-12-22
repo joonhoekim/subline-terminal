@@ -192,14 +192,15 @@ impl View {
         let info = self.info_of(id);
         let doing = info.and_then(|i| self.sidebar.list.indicator(i));
         let note = doing.zip(info).and_then(|(status, session)| status.note(session));
-        let mark = doing.map(|i| (i.mark, p.rgb(i.colour), true));
+        let mark = doing.map(|i| (self.sidebar.list.mark(i), p.rgb(i.colour), true));
         let mark = if pocket && active {
             Some((mark.map_or("▶", |m| m.0), fg, true))
         } else if machine {
             let side = ui.px(8.0).min(rect.h);
             if right - x > side + cw {
                 let lamp = Rect::new(x, (rect.y + (rect.h - side) / 2.0).round(), side, side);
-                out.push(Label::patch(lamp, mark.map_or(if active { ui.accent } else { ui.rule }, |m| m.1), 1.0));
+                let alpha = doing.map_or(1.0, |i| self.sidebar.list.lamp(i.state));
+                out.push(Label::patch(lamp, mark.map_or(if active { ui.accent } else { ui.rule }, |m| m.1), alpha));
                 x += side + cw;
             }
             mark.filter(|_| doing.is_some_and(|i| i.source.is_some()))
@@ -243,6 +244,11 @@ impl View {
 
     /// The frame to draw now, glyphs put into the atlas on the way.
     pub fn frame(&mut self, atlas: &mut scene::Atlas, texture: &mut dyn scene::Texture) -> scene::Frame {
+        let motion = self.shared.config.ui_motion.then(|| self.activity_frame());
+        self.sidebar.list.begin_frame(motion);
+        if let Some(page) = &mut self.page {
+            page.begin_frame(motion);
+        }
         self.bars_linger();
         let a = self.arrangement();
         let (mut labels, chrome) = (self.labels(&a), self.chrome(&a));

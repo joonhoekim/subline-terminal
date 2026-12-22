@@ -18,7 +18,11 @@
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use subline_terminal_proto::{Color, Cursor, CursorShape, Modes, Screen, SessionId, SessionInfo, activity::State, flags};
+use subline_terminal_proto::{
+    Color, Cursor, CursorShape, Modes, Screen, SessionId, SessionInfo,
+    activity::{Motion, State},
+    flags,
+};
 
 use crate::bindings::{Keymap, Local, Place};
 use crate::keys::{self, Key, Keysym, Modifiers};
@@ -88,6 +92,8 @@ pub(crate) enum Choice {
 pub(crate) struct Picker {
     pub(crate) sessions: Vec<SessionInfo>,
     indicators: HashMap<SessionId, crate::activity::Indicator>,
+    motion: Option<Motion>,
+    work_shown: std::cell::Cell<bool>,
     /// The machine whose sessions these are, when it is another: on the remote button.
     pub(crate) machine: Option<String>,
     /// The session this window shows, when the list is over it: the focused pane's.
@@ -236,6 +242,38 @@ impl Picker {
 
     pub(crate) fn indicator(&self, session: &SessionInfo) -> Option<&crate::activity::Indicator> {
         self.indicators.get(&session.id)
+    }
+
+    /// The list, pane titles and meters share one phase. Only a visible working mark
+    /// needs another frame on the window's next regular tick.
+    pub(crate) fn begin_frame(&mut self, motion: Option<Motion>) {
+        self.motion = motion;
+        if let Some(page) = &mut self.settings {
+            page.begin_frame(motion);
+        }
+        self.work_shown.set(false);
+    }
+
+    pub(crate) fn work_changed(&self, next: Motion) -> bool {
+        let preview = self.tab == Tab::Settings && self.settings.as_ref().is_some_and(Settings::motion_shown);
+        (self.work_shown.get() || preview) && self.motion.is_some_and(|shown| shown != next)
+    }
+
+    fn work_motion(&self, state: State) -> Option<Motion> {
+        if state != State::Working {
+            return None;
+        }
+        let motion = self.motion?;
+        self.work_shown.set(true);
+        Some(motion)
+    }
+
+    pub(crate) fn mark(&self, status: &crate::activity::Indicator) -> &'static str {
+        self.work_motion(status.state).map_or(status.mark, |motion| motion.glyph())
+    }
+
+    pub(crate) fn lamp(&self, state: State) -> f32 {
+        self.work_motion(state).map_or(1.0, |motion| motion.intensity())
     }
 
     /// Counts and navigation use a session's own activity. A child that waits counts once

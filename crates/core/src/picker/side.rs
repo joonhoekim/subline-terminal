@@ -382,7 +382,7 @@ impl Picker {
             && let Some(status) = self.indicator(s)
             && (status.source.is_none() || row.summary.is_empty())
         {
-            put_right(c, status.mark, status.colour, None);
+            put_right(c, self.mark(status), status.colour, None);
         }
         if row.below > 0 {
             let count = format!("{}{}", if s.folded { "▸" } else { "▾" }, row.below);
@@ -426,7 +426,7 @@ impl Picker {
         let mut col = from;
         let doing = self.indicator(s);
         if let Some(status) = doing {
-            col = c.put(r + 1, col..about_end, status.mark, status.colour, bg, flags::BOLD) + 1;
+            col = c.put(r + 1, col..about_end, self.mark(status), status.colour, bg, flags::BOLD) + 1;
         }
         if let Some(p) = s.progress {
             let colour = match p.kind {
@@ -647,7 +647,10 @@ impl Picker {
             .filter_map(|state| {
                 let (mark, colour) = crate::activity::mark(state)?;
                 let n = hidden.iter().filter(|&&h| self.own_activity(&self.sessions[h]) == Some(state)).count();
-                (n > 0).then(|| (format!("{mark}{n}"), colour))
+                (n > 0).then(|| {
+                    let mark = self.work_motion(state).map_or(mark, |motion| motion.glyph());
+                    (format!("{mark}{n}"), colour)
+                })
             })
             .collect()
     }

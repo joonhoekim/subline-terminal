@@ -94,7 +94,7 @@ The keys below follow the list's order and count running sessions only. The orde
 
 What a session's status is and how it is told is in [Status](status.md). This section is how the list draws it.
 
-- The status mark is drawn at the front of the second row: busy `▸`, waiting `?` (yellow), done `✓` (green), error `✕` (red). idle is not drawn.
+- The second row starts with the status mark. Busy uses the single-cell animation selected in `ui.activity_style`, or `▸` when `ui.motion` is off. Waiting `?` (yellow), done `✓` (green) and error `✕` (red) stay still. Idle has no mark.
 - After the mark comes the note when there is one, and the title when there is not. The progress goes between the mark and the note. The note is shown only when there is a status mark.
 - Every told status is drawn, and of the guessed statuses only waiting. A guessed busy changes as time passes, so drawing it would need a timer.
 
@@ -165,7 +165,7 @@ s5
 
 - A session with children has a mark of its number of descendants before the time on its first row: `▾N` unfolded, `▸N` folded. Pressing it folds and unfolds.
 - A folded session shows its own row only, and its descendants are not drawn.
-- At the right of a folded row's second row a summary counts the descendants' statuses: waiting `?N`, error `✕N`, done `✓N`, busy `▸N`. The symbols and colours are those of [Status marks](#status-marks). In Simple it is drawn after the name.
+- At the right of a folded row's second row a summary counts the descendants' statuses: waiting `?N`, error `✕N`, done `✓N`, busy followed by its count (`▸N` with motion off). The symbols and colours are those of [Status marks](#status-marks). In Simple it is drawn after the name.
 - A folded row shows the marks of its hidden descendants too: the bar at the left when a pane of this window shows a hidden descendant (in the accent colour for the focused pane, a dim colour otherwise), and the mark before the time for a hidden descendant's bell or unseen output.
 - While the list has the keys, ← folds the chosen session (when there is nothing to fold, it chooses the parent). → unfolds (when it is unfolded, it chooses the first child).
 - The session menu has [Fold]·[Unfold].

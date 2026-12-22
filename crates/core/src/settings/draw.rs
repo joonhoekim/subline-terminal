@@ -1,7 +1,7 @@
 //! Drawing the page: the search line, the groups, the entries, what the chosen one is told
 //! beside them, the keys along the bottom, and the list a value is chosen from.
 
-use subline_terminal_proto::{Color, flags};
+use subline_terminal_proto::{Color, activity::MotionStyle, flags};
 
 use super::{
     Entry, Group, Hit, INTEGRATION, SWATCHES, Section, Settings, bars,
@@ -301,7 +301,13 @@ impl Settings {
                 ""
             };
             let right = end - 2 - width(suffix);
-            let value = if matches!(e.kind, Kind::Bool { .. }) { format!("[{}]", t().on_off[usize::from(value != "true")]) } else { value };
+            let value = if e.key == "ui.activity_style" {
+                format!("{} {value}", self.sample(self.config.ui_activity_style))
+            } else if matches!(e.kind, Kind::Bool { .. }) {
+                format!("[{}]", t().on_off[usize::from(value != "true")])
+            } else {
+                value
+            };
             let value = fit(&value, ((end - x) / 2).saturating_sub(if number { 4 } else { 2 }));
             let vcol = right.saturating_sub(width(&value));
             let start = if number { vcol - 3 } else { vcol };
@@ -640,7 +646,26 @@ impl Settings {
             let bg = if candidate { SURFACE } else { Color::Background };
             c.fill(r, 1..end, bg);
             let name_end = title_end(k);
-            c.put(r, 3..name_end, &fit(name, name_end.saturating_sub(3)), Color::Foreground, bg, flags::BOLD);
+            let mut start = 3;
+            if g.what == Listed::Choice(MotionStyle::NAMES)
+                && let Some(style) = MotionStyle::named(name)
+            {
+                c.put(r, start..name_end, self.sample(style), ACCENT, bg, 0);
+                start += 2;
+                if name_end >= 30 {
+                    let active = self.motion.map(|frame| frame.index());
+                    for (i, glyph) in style.frames().into_iter().enumerate() {
+                        let x = 14 + i * 2;
+                        let (ink, paper) = match active.map(|step| step.abs_diff(i)) {
+                            Some(0) => (Color::Background, ACCENT),
+                            Some(1) => (Color::Foreground, bg),
+                            _ => (DIM, bg),
+                        };
+                        c.put(r, x..x + 1, glyph, ink, paper, 0);
+                    }
+                }
+            }
+            c.put(r, start..name_end, &fit(name, name_end.saturating_sub(start)), Color::Foreground, bg, flags::BOLD);
             if *name == now {
                 c.put(r, name_end + 1..end, mark, crate::tui::GREEN, bg, flags::BOLD);
             }
@@ -900,6 +925,61 @@ mod tests {
     }
 
     #[test]
+    fn working_indicators_animate_in_place_until_one_is_chosen() {
+        use subline_terminal_proto::activity::Motion;
+
+        let (mut s, path) = page("");
+        choose(&mut s, "ui.activity_style");
+        s.act(Hit::Edit);
+        for frame in [Motion::default(), Motion::at(crate::view::TICK)] {
+            s.begin_frame(Some(frame));
+            let (lines, c) = rows_of(&s, 40, 24);
+            for (i, style) in MotionStyle::ALL.into_iter().enumerate() {
+                let row = 3 + i * 2;
+                assert_eq!(width(style.glyph(frame)), 1);
+                assert!(lines[row].contains(&format!("{} {}", style.glyph(frame), style.key())), "{lines:#?}");
+                assert_eq!(c.at(row, 3), Some(Hit::Theme(i)));
+                assert!(lines[row].contains(&style.frames().join(" ")));
+                assert_eq!(c.at(row, 14 + frame.index() * 2), Some(Hit::Theme(i)));
+            }
+            assert!(s.motion_shown());
+        }
+        assert_eq!(s.act(Hit::Theme(1)), None);
+        assert!(!path.exists());
+        assert_eq!(s.act(Hit::Edit), Some(crate::settings::Done::Written));
+        let saved = config::Config::parse(&std::fs::read_to_string(path).unwrap()).0;
+        assert_eq!(saved.ui_activity_style, MotionStyle::ALL[1]);
+        let next = Motion::at(crate::view::TICK);
+        s.begin_frame(Some(next));
+        let sample = format!("{} {}", saved.ui_activity_style.glyph(next), saved.ui_activity_style.key());
+        assert!(rows_of(&s, 80, 24).0.iter().any(|line| line.contains(&sample)));
+        assert!(s.motion_shown());
+        choose(&mut s, "ui.motion");
+        s.begin_frame(Some(next));
+        rows_of(&s, 80, 24);
+        assert!(!s.motion_shown());
+    }
+
+    #[test]
+    fn disabling_motion_keeps_the_gallery_still_and_the_style_selectable() {
+        use subline_terminal_proto::activity::Motion;
+
+        let (mut s, _) = page("[ui]\nmotion = false\nactivity_style = 'Tide'\n");
+        choose(&mut s, "ui.activity_style");
+        s.act(Hit::Edit);
+        assert_eq!(s.gallery.as_ref().unwrap().chosen().as_deref(), Some("tide"));
+        s.begin_frame(None);
+        let still = rows_of(&s, 40, 24).0;
+        s.begin_frame(Some(Motion::at(crate::view::TICK)));
+        assert_eq!(still, rows_of(&s, 40, 24).0);
+        assert!(!s.motion_shown());
+        s.act(Hit::Back);
+        s.act(Hit::More);
+        assert_eq!(s.config.ui_activity_style, MotionStyle::ALL[2]);
+        assert!(!s.config.ui_motion);
+    }
+
+    #[test]
     fn narrow_edition_cards_keep_the_saved_mark_apart_from_the_candidate_and_its_sample() {
         let (mut s, _) = page("[editions.editorial]\nfont = 'Family'\nsize = 19\n");
         choose(&mut s, "ui.edition");
@@ -972,7 +1052,7 @@ mod tests {
             "{wide:#?}"
         );
         assert!(!wide.iter().any(|r| r.contains("── ") || r.contains("line_height")), "the chosen group's entries alone: {wide:#?}");
-        assert!(wide[3].contains(" 10 │"), "how many it has: {:?}", wide[3]);
+        assert!(wide[3].contains(&format!(" {} │", super::super::APPEARANCE.len())), "how many it has: {:?}", wide[3]);
         assert_eq!(c.at(6, 4), Some(Hit::Section(Section::Group(Group::Colors))));
     }
 
