@@ -135,6 +135,7 @@ h1, h2 { font-weight: 650; letter-spacing: -.01em; }
 .unseen-char { font: 600 .82em/1.2 var(--mono); color: var(--bg); background: var(--c1); border-radius: 3px; padding: 0 3px; margin: 0 1px; white-space: normal; unicode-bidi: isolate; }
 .ask-question { border: 0; padding: 0; min-width: 0; margin-top: 10px; }
 .ask-question legend { padding: 0; font-weight: 600; }
+.ask-question legend, .ask-option > span { white-space: pre-wrap; }
 .ask-header { color: var(--quiet); font-size: 13px; }
 .ask-several, .ask-all summary { color: var(--quiet); font-size: 13px; }
 .ask-all { margin-top: 12px; }

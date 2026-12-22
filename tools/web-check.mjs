@@ -276,12 +276,13 @@ async function cards(tab, id) {
   await gone();
 
   const questions = [
-    { question: "Which theme for the site?", header: "Theme", options: [{ label: "Paper", description: "Light, with a serif" }, { label: "Night", description: "Dark" }] },
+    { question: "Which theme for the site?\nIt is used on every page.", header: "Theme", options: [{ label: "Paper", description: "Light, with a serif" }, { label: "Night", description: "Dark" }] },
     { question: "Which pages?", multiSelect: true, options: [{ label: "Guide" }, { label: "Install" }, { label: "Design\u200b" }] },
   ];
   const question = hook(of, "AskUserQuestion", { questions });
   await tab.until("the questions", `document.querySelectorAll(".ask-question").length === 2`);
   await tab.picture("card-question-dark");
+  check("a question keeps its lines", await tab.js(`(() => { const e = document.querySelector(".ask-question legend"); return e.offsetHeight > 1.5 * parseFloat(getComputedStyle(e).fontSize) * 1.3; })()`));
   check("an option has nothing unseen", (await text("#ask-body")).includes("U+200B"));
   await end();
   await sleep(1000);
@@ -301,7 +302,7 @@ async function cards(tab, id) {
   await ready();
   await tab.tap("#ask-do");
   const { answers } = (await over(question)).updatedInput;
-  check("what was chosen and written is the answer", answers["Which theme for the site?"] === "Something in between" && answers["Which pages?"] === "Guide, Install");
+  check("what was chosen and written is the answer", answers["Which theme for the site?\nIt is used on every page."] === "Something in between" && answers["Which pages?"] === "Guide, Install");
   await gone();
   await tab.tap("#ask-over-close");
 
