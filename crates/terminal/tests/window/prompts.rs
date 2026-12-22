@@ -15,10 +15,14 @@ fn a_theme_chosen_redraws_the_open_prompts_keeping_the_line_typed() {
     win.until("told", |s| picker_rows(s).iter().any(|r| r.contains("세션 1개에 바로 적용")));
     // On to line (two rows), then minimal: no row of the old prompts is left.
     rig.chord(&[key::RIGHT]);
-    win.until("line", |s| Win::lines(s).iter().filter(|l| !l.is_empty()).count() == 2);
+    // The shell draws the prompt and then the line typed: a screen may come in between.
+    let drawn = |s: &serde_json::Value, rows: usize| {
+        let lines: Vec<String> = Win::lines(s).into_iter().filter(|l| !l.is_empty()).collect();
+        lines.len() == rows && lines[rows - 1].ends_with("echo kept")
+    };
+    win.until("line", |s| drawn(s, 2));
     rig.chord(&[key::RIGHT]);
-    let s = win.until("minimal", |s| Win::lines(s).iter().filter(|l| !l.is_empty()).count() == 1);
-    assert!(Win::lines(&s)[0].ends_with("echo kept"), "{:#?}", Win::lines(&s));
+    win.until("minimal", |s| drawn(s, 1));
     rig.chord(&[key::LEFT]);
     rig.chord(&[key::LEFT]);
     rig.chord(&[key::ESC]);
