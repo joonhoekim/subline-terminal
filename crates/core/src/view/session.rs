@@ -65,6 +65,7 @@ impl View {
             Notice::Layouts(batch) => self.took(batch),
             Notice::Error(err) => self.refused(err, self.panes.focus),
             Notice::CommandEnded { name, command, status, ms } => self.command_ended(name, command, status, ms),
+            Notice::State { name, state, note, ran_ms, worker, .. } => self.state_told(None, name, (state, note), ran_ms, worker),
             Notice::Redrawn(done) => {
                 if let Some(page) = &mut self.page {
                     page.redrawn(done);
@@ -145,6 +146,7 @@ impl View {
                 self.refused(err, id);
             }
             Notice::CommandEnded { name, command, status, ms } => self.command_ended(name, command, status, ms),
+            Notice::State { name, state, note, ran_ms, worker, .. } => self.state_told(Some(id), name, (state, note), ran_ms, worker),
             Notice::Cwd(cwd) => self.cwd_came(id, cwd),
             Notice::Notify { title, body } => self.notify(id, title, body),
             Notice::Bell => self.notify(id, String::new(), lang::t().bell.into()),
@@ -191,6 +193,27 @@ impl View {
                 Some(code) => format!("✕ {code}"),
             };
             self.shared.out.push(Effect::Notify { title: name, body: format!("{command} · {how} · {}", took(ms)) });
+        }
+    }
+
+    /// Session `name`, which pane `pane` shows when one does, came to a state and stayed there,
+    /// nobody looking at it: told as the settings say.
+    fn state_told(&mut self, pane: Option<PaneId>, name: String, (state, note): (Activity, String), ran_ms: Option<u64>, worker: bool) {
+        let config = &self.shared.config;
+        if (worker && !config.notify_workers) || !config.notify_states.tells(state, ran_ms, (config.done_after as f64 * 1000.0) as u64) {
+            return;
+        }
+        let what = match state {
+            Activity::Waiting => lang::t().state_waiting,
+            Activity::Error => lang::t().state_error,
+            _ => lang::t().state_done,
+        };
+        let ran = ran_ms.filter(|_| state != Activity::Waiting).map(took);
+        let body: Vec<String> = [Some(what.to_owned()), ran, Some(note).filter(|n| !n.is_empty())].into_iter().flatten().collect();
+        let body = body.join(" · ");
+        match pane {
+            Some(id) => self.notify(id, name, body),
+            None => self.shared.out.push(Effect::Notify { title: name, body }),
         }
     }
 

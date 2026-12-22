@@ -7,6 +7,8 @@ use std::sync::{
 };
 
 use alacritty_terminal::{Term, grid::Dimensions, term::TermMode};
+#[cfg(doc)]
+use subline_terminal_proto::Request;
 use subline_terminal_proto::{Notice, Size};
 
 use super::Daemon;
@@ -90,6 +92,8 @@ pub(super) struct Client {
     pub(super) size: Option<Size>,
     /// It is sent the sessions whenever they change.
     pub(super) subscribed: bool,
+    /// It is a window's, and puts notifications up for the user ([`Request::Notifies`]).
+    pub(super) notifies: bool,
     /// It is sent what passes between sessions ([`Notice::Passed`]).
     pub(super) events: bool,
     /// Set once it asks for the events: its notices are not left to wait without end
@@ -131,6 +135,7 @@ impl Daemon {
             env: None,
             size: None,
             subscribed: false,
+            notifies: false,
             events: false,
             paced,
             focused: false,

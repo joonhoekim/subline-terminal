@@ -3,6 +3,7 @@
 //! to it gets the screen it looks at and sends what is typed.
 
 mod answers;
+mod attention;
 mod daemon;
 mod draft;
 mod dump;

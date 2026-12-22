@@ -23,6 +23,7 @@ pub mod paths;
 pub mod program;
 pub mod relay;
 pub mod remote;
+pub mod settings;
 pub mod shell_integration;
 pub mod web_wait;
 mod wire;

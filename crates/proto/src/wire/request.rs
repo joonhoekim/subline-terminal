@@ -29,7 +29,7 @@ pub enum Request {
     /// The sessions, answered with [`Notice::Sessions`].
     List,
     /// The sessions sent now and again whenever they change (made, ended, renamed, titled,
-    /// attached, output unseen, a bell), and notifications of sessions no window shows.
+    /// attached, output unseen, a bell).
     Subscribe,
     /// Every session's prompt drawn again now, where the shell can (the prompt theme changed):
     /// answered with [`Notice::Redrawn`].
@@ -115,6 +115,10 @@ pub enum Request {
     Lock { name: String, token: u64, session: Option<SessionId>, pid: u32, command: String },
     /// The locks held, answered with [`Notice::Locks`].
     Locks,
+    /// This client is a window's: it puts notifications up for the user. Of the clients that
+    /// said so, one alone is told of each ([`Notice::State`], [`Notice::Elsewhere`],
+    /// [`Notice::CommandEnded`]), and a parent it gives a session is the user's doing.
+    Notifies,
 }
 
 impl Request {

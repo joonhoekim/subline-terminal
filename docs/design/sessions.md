@@ -87,7 +87,7 @@ There is a hot restart so that sessions are not lost when the daemon is replaced
 - When the window that is the owner detaches, the window that is left becomes the owner and the session takes that window's size.
 - When the session's size changes (the window that is the owner changed its size, another window became the owner, or the window that is the owner detached), the daemon sends the screen at the new size to the other windows that show the session at once. It does not wait for the program to draw again.
 - The bell, notifications, the clipboard and the notification that a long-running command ended also go only to the window that is the owner. When there is no owner, they go to every window that shows the session.
-- When no window shows the session, the bell stays as a mark in the list, and notifications and the notification that a command ended go to the clients subscribed to the list, with the session's name.
+- When no window shows the session, the bell stays as a mark in the list, and notifications and the notification that a command ended go to one window, the one opened last, with the session's name.
 - When a window is split, it is the pane in place of the window ([Panes](panes.md)).
 
 ## Environment and shell

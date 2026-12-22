@@ -1,0 +1,134 @@
+//! What of a session's state the user is to be told: that it came to wait, finished or failed,
+//! and stayed so for a moment.
+
+use std::time::Duration;
+
+use subline_terminal_proto::{Activity, activity::RANG_MS};
+
+/// How long a state lasts before it is told. A question answered at once and a turn that goes
+/// on are not told, and a notification the program sends for the same moment has come.
+const SETTLE_MS: u64 = RANG_MS;
+
+/// The states a session went through, as far as they decide what is told next.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Attention {
+    state: Option<Activity>,
+    /// Milliseconds since the Unix epoch the turn it is in began: its first busy since it was
+    /// last at rest.
+    turn: Option<u64>,
+    pending: Option<Moment>,
+}
+
+/// A state to be told.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Moment {
+    pub(crate) state: Activity,
+    /// Milliseconds since the Unix epoch it came to it.
+    pub(crate) since_ms: u64,
+    /// How long the turn that ended was, when its start was told.
+    pub(crate) ran_ms: Option<u64>,
+}
+
+impl Attention {
+    /// Of a session handed over in `state`, which it came to at `since_ms`: that was told by the
+    /// daemon before, unless it was still to settle.
+    #[cfg(unix)]
+    pub(crate) fn resumed(state: Option<Activity>, since_ms: u64) -> Self {
+        let mut attention = Self::default();
+        attention.moved(state, since_ms);
+        if crate::session::now_ms() >= since_ms.saturating_add(SETTLE_MS) {
+            attention.pending = None;
+        }
+        attention
+    }
+
+    /// The session's state is `state` at `now`: whether there is something new to tell.
+    pub(crate) fn moved(&mut self, state: Option<Activity>, now: u64) -> bool {
+        if state == self.state {
+            return false;
+        }
+        self.state = state;
+        self.pending = None;
+        match state {
+            Some(Activity::Busy) => {
+                self.turn.get_or_insert(now);
+            }
+            Some(state @ Activity::Waiting) => self.pending = Some(Moment { state, since_ms: now, ran_ms: None }),
+            Some(state @ (Activity::Done | Activity::Error)) => {
+                let ran_ms = self.turn.take().map(|began| now.saturating_sub(began));
+                self.pending = Some(Moment { state, since_ms: now, ran_ms });
+            }
+            Some(Activity::Idle) | None => self.turn = None,
+        }
+        self.pending.is_some()
+    }
+
+    /// What is to be told by `now`, once.
+    pub(crate) fn due(&mut self, now: u64) -> Option<Moment> {
+        self.pending.take_if(|p| now >= p.since_ms.saturating_add(SETTLE_MS))
+    }
+
+    /// How long from `now` until something is to be told, when nothing changes.
+    pub(crate) fn wait(&self, now: u64) -> Option<Duration> {
+        self.pending.map(|p| Duration::from_millis(p.since_ms.saturating_add(SETTLE_MS).saturating_sub(now)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use Activity::*;
+
+    use super::*;
+
+    fn told(attention: &mut Attention, now: u64) -> Option<(Activity, Option<u64>)> {
+        attention.due(now).map(|m| (m.state, m.ran_ms))
+    }
+
+    #[test]
+    fn a_state_that_lasts_is_told_once_and_one_that_passes_is_not() {
+        let mut a = Attention::default();
+        assert!(!a.moved(Some(Busy), 1000));
+        assert!(a.moved(Some(Waiting), 5000));
+        assert_eq!((told(&mut a, 5000 + SETTLE_MS - 1), a.wait(5000)), (None, Some(Duration::from_millis(SETTLE_MS))));
+        assert_eq!(told(&mut a, 5000 + SETTLE_MS), Some((Waiting, None)));
+        assert!(!a.moved(Some(Waiting), 9000), "it still waits");
+        assert_eq!((told(&mut a, 90_000), a.wait(90_000)), (None, None));
+        a.moved(Some(Busy), 10_000);
+        a.moved(Some(Waiting), 20_000);
+        a.moved(Some(Busy), 20_100);
+        assert_eq!(told(&mut a, 90_000), None, "answered at once");
+    }
+
+    #[test]
+    fn a_turn_is_from_its_first_busy_through_its_questions_to_its_end() {
+        let mut a = Attention::default();
+        a.moved(Some(Idle), 0);
+        a.moved(Some(Busy), 1000);
+        a.moved(Some(Waiting), 20_000);
+        a.moved(Some(Busy), 30_000);
+        a.moved(Some(Done), 41_000);
+        assert_eq!(told(&mut a, 50_000), Some((Done, Some(40_000))));
+        a.moved(Some(Idle), 60_000);
+        a.moved(Some(Busy), 70_000);
+        a.moved(Some(Error), 72_000);
+        assert_eq!(told(&mut a, 80_000), Some((Error, Some(2000))), "the next turn is another");
+        a.moved(None, 90_000);
+        a.moved(Some(Done), 91_000);
+        assert_eq!(told(&mut a, 99_000), Some((Done, None)), "a start nobody told");
+        a.moved(Some(Idle), 100_000);
+        assert_eq!(told(&mut a, 200_000), None, "rest is not told");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_state_told_before_a_hot_restart_is_not_told_again() {
+        let now = crate::session::now_ms();
+        let mut a = Attention::resumed(Some(Done), now - 60_000);
+        assert_eq!(told(&mut a, now + 60_000), None);
+        let mut a = Attention::resumed(Some(Waiting), now);
+        assert_eq!(told(&mut a, now + 60_000), Some((Waiting, None)), "still to settle");
+        let mut a = Attention::resumed(Some(Busy), now - 60_000);
+        a.moved(Some(Done), now);
+        assert_eq!(told(&mut a, now + 60_000), Some((Done, Some(60_000))), "the turn goes on");
+    }
+}

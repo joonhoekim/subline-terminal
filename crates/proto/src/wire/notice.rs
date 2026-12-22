@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(doc)]
 use super::{Act, Request};
 use super::{
-    Exit, LockInfo, Locker, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket,
+    Activity, Exit, LockInfo, Locker, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket,
     layout::{Place, WindowLayout},
 };
 
@@ -35,10 +35,10 @@ pub enum Notice {
     /// What [`Act::Peek`] saw of session `name`: the screen's `offset` is where it looked,
     /// clamped, and its `history` how far up it can look; None when there is no such session.
     Peek { name: String, screen: Option<Screen> },
-    /// A notification of a session no window shows (to subscribers).
+    /// A notification of a session no window shows (to one window, [`Request::Notifies`]).
     Elsewhere { name: String, title: String, body: String },
     /// A command the shell ran in session `name` ended after `ms` milliseconds (a second or
-    /// more): to the window that owns the session, or to subscribers when none shows it.
+    /// more): to the window that owns the session, or to one window when none shows it.
     CommandEnded { name: String, command: String, status: Option<i32>, ms: u64 },
 
     /// The connection shows session `name` from now on, or the session it shows has that name
@@ -107,6 +107,11 @@ pub enum Notice {
     Lock { name: String, held: bool, holder: Locker },
     /// The locks held, by name: the answer to [`Request::Locks`].
     Locks(Vec<LockInfo>),
+    /// Session `id` came to wait, finished or failed and stayed so for a moment, with nobody
+    /// looking at it: to one client that said [`Request::Notifies`], a pane that shows the
+    /// session when there is one, else a window's own connection. `ran_ms` is how long the turn
+    /// that ended was, when its start was told. A `worker` was started by another session.
+    State { id: SessionId, name: String, state: Activity, note: String, ran_ms: Option<u64>, worker: bool },
 }
 
 /// What passed from one session to another ([`Notice::Message`]).

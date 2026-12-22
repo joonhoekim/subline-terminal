@@ -29,6 +29,13 @@ impl Daemon {
         self.reply(client, Notice::Sessions(self.list()));
     }
 
+    /// The client is a window's.
+    pub(super) fn notifies(&mut self, client: ClientId) {
+        if let Some(c) = self.clients.get_mut(&client) {
+            c.notifies = true;
+        }
+    }
+
     /// The environment the sessions the client starts are given.
     pub(super) fn environment(&mut self, client: ClientId, vars: &[Vec<u8>]) {
         if let Some(c) = self.clients.get_mut(&client) {

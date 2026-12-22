@@ -25,6 +25,7 @@ use std::path::PathBuf;
 use subline_terminal_proto::{
     activity::{MotionStyle, TextEffect},
     env::SessionEnv,
+    settings::{DONE_AFTER, States},
 };
 use toml::Value;
 
@@ -458,6 +459,24 @@ pub(crate) const KNOBS: &[Knob] = &[
         "Tells when a command of the shell ends that ran this long, while the window is not focused or shows another session (the shell marks commands with OSC 133); 0 never",
     ),
     knob(
+        "notify.states",
+        Kind::Choice { names: States::NAMES, get: |c| c.notify_states.name(), set: |c, name| States::named(name).map(|v| c.notify_states = v) },
+        "",
+        "Which states a session comes to are told in a notification, unless you are looking at it: off, none; waiting, that it waits for you; waiting-done, that it waits, finished or failed. A program that sends its own notification at that moment is not told of twice",
+    ),
+    knob(
+        "notify.done_after",
+        field!(Number 0.0, 3600.0, 5.0: done_after),
+        "s",
+        "A turn that finished sooner than this is not told; 0 tells of every one. A failure is told however short its turn was",
+    ),
+    knob(
+        "notify.workers",
+        field!(Bool: notify_workers),
+        "",
+        "The states of the sessions that another session started are told too. Off, only the session that started them hears of them",
+    ),
+    knob(
         "shell_integration.ssh",
         field!(Bool: ssh_integration),
         "",
@@ -628,6 +647,11 @@ pub struct Config {
     pub(crate) ssh_integration: bool,
     /// Seconds a command runs before its end is told; 0 never.
     pub(crate) command_after: f32,
+    /// The sessions' states the user is told of.
+    pub(crate) notify_states: States,
+    /// Seconds a turn takes before its end is told.
+    pub(crate) done_after: f32,
+    pub(crate) notify_workers: bool,
     /// Where a new window puts a new pane, and the shape the panes are retiled into.
     pub(crate) layout: Mode,
     pub(crate) auto_arrange: bool,
@@ -701,6 +725,9 @@ impl Default for Config {
             preview_lines: 2,
             simple: false,
             command_after: 30.0,
+            notify_states: States::default(),
+            done_after: DONE_AFTER,
+            notify_workers: false,
             ssh_integration: false,
             layout: Mode::Auto,
             auto_arrange: true,

@@ -53,6 +53,8 @@ pub(crate) enum Message {
     /// A hot restart was asked for: nothing of a program's, it only wakes the thread.
     #[cfg(unix)]
     HotRestart,
+    /// Something is to be done at a time the thread does not know of yet.
+    Wake,
 }
 
 pub(crate) type Events = mpsc::Sender<Message>;

@@ -80,6 +80,9 @@ impl Daemon {
             return self.reply(by, Notice::Shown { id, result: Err(format!("no session {of} to show {name} beside")) });
         };
         if self.parent_if_it_can(id, of) {
+            if let Some(s) = self.session_mut(id) {
+                s.started_by_session = true;
+            }
             self.list_changed();
         }
         let Some(window) = self.beside_window(of) else {

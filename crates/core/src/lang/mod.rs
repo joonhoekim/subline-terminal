@@ -72,6 +72,10 @@ pub struct Words {
     pub(crate) new_output: &'static str,
     pub(crate) picker_title: &'static str,
     pub(crate) bell: &'static str,
+    /// What a notification says a session came to.
+    pub(crate) state_waiting: &'static str,
+    pub(crate) state_done: &'static str,
+    pub(crate) state_error: &'static str,
     pub(crate) find_none: &'static str,
     pub(crate) find_label: fn(&str, &str) -> String,
     pub(crate) find_older: &'static str,

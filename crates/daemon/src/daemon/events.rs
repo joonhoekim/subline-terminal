@@ -71,14 +71,13 @@ impl Daemon {
         }
     }
 
-    /// To the window that owns session `id`; when no window shows it, `elsewhere` to the
-    /// clients that subscribed.
-    fn tell_owner_or_subscribers(&self, id: SessionId, notice: Notice, elsewhere: Notice) {
+    /// To the window that owns session `id`; when nothing shows it, `elsewhere` to one window.
+    fn tell_owner_or_window(&self, id: SessionId, notice: Notice, elsewhere: Notice) {
         if self.attached(id) > 0 {
             return self.tell_owner(id, notice);
         }
-        for c in self.clients.values().filter(|c| c.subscribed) {
-            let _ = c.out.send(elsewhere.clone());
+        if let Some(window) = self.window() {
+            self.reply(window, elsewhere);
         }
     }
 
@@ -120,8 +119,13 @@ impl Daemon {
     /// it rang.
     fn rang(&mut self, id: SessionId) {
         let attached = self.attached(id);
+        let heard = self.heard(id);
+        self.state_moved(id);
         let Some(s) = self.session_mut(id) else { return };
         s.notified_ms = now_ms();
+        if heard {
+            s.told_itself_ms = s.notified_ms;
+        }
         if attached == 0 {
             s.bell = true;
         } else {
@@ -176,14 +180,19 @@ impl Daemon {
     }
 
     /// A notification the program asked for: to the owner's window, or, with no window showing
-    /// the session, to the subscribers with the session's name.
+    /// the session, to one window with the session's name.
     fn notified(&mut self, id: SessionId, title: String, body: String) {
+        let heard = self.heard(id) || (self.attached(id) == 0 && self.window().is_some());
+        self.state_moved(id);
         let Some(s) = self.session_mut(id) else { return };
         s.notified_ms = now_ms();
+        if heard {
+            s.told_itself_ms = s.notified_ms;
+        }
         let name = s.name.clone();
         self.list_changed();
         let elsewhere = Notice::Elsewhere { name, title: title.clone(), body: body.clone() };
-        self.tell_owner_or_subscribers(id, Notice::Notify { title, body }, elsewhere);
+        self.tell_owner_or_window(id, Notice::Notify { title, body }, elsewhere);
     }
 
     /// One of the modes kept here ([`scan::MODES`]) set or reset; a program that asks to be
@@ -230,7 +239,7 @@ impl Daemon {
     }
 
     /// A command the shell ran ended after `ms`: told when it ran long enough for a window to
-    /// tell of, to the owner's window or, with no window showing the session, the subscribers.
+    /// tell of, to the owner's window or, with none showing the session, to one window.
     fn command_ended(&mut self, id: SessionId, status: Option<i32>, ms: u64) {
         if ms < 1000 {
             return;
@@ -238,7 +247,7 @@ impl Daemon {
         let Some(s) = self.session(id) else { return };
         let command = text::history(&s.program.term.lock(), text::Lines::Rows).into_iter().next().map(|c| c.text).unwrap_or_default();
         let notice = Notice::CommandEnded { name: s.name.clone(), command, status, ms };
-        self.tell_owner_or_subscribers(id, notice.clone(), notice);
+        self.tell_owner_or_window(id, notice.clone(), notice);
     }
 
     fn told(&mut self, id: SessionId, told: scan::Told) {

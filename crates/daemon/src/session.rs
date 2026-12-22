@@ -4,16 +4,17 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use subline_terminal_proto::{self as proto, SessionInfo, Size};
 
+use crate::{
+    attention::Attention,
+    ids::{ClientId, SessionId},
+    program::Program,
+    pty, text,
+};
 #[cfg(unix)]
 use crate::{
     hot_restart::{SavedSession, SavedTold},
     ids::Source,
     program::Events,
-};
-use crate::{
-    ids::{ClientId, SessionId},
-    program::Program,
-    pty, text,
 };
 
 /// A session. What is here stays when its program is replaced; what goes with the program is
@@ -47,8 +48,15 @@ pub(crate) struct Session {
     pub(crate) active_ms: u64,
     /// When it last rang or asked for a notification.
     pub(crate) notified_ms: u64,
+    /// When it last put something up for the user itself: a notification, or a bell a window
+    /// showing it rang.
+    pub(crate) told_itself_ms: u64,
     /// It rang while no window showed it.
     pub(crate) bell: bool,
+    /// Another session started it, not the user ([`Session::worker`]).
+    pub(crate) started_by_session: bool,
+    /// What of its state is to be told.
+    pub(crate) attention: Attention,
     /// The last lines of what its terminal shows ([`text::tail`]), as last looked.
     pub(crate) tail: Vec<String>,
     /// What others type waits while a client types.
@@ -90,7 +98,10 @@ impl Session {
             seen_ms: now_ms(),
             active_ms: now_ms(),
             notified_ms: 0,
+            told_itself_ms: 0,
             bell: false,
+            started_by_session: false,
+            attention: Attention::default(),
             tail: Vec::new(),
             hold: None,
             hook_ms: None,
@@ -149,6 +160,23 @@ impl Session {
         for (bytes, user) in self.hold.take().into_iter().flat_map(|hold| hold.kept) {
             self.program.typed(bytes, user);
         }
+    }
+
+    /// Another session started it and is there: that one hears of it, not the user.
+    pub(crate) fn worker(&self) -> bool {
+        self.started_by_session && self.parent.is_some()
+    }
+
+    /// What it does now, as its program told, else (of a program known as an agent) that it
+    /// waits, by its bell or notification. No guess says that it finished.
+    pub(crate) fn state(&self) -> Option<proto::Activity> {
+        let program = &self.program;
+        if let Some((status, _)) = &program.status {
+            return Some(status.state);
+        }
+        let agent = program.running() && program.front.name.as_deref().is_some_and(proto::activity::agent);
+        let rang = self.notified_ms > 0 && self.notified_ms.saturating_add(proto::activity::RANG_MS) >= self.active_ms;
+        (agent && rang).then_some(proto::Activity::Waiting)
     }
 
     /// As it is listed, `attached` windows showing it.
@@ -228,6 +256,7 @@ impl Session {
                 agents: self.agents.iter().map(|a| (a.transcript.clone(), a.resume.clone(), a.cwd.clone(), a.at_ms)).collect(),
             },
             shown: shown + self.awaited,
+            started_by_session: Some(self.started_by_session),
             program: self.program.saved(),
         }
     }
@@ -235,7 +264,8 @@ impl Session {
     /// The session an older daemon handed over, its program telling its events to `events`.
     /// Every field is taken by name, so that one added to [`SavedSession`] is not forgotten.
     pub(crate) fn taken_over(saved: SavedSession, events: &Events) -> Self {
-        let SavedSession { id, name, size, parent, cwd, active_ms, used_ms, seen_ms, notified_ms, bell, program, folded, told, shown } = saved;
+        let SavedSession { id, name, size, parent, cwd, active_ms, used_ms, seen_ms, notified_ms, bell, program, folded, told, shown, started_by_session } =
+            saved;
         let SavedTold { dir, said_ms, by, hook_ms, agents } = told;
         let id = SessionId(id);
         let mut program = Program::taken_over(Source::of(id), size, events, program);
@@ -246,6 +276,9 @@ impl Session {
         session.agents = agents.into_iter().map(|(transcript, resume, cwd, at_ms)| proto::Agent { transcript, resume, cwd, at_ms }).collect();
         (session.active_ms, session.used_ms, session.seen_ms, session.notified_ms) = (active_ms, used_ms, seen_ms, notified_ms);
         (session.bell, session.parent, session.folded, session.cwd) = (bell, parent.map(SessionId), folded, cwd);
+        // A build from before this was handed over did not tell who started it.
+        session.started_by_session = started_by_session.unwrap_or(session.parent.is_some());
+        session.attention = Attention::resumed(session.state(), session.program.told_by.1);
         session.look_at_tail();
         session
     }

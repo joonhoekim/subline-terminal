@@ -306,6 +306,12 @@ Selecting with the keyboard (Ctrl+Shift+Space): a selection cursor appears on th
 
 Telling when a command ends: when a command of the shell ends after taking longer than `notify.command_after` seconds (default 30, 0 turns it off), a notification is shown when the window has no focus or that session is not the focused pane's (the session's name, the command, the exit code, the time taken). It works only in sessions with the shell integration.
 
+Telling of sessions' states: when a session comes to wait for you, finishes or stops on an error, a notification is shown (the session's name, the state, the time taken, the note the program gave). It is not shown while you are looking at that session, and a program that sent its own notification at that moment is not told of twice.
+
+- `notify.states`: `off` (none), `waiting` (only when one waits for you), `waiting-done` (the default, also when one finished or stopped on an error).
+- `notify.done_after`: work that took less than this is not told when it finishes (seconds, default 30, 0 tells of all). An error is always told.
+- `notify.workers`: the states of sessions that another session started are told too (default `false`). Off, only the session that started them knows.
+
 At a shell or chat prompt that accepts bracketed paste, Shift+Enter pastes a single newline. Enter still submits the text. This also works in slc. On the alternate screen, only recognised chat programs get the paste. Programs that use the kitty keyboard protocol handle Shift+Enter themselves. Where bracketed paste is off, Shift+Enter can still act like Enter. Set `input.shift_enter_newline = false` to turn off the shortcut.
 
 Paste: when text of several rows is pasted into a program that has not turned bracketed paste on (each row may be run), the context line shows how many rows there are and the first row, and asks. Enter pastes and any other key stops it. `paste.confirm` changes it: `unbracketed` (default), `multiline` (always asks), `never`. Control characters other than tab and newline are not pasted. A middle click does not ask.
@@ -874,7 +880,7 @@ list-end = "Ctrl+X"       # the keys of each screen are here too
 - Supply the edition fonts separately: D2Coding for Classic, Iosevka and Baskerville for Editorial and Editorial Night, NeoDunggeunmo for Workstation and Gameboy, and GalmuriMono11 for Workstation Day. Silence, Garden and Instrument use Iosevka with Helvetica Neue, Georgia and Avenir Next respectively. Install them on the system or put the font files in `fonts` beside `config.toml` and restart the app. Missing fonts fall back to other families.
 - For a separate typeface for titles, press Enter at `ui.font`. The list includes proportional fonts. Press Enter to apply one or pick “Terminal grid” at the top to go back. `ui.scale` scales titles. In the `editorial` and `workstation` sidebars it scales all text relative to the sizes of that style.
 - `language`: `auto` (the default) looks at the first value there is of `LC_ALL`, `LC_MESSAGES` and `LANG`, in that order (ko, ja, and English for the rest). The settings' descriptions (`config schema`) and the words of the CLI are in English.
-- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `paste.confirm`, `hints.style`, `hints.color` (in their sections above).
+- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `paste.confirm`, `hints.style`, `hints.color` (in their sections above).
 
 ### Files and environment variables
 

@@ -213,6 +213,19 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 - When `claude` is in front, no status is told and no hook has ever told one, it says to try `hook claude --check`.
 - What told it, the group and the time the state became what it is come from the daemon with the list of sessions (`SessionInfo::told`). The time the state changed also decides whether [the last lines](#telling-the-last-lines) are drawn faint.
 
+## Telling the user of a status
+
+- When a session comes to waiting, done or error and stays so for 1.5 seconds, the daemon tells one window (`Notice::State`). When it is busy again before that, nothing is told. This keeps a question answered at once, and work that goes on right after a turn ends, from being told.
+- Only a told status is told, and a waiting guessed from the bell or notification of a program known as an agent. Output that stopped is no evidence that the work finished, so done is not guessed.
+- A turn's length is from the first busy after a rest to done or error. A waiting in between does not break the turn. A turn whose start was not told is sent with its length unknown, and the window takes it as not short.
+- Nothing is told when:
+  - a client that shows the session has the focus. The workbench `slc` does not tell its focus, so while the session that `slc` runs in has the focus, every session `slc` shows is taken as looked at.
+  - a window received a notification or bell that the program sent itself, from 1.5 seconds before the session came to the status until it is told.
+- One window is told. A window says on each of its connections that it is a client that puts notifications up (`Request::Notifies`). When panes show the session, the owner is told, else the pane used last; when none does, the window opened last.
+- A session that another session started (a worker) is sent marked as one, and the window puts it up only when `notify.workers` is on. It is a worker when a client other than the user's window set its parent. The session of a pane the user split has a parent too, but is not a worker. A session moved to the top in a window is no longer a worker.
+- The window decides by its own settings which statuses to put up (`notify.states`, `notify.done_after`). An error is on together with done, whatever the turn's length.
+- A status told before a hot restart is not told again by the new daemon.
+
 ## Claude Code hook
 
 `subline-terminal hook claude` takes a hook event of Claude Code on standard input and turns it into what `status`, `say` and `peers` do. How to set it up is in the [Guide](../guide.md).

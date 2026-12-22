@@ -1,5 +1,6 @@
 //! The sessions and the clients, and what a client's requests and a session's events do to them.
 
+mod attention;
 mod beside;
 mod clients;
 mod events;
@@ -212,6 +213,7 @@ impl Daemon {
     fn list_changed(&mut self) {
         self.pushed_ms = now_ms();
         self.stale = false;
+        self.states_moved();
         let list = self.list();
         for c in self.clients.values().filter(|c| c.subscribed) {
             let _ = c.out.send(Notice::Sessions(list.clone()));

@@ -46,7 +46,7 @@ impl View {
     pub(super) fn begin(&mut self) -> bool {
         let Some(start) = self.opening.unsent() else { return false };
         let size = self.grid_of(self.panes.focus);
-        self.conns.window.send(&Request::Subscribe);
+        self.subscribe();
         let cwd = self.cwd();
         let (request, next) = match (start, self.shared.config.start) {
             (Start::Last, _) => (None, Opening::AwaitingSessions(Then::Last)),
@@ -89,10 +89,19 @@ impl View {
         }
     }
 
+    /// The window's own connection is sent the list, and what the user is to be told of sessions
+    /// no pane shows.
+    fn subscribe(&mut self) {
+        if self.shared.notifies {
+            self.conns.window.send(&Request::Notifies);
+        }
+        self.conns.window.send(&Request::Subscribe);
+    }
+
     /// The window's connection opened again after the daemon went: what the daemon that went
     /// had not answered is asked of this one.
     pub(super) fn ask_again(&mut self) {
-        self.conns.window.send(&Request::Subscribe);
+        self.subscribe();
         if matches!(self.opening, Opening::AwaitingLayouts) {
             self.conns.window.send(&Request::TakeLayouts);
         }

@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use subline_terminal_proto::{self as proto, Act, Notice, Request, Screen, SessionId, Size, Ticket, env::SessionEnv};
+use subline_terminal_proto::{self as proto, Act, Activity, Notice, Request, Screen, SessionId, Size, Ticket, env::SessionEnv};
 
 use crate::{
     bindings, color_themes, config, context_menu, find,
@@ -131,6 +131,8 @@ struct Shown {
 /// output's scale, what the window is to do (in order, taken by `View::effects`), and whether a
 /// frame is wanted.
 struct Shared {
+    /// The window puts notifications up: not one inside another window, whose host does not.
+    notifies: bool,
     fonts: Fonts,
     config: config::Config,
     palette: Palette,
@@ -315,6 +317,7 @@ impl View {
         let mut fonts = Fonts::new(config.font.as_deref(), font_size, config.line_height);
         fonts.set_ui(config.ui_font.as_deref(), config.ui_scale);
         let mut shared = Shared {
+            notifies: true,
             fonts,
             palette: config.palette.clone(),
             scale: 1.0,
