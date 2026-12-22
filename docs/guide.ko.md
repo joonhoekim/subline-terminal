@@ -717,23 +717,33 @@ Claude Code용 `subline-terminal hook claude`는 표준 입력으로 hook의 JSO
 
 세션 밖이나 데몬이 없을 때는 아무것도 하지 않고 늘 성공으로 끝나므로, 다른 터미널에서 Claude Code를 써도 걸어 둘 수 있다.
 
-이 설정은 `subline-terminal hook claude --config`로도 찍는다.
+직접 붙이지 않아도 된다. `subline-terminal hook claude --install`이 바뀔 줄을 보여 주고, 확인을 받아 설정 파일에 넣는다. `--remove`는 넣은 것만 뺀다.
+
+```sh
+subline-terminal hook claude --install             # 바뀔 줄을 보여 주고 물은 뒤 넣는다
+subline-terminal hook claude --install --dry-run   # 보여 주기만 한다
+subline-terminal hook claude --remove              # 뺀다
+subline-terminal hook claude --config              # 위의 설정을 찍기만 한다
+```
+
+- 다른 hook, 주석, 줄바꿈은 그대로 남는다. 바꾸기 전의 파일은 옆에 `settings.json.before-subline-terminal`로 남는다. 나중에 내용이 다른 파일을 바꾸면 그 이름 뒤에 번호가 붙은 사본이 더 생기고, 먼저 만든 사본은 덮어쓰지 않는다.
+- 터미널이 아닌 곳에서는 묻지 못하므로 `--yes`를 줘야 바꾼다.
+- 이미 도는 에이전트는 다음에 시작할 때부터 hook을 부른다.
 
 hook이 있으면 Claude Code는 일하는 폴더(`dir`, 그래서 worktree로 옮겨 간 세션은 `peers`와 `kill --tree`에서 그 트리의 것이다)와 대화(`agents`)도 알린다. `subline-terminal hook claude --check`는 `~/.claude/settings.json`(`$CLAUDE_CONFIG_DIR`이 있으면 `$CLAUDE_CONFIG_DIR/settings.json`)이 위 이벤트 가운데 어느 것에서 hook을 부르지 않는지 찍고, 하나라도 빠지면 1로 끝난다.
 
 #### Codex, Gemini CLI, OpenCode
 
-Codex, Gemini CLI, OpenCode 2도 hook으로 상태, 프롬프트와 답변, 고친 파일, 대화를 알린다. `--config`가 설정에 더할 것과 둘 곳을 찍고, `--check`가 제대로 들어갔는지 본다. 둘 다 파일을 고치지 않는다.
+Codex, Gemini CLI, OpenCode 2도 hook으로 상태, 프롬프트와 답변, 고친 파일, 대화를 알린다. `--install`, `--remove`, `--check`, `--config`는 Claude Code의 것과 같다.
 
 ```sh
-subline-terminal hook codex --config            # ~/.codex/hooks.json에 더할 것
-subline-terminal hook gemini --config           # ~/.gemini/settings.json에 더할 것
-subline-terminal hook opencode --config | sh    # ~/.config/opencode/plugins/subline-terminal에 플러그인을 쓴다
+subline-terminal hook codex --install           # ~/.codex/hooks.json과 config.toml에 넣는다
+subline-terminal hook gemini --install          # ~/.gemini/settings.json에 넣는다
+subline-terminal hook opencode --install        # ~/.config/opencode/plugins/subline-terminal에 플러그인을 쓴다
 subline-terminal hook codex --check             # 다 들어갔으면 0으로 끝난다
 ```
 
-- 더한 것을 지우거나 플러그인 폴더를 지우면 되돌아간다.
-- Codex는 `~/.codex/config.toml`에 다음도 있어야 한다. 없으면 여러 창이 서버 하나를 함께 써서, 어느 세션의 일인지 몰라 아무것도 알리지 않는다. 다음에 시작할 때 Codex가 hook을 믿을지 묻는다.
+- Codex는 `~/.codex/config.toml`에 다음도 있어야 하고, `--install`이 함께 넣는다. 없으면 여러 창이 서버 하나를 함께 써서, 어느 세션의 일인지 몰라 아무것도 알리지 않는다. 다음에 시작할 때 Codex가 hook을 믿을지 묻는다.
 
   ```toml
   [features]
@@ -788,6 +798,7 @@ subline-terminal skill members                     # 다른 에이전트를 멤�
 subline-terminal skill tools                       # 세션과 함께 쓰기 좋은 다른 프로그램(에이전트가 필요할 때 읽는다)
 subline-terminal skill install                     # 이 머신에서 찾은 에이전트마다 설치한다
 subline-terminal skill install .claude/skills      # 준 폴더에 설치한다(.claude/skills/subline-terminal/SKILL.md)
+subline-terminal skill check                       # 설치한 것이 이 버전과 어디가 다른지 보여 준다
 subline-terminal skill update                      # 이미 설치한 것을 이 버전으로 바꾼다
 ```
 

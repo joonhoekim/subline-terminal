@@ -10,7 +10,9 @@ mod cli;
 mod platform;
 
 use cli::{
-    beside, daemon, events, here, hook, list, peers, sessions, status, wait,
+    beside,
+    change::Go,
+    daemon, events, here, hook, list, peers, sessions, status, wait,
     words::{BesideWords, Opt, beside_words, layout_words, new_words, options, warn_repeated},
 };
 use subline_terminal_core::{
@@ -143,6 +145,12 @@ The session a command runs in
   hook claude|codex|gemini|opencode           the agent's hook: tells the session's status
   hook claude|codex|gemini|opencode --config  prints what connects it, and where that goes
   hook claude|codex|gemini|opencode --check   whether the agent's settings have that
+  hook claude|codex|gemini|opencode --install [--yes | --dry-run]
+                                              puts it into the agent's settings, once the change
+                                              shown is confirmed; --yes does not ask, --dry-run
+                                              only shows it
+  hook claude|codex|gemini|opencode --remove [--yes | --dry-run]
+                                              takes it out again, the same way
 
 Another machine
   remote HOST [COMMAND...]                    COMMAND, or a window when none is given, on the
@@ -216,7 +224,9 @@ Settings and shells
   skill tools                                 what it has on programs that go well with sessions
   skill install [DIR]                         writes it as DIR/subline-terminal/SKILL.md;
                                               without DIR, for the agents found here
-  skill update                                writes it over the copies there
+  skill check                                 the copies there, and what differs in each from
+                                              this version's; ends with 1 when one does
+  skill update                                writes it over the copies that differ
 
 Help
   help, --help                                the commands, as here
@@ -427,6 +437,10 @@ fn main() {
             }
             (Some(agent), ["--config"]) => hook::setup::config(agent),
             (Some(agent), ["--check"]) => hook::setup::check(agent),
+            (Some(agent), [what @ ("--install" | "--remove"), rest @ ..]) => match Go::told(rest) {
+                Some(go) => hook::setup::install(agent, *what == "--install", go),
+                None => usage(&words),
+            },
             _ => usage(&words),
         },
         ["kill", rest @ ..] if rest.first() == Some(&"--tree") => match options(rest, &[Opt::value(&["--tree"])]).filter(|o| o.rest.is_empty()) {
@@ -515,6 +529,7 @@ fn main() {
             Ok(0)
         }
         ["skill", "install"] => cli::skill::install_for_agents().map(done),
+        ["skill", "check"] => cli::skill::check(),
         ["skill", "update"] => cli::skill::update().map(done),
         ["skill", "install", dir] => cli::skill::install(std::path::Path::new(dir)).map(done),
         ["logs"] => cli::logs::show(20).map(done),

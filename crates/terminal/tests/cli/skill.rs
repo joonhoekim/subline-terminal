@@ -166,6 +166,18 @@ fn an_update_replaces_the_earlier_copies_where_they_are_and_nothing_else() {
 }
 
 #[test]
+fn a_check_shows_what_an_update_would_change_and_writes_nothing() {
+    let home = Home::with_agents("cli-skill-check");
+    put(&home.0.join(".claude/skills"), SKILL);
+    assert!(home.skill("check", None).0);
+    let changed = SKILL.replacen("\n# ", "\nMy own line.\n# ", 1);
+    put(&home.0.join(".agents/skills"), &changed);
+    let (same, shown, _) = home.skill("check", None);
+    assert!(!same && shown.contains("as in this version") && shown.contains("- My own line."), "{shown}");
+    assert_eq!(home.read(".agents/skills"), Some(changed));
+}
+
+#[test]
 fn an_agent_the_skill_cannot_be_installed_for_does_not_keep_the_others_from_it() {
     let home = Home::with_agents("cli-skill-one-not");
     put(&home.0.join(".agents/skills"), EARLIER);

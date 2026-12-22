@@ -1,8 +1,8 @@
 //! The skill that teaches an agent these commands, in the Agent Skills format (a folder named
 //! as the skill with a `SKILL.md` in it): `skill` prints it, `skill members` its part on leading
 //! other agents and `skill tools` its part on other programs, `skill install` writes it into the
-//! folders the agents found read their skills from, or into one given, and `skill update` over
-//! the copies there.
+//! folders the agents found read their skills from, or into one given, `skill check` shows how
+//! the copies there differ from it, and `skill update` writes it over those.
 
 use std::path::{Path, PathBuf};
 
@@ -93,9 +93,9 @@ pub fn install_for_agents() -> Result<()> {
     every(folders, install)
 }
 
-/// Writes the skill over the copies of it in the folders agents read, those that differ from it.
-pub fn update() -> Result<()> {
-    let mut copies = Vec::new();
+/// The copies of the skill in the folders agents read: the folder of skills and the text.
+fn copies() -> Result<Vec<(PathBuf, String)>> {
+    let mut copies: Vec<(PathBuf, String)> = Vec::new();
     for skills in AGENTS.iter().map(|(_, _, skills)| skills).chain(ELSEWHERE) {
         let folder = at_home(skills)?;
         let text = std::fs::read_to_string(folder.join(NAME).join(FILE)).unwrap_or_default();
@@ -106,7 +106,29 @@ pub fn update() -> Result<()> {
     if copies.is_empty() {
         eprintln!("no agent has the skill: `subline-terminal skill install` gives it to those found");
     }
-    every(copies.into_iter().filter(|(_, text)| text != SKILL).map(|(folder, _)| folder).collect(), install)
+    Ok(copies)
+}
+
+/// `skill check`: a line for each copy, and what `skill update` would change in one that
+/// differs. 1 when one does. Nothing is written.
+pub fn check() -> Result<i32> {
+    let mut differs = false;
+    for (folder, text) in copies()? {
+        let file = folder.join(NAME).join(FILE);
+        if text == SKILL {
+            println!("{}: as in this version", file.display());
+        } else {
+            differs = true;
+            println!("{}: differs from this version's (subline-terminal skill update replaces it)", file.display());
+            print!("{}", super::change::diff(&text, SKILL));
+        }
+    }
+    Ok(i32::from(differs))
+}
+
+/// Writes the skill over the copies of it in the folders agents read, those that differ from it.
+pub fn update() -> Result<()> {
+    every(copies()?.into_iter().filter(|(_, text)| text != SKILL).map(|(folder, _)| folder).collect(), install)
 }
 
 /// Writes the skill as `DIR/subline-terminal/SKILL.md` and prints that path. A copy of this

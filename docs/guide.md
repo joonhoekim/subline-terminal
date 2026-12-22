@@ -717,23 +717,33 @@ Only an interactive Claude Code in the session's terminal tells its status throu
 
 Outside a session or without a daemon it does nothing and always ends with success, so it can stay set when Claude Code is used in another terminal.
 
-`subline-terminal hook claude --config` prints these settings too.
+There is no need to paste them. `subline-terminal hook claude --install` shows the lines that would change and puts them into the settings file once you confirm. `--remove` takes out only what was put in.
+
+```sh
+subline-terminal hook claude --install             # shows the change, asks, and makes it
+subline-terminal hook claude --install --dry-run   # only shows it
+subline-terminal hook claude --remove              # takes it out
+subline-terminal hook claude --config              # only prints the settings above
+```
+
+- Other hooks, comments and line breaks stay as they are. The file as it was is kept beside it as `settings.json.before-subline-terminal`. A later change of another text adds a copy with a number after that name, and no earlier copy is replaced.
+- Without a terminal nobody can be asked, so the change is made only with `--yes`.
+- An agent that runs already calls the hook from its next start on.
 
 With the hook, Claude Code also tells the folder it works in (`dir`, so a session that moved into a worktree is that tree's for `peers` and `kill --tree`) and its conversation (`agents`). `subline-terminal hook claude --check` says which of the events above `~/.claude/settings.json` (`$CLAUDE_CONFIG_DIR/settings.json` when it is set) does not call the hook, and ends with 1 when any is missing.
 
 #### Codex, Gemini CLI, OpenCode
 
-Codex, Gemini CLI and OpenCode 2 tell their status, the prompt and the answer, the files edited and the conversation through hooks too. `--config` prints what to add to the settings and where it goes, and `--check` says whether it is there. Neither changes a file.
+Codex, Gemini CLI and OpenCode 2 tell their status, the prompt and the answer, the files edited and the conversation through hooks too. `--install`, `--remove`, `--check` and `--config` are the same as for Claude Code.
 
 ```sh
-subline-terminal hook codex --config            # what to add to ~/.codex/hooks.json
-subline-terminal hook gemini --config           # what to add to ~/.gemini/settings.json
-subline-terminal hook opencode --config | sh    # writes the plugin to ~/.config/opencode/plugins/subline-terminal
+subline-terminal hook codex --install           # puts it into ~/.codex/hooks.json and config.toml
+subline-terminal hook gemini --install          # puts it into ~/.gemini/settings.json
+subline-terminal hook opencode --install        # writes the plugin to ~/.config/opencode/plugins/subline-terminal
 subline-terminal hook codex --check             # ends with 0 when all of it is there
 ```
 
-- To take it back, remove what you added, or the plugin's folder.
-- Codex needs this in `~/.codex/config.toml` too. Without it several windows share one server, which cannot tell which session an event is of, and nothing is told. Codex asks to trust the hooks when it starts next.
+- Codex needs this in `~/.codex/config.toml` too, and `--install` puts it in. Without it several windows share one server, which cannot tell which session an event is of, and nothing is told. Codex asks to trust the hooks when it starts next.
 
   ```toml
   [features]
@@ -788,6 +798,7 @@ subline-terminal skill members                     # on running other agents as 
 subline-terminal skill tools                       # on other programs that go well with sessions (the agent reads it when it needs to)
 subline-terminal skill install                     # installs it for each agent found on this machine
 subline-terminal skill install .claude/skills      # installs it in the folder given (.claude/skills/subline-terminal/SKILL.md)
+subline-terminal skill check                       # shows how what is installed differs from this version
 subline-terminal skill update                      # brings what is installed to this version
 ```
 
