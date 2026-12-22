@@ -462,6 +462,12 @@ pub(crate) const KNOBS: &[Knob] = &[
         "Asks before pasting text of more than one line (Enter pastes, any other key does not): unbracketed, when the program has not turned bracketed paste on and each line would run; multiline, always; never",
     ),
     knob(
+        "paste.strip_hidden",
+        field!(Bool: strip_hidden),
+        "",
+        "Take characters that show nothing out of what is pasted, and say how many there were: spaces without a width, turns of the writing direction, tags. What joined emoji and scripts such as Persian or Hindi need stays",
+    ),
+    knob(
         "remote.upload_limit",
         field!(Number 1.0, 4096.0, 50.0: upload_limit),
         "MB",
@@ -683,6 +689,7 @@ pub struct Config {
     pub(crate) start: StartOn,
     pub(crate) shift_enter_newline: bool,
     pub(crate) paste_confirm: PasteConfirm,
+    pub(crate) strip_hidden: bool,
     /// Mebibytes.
     pub(crate) upload_limit: f32,
     pub(crate) hint_style: hints::Style,
@@ -777,6 +784,7 @@ impl Default for Config {
             start: StartOn::Recent,
             shift_enter_newline: true,
             paste_confirm: PasteConfirm::Unbracketed,
+            strip_hidden: true,
             upload_limit: 100.0,
             hint_style: hints::Style::Box,
             hint_color: hints::Tint::Yellow,

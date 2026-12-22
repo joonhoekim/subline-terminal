@@ -14,6 +14,7 @@ use subline_terminal_proto::{self as proto, Act, Activity, Notice, Request, Scre
 use crate::{
     bindings, color_themes, config, context_menu, find,
     font::Fonts,
+    hidden,
     keys::{self, Key, Keysym, Modifiers},
     lang, links, mouse, opener,
     palette::{Palette, Rgb},

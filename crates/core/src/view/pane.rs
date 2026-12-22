@@ -141,8 +141,9 @@ pub(super) struct Pane {
     pub(super) upload: Option<super::uploads::Upload>,
     /// Something was typed and nothing of the session heard since.
     pub(super) unheard: bool,
-    /// Text of many lines waiting to be pasted, asked about along the bottom.
-    pub(super) pending_paste: Option<String>,
+    /// Text of many lines waiting to be pasted, asked about along the bottom, and how many
+    /// characters that show nothing were taken out of it.
+    pub(super) pending_paste: Option<(String, usize)>,
     /// The link the pointer is over, underlined, and the cell it was looked for at.
     pub(super) link_under: Option<links::Link>,
     pub(super) link_cell: Option<(usize, usize)>,

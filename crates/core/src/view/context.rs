@@ -167,9 +167,13 @@ impl View {
         let plain = |words: String, right: String| Context { words, right, tone: Tone::Plain, caret: None };
         match line {
             Line::Paste => {
-                let text = pane.pending_paste.as_deref().unwrap_or_default();
+                let (text, hidden) = pane.pending_paste.as_ref().map_or(("", 0), |(text, hidden)| (text.as_str(), *hidden));
                 let first = text.split('\r').find(|line| !line.trim().is_empty()).unwrap_or("").trim();
-                let words = format!("{} · {first}", (t.paste_ask)(text.trim_end_matches('\r').split('\r').count()));
+                let mut words = (t.paste_ask)(text.trim_end_matches('\r').split('\r').count());
+                if hidden > 0 {
+                    words += &format!(" · {}", (t.hidden_removed)(hidden));
+                }
+                let words = format!("{words} · {first}");
                 let right = lang::hints(&[(Some("⏎"), t.paste), (Some("Esc"), t.cancel)]);
                 Context { words, right, tone: Tone::Alarm, caret: None }
             }

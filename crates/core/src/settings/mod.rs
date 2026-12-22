@@ -74,6 +74,8 @@ pub(crate) enum Group {
     Start,
     Programs,
     Colors,
+    /// The text on the screen, the cursor, the wheel, selecting and pasting.
+    Terminal,
     Window,
     Prompt,
     Agents,
@@ -99,7 +101,8 @@ const APPEARANCE: &[&str] = &[
 ];
 
 impl Group {
-    const ALL: [Self; 9] = [Self::Appearance, Self::Start, Self::Programs, Self::Colors, Self::Window, Self::Prompt, Self::Agents, Self::Language, Self::Keys];
+    const ALL: [Self; 10] =
+        [Self::Appearance, Self::Start, Self::Programs, Self::Colors, Self::Terminal, Self::Window, Self::Prompt, Self::Agents, Self::Language, Self::Keys];
 
     /// The group the setting at `key` is listed in, by the table it is in.
     fn of(key: &str) -> Self {
@@ -109,7 +112,8 @@ impl Group {
         match key.split('.').next() {
             Some("keys") => Self::Keys,
             Some("colors") => Self::Colors,
-            Some("window" | "wrap" | "sessions" | "hints" | "panes") => Self::Window,
+            Some("text" | "cursor" | "wrap" | "scroll" | "selection" | "links" | "hints" | "input" | "paste") => Self::Terminal,
+            Some("window" | "sessions" | "panes") => Self::Window,
             Some("prompt") => Self::Prompt,
             Some("agents") => Self::Agents,
             Some("language") => Self::Language,
@@ -125,6 +129,7 @@ impl Group {
             Self::Programs => t().group_programs,
             Self::Appearance => t().group_appearance,
             Self::Colors => t().group_colors,
+            Self::Terminal => t().group_terminal,
             Self::Window => t().group_window,
             Self::Prompt => t().group_prompt,
             Self::Agents => t().group_agents,

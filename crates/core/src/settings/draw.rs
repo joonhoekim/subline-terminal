@@ -1151,9 +1151,9 @@ mod tests {
         for _ in 0..8 {
             key(&mut s, Keysym::Down, None, Modifiers::default());
         }
-        assert_eq!(s.chosen().map(|e| e.group), Some(Group::Window));
+        assert_eq!(s.chosen().map(|e| e.group), Some(Group::Terminal));
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers::default());
-        assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("prompt.theme"));
+        assert_eq!(s.chosen().map(|e| e.group), Some(Group::Window));
         key(&mut s, Keysym::Tab, Some("\t"), Modifiers { shift: true, ..Default::default() });
         key(&mut s, Keysym::ISO_Left_Tab, None, Modifiers { shift: true, ..Default::default() });
         assert_eq!(s.chosen().map(|e| e.key.as_str()), Some("colors.theme_light"));
