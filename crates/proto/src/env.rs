@@ -19,6 +19,8 @@ pub const SHELL_VAR: &str = "SUBLINE_TERMINAL_SHELL";
 /// - Claude Code's would tell the Claude Code in the session that it runs under another (as its
 ///   child, which keeps no transcript) and hand it the other's session, process and messaging
 ///   socket.
+/// - Codex's, Gemini CLI's and OpenCode's would tell a hook in the session that another agent's
+///   tool started it ([`AGENT_TOOL_VARS`]).
 /// - Orca's name the Orca agent, pane and workspace a process belongs to, and hand it that
 ///   agent's tokens: an `orca` command in the session would send and take that agent's mail, and
 ///   a Claude Code in it would report its status as that pane's (through the hooks Orca installs
@@ -29,7 +31,7 @@ pub const SHELL_VAR: &str = "SUBLINE_TERMINAL_SHELL";
 /// `ORCA_USER_DATA_PATH`, the Orca a command reaches (`ORCA_ENVIRONMENT`), and
 /// `ORCA_STRUCTURED_SESSION`, which names no agent and makes `orca` refuse to guess from the
 /// folder which Orca pane it speaks for.
-pub const RUN_VARS: [&str; 31] = [
+pub const RUN_VARS: [&str; 34] = [
     "AI_AGENT",
     "CLAUDECODE",
     "CLAUDE_CODE_CHILD_NOTES_DIR",
@@ -42,6 +44,9 @@ pub const RUN_VARS: [&str; 31] = [
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_EFFORT",
     "CLAUDE_PID",
+    "CODEX_THREAD_ID",
+    "GEMINI_CLI",
+    "OPENCODE_TERMINAL",
     "ORCA_ACP_DIRECT_MCP_AGENT",
     "ORCA_AGENT_LAUNCH",
     "ORCA_AGENT_LAUNCH_TOKEN",
@@ -62,6 +67,10 @@ pub const RUN_VARS: [&str; 31] = [
     "ORCA_WORKSPACE_ROOT",
     "ORCA_WORKTREE_ID",
 ];
+
+/// Of [`RUN_VARS`], what Claude Code, Codex, Gemini CLI and OpenCode set for the commands their
+/// tools run. A program that has one was started by an agent, not at the terminal.
+pub const AGENT_TOOL_VARS: [&str; 4] = ["CLAUDECODE", "CODEX_THREAD_ID", "GEMINI_CLI", "OPENCODE_TERMINAL"];
 
 /// The beginnings of the names of more of [`RUN_VARS`]: Orca's hook endpoint and token for a
 /// pane's agent, its agent teams, and the orchestration host the agent was started by.
@@ -185,9 +194,20 @@ mod tests {
 
     #[test]
     fn an_agents_identity_is_a_run_var_and_a_programs_settings_are_not() {
-        for name in ["CLAUDECODE", "ORCA_AGENT_SESSION_ID", "ORCA_TERMINAL_HANDLE", "ORCA_PANE_KEY", "ORCA_AGENT_HOOK_PORT", "ORCA_AGENT_TEAMS_SHIM_BIN"] {
+        for name in [
+            "CLAUDECODE",
+            "CODEX_THREAD_ID",
+            "GEMINI_CLI",
+            "OPENCODE_TERMINAL",
+            "ORCA_AGENT_SESSION_ID",
+            "ORCA_TERMINAL_HANDLE",
+            "ORCA_PANE_KEY",
+            "ORCA_AGENT_HOOK_PORT",
+            "ORCA_AGENT_TEAMS_SHIM_BIN",
+        ] {
             assert!(is_run_var(name), "{name}");
         }
+        assert!(AGENT_TOOL_VARS.iter().all(|v| is_run_var(v)));
         for name in [
             "CLAUDE_CODE_USE_BEDROCK",
             "ORCA_STRUCTURED_SESSION",

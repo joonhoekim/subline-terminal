@@ -282,6 +282,7 @@ pub(crate) static JA: Words = Words {
         "shell_integration.ssh" => "ssh にシェル統合",
         "agents.answers" => "待つエージェントに答える",
         "agents.drafts" => "送っていない文を守る",
+        "agents.hold_permissions" => "別の場所からエージェントに答える",
         "panes.layout" => "pane の配置",
         "panes.auto_arrange" => "pane を自動で整理",
         "panes.stack" => "stack の位置",

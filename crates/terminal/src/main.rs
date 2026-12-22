@@ -78,6 +78,9 @@ Sessions
                                               wait, fail or end; prints every one, also when
                                               the time runs out (then it ends with 124);
                                               --exit-code ends as the first ended program did
+  wait NAME --taken --since MARK [--timeout 1m]
+                                              waits until its program took the text sent at MARK;
+                                              an error when no hook tells what it takes
   events                                      a line of JSON for each session made, renamed,
                                               respawned, ended or gone, each change of status
                                               and each message between sessions, until stopped
@@ -111,8 +114,17 @@ The session a command runs in
   status clear                                takes that back
   say [TEXT...]                               the session's last line in the sidebar
   peers [--changed | --json]                  the other sessions in the same git work tree
-  hook claude                                 Claude Code's hook: tells the session's status
-  hook claude --check                         whether Claude Code's settings call it at every event
+  permissions [--json]                        what agents wait for that `answer` can answer
+                                              (with agents.hold_permissions on)
+  permissions --watch                         a line of JSON for each now, and as they come and go
+  answer ID allow                             answers request ID of `permissions`, once
+  answer ID always [N]                        allows it with the agent's own lasting choice N
+  answer ID deny [REASON]                     refuses it, telling the agent why
+  answer ID choose ANSWER...                  answers its questions, one ANSWER each: an option,
+                                              other words, or a JSON array of several options
+  hook claude|codex|gemini|opencode           the agent's hook: tells the session's status
+  hook claude|codex|gemini|opencode --config  prints what connects it, and where that goes
+  hook claude|codex|gemini|opencode --check   whether the agent's settings have that
 
 Another machine
   remote HOST [COMMAND...]                    COMMAND, or a window when none is given, on the
@@ -333,15 +345,25 @@ fn main() {
             Some(o) => cli::lock::locks(o.has("--json")).map(done),
             None => usage(&words),
         },
+        ["permissions", rest @ ..] => match options(rest, &[Opt::flag(&["--json"]), Opt::flag(&["--watch"])]).filter(|o| o.rest.is_empty()) {
+            Some(o) if o.has("--watch") => cli::permissions::watch(),
+            Some(o) => cli::permissions::list(o.has("--json")).map(done),
+            None => usage(&words),
+        },
+        ["answer", id, rest @ ..] => cli::permissions::answer(id, rest).map(done),
         #[cfg(unix)]
         ["claude", args @ ..] => cli::tmux::claude(args).map(done),
         #[cfg(not(unix))]
         ["claude", ..] => Err("subline-terminal claude is for macOS and Linux: on Windows, run claude in a session and its teammates in-process".into()),
-        ["hook", "claude"] => {
-            hook::run();
-            Ok(0)
-        }
-        ["hook", "claude", "--check"] => hook::check(),
+        ["hook", agent, rest @ ..] => match (hook::Agent::named(agent), rest) {
+            (Some(agent), []) => {
+                hook::run(agent);
+                Ok(0)
+            }
+            (Some(agent), ["--config"]) => hook::setup::config(agent),
+            (Some(agent), ["--check"]) => hook::setup::check(agent),
+            _ => usage(&words),
+        },
         ["kill", rest @ ..] if rest.first() == Some(&"--tree") => match options(rest, &[Opt::value(&["--tree"])]).filter(|o| o.rest.is_empty()) {
             Some(o) => sessions::kill_tree(o.value("--tree").unwrap_or_default()).map(done),
             None => usage(&words),
@@ -567,7 +589,9 @@ mod tests {
         assert_eq!(fault(&["status", "--of", "worker", "--why", "--since", "12"]), None);
         assert_eq!(fault(&["status", "busy", "--dir", "wt", "--transcript", "t.jsonl", "--resume", "claude --resume x"]), None);
         assert_eq!(fault(&["hook", "claude", "--check"]), None);
+        assert_eq!(fault(&["hook", "aider"]).as_deref(), Some("hook has no aider"));
         assert_eq!(fault(&["wait", "a", "b", "--for", "done", "--since", "$mark"]), None);
+        assert_eq!(fault(&["wait", "a", "--taken", "--since", "$mark"]), None);
         assert_eq!(fault(&["wait", "a", "b", "--all", "--timeout", "60m"]), None);
         assert_eq!(fault(&["send", "worker", "text", "--enter", "--mark"]), None);
 

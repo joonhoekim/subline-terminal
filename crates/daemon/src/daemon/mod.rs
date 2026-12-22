@@ -6,6 +6,7 @@ mod events;
 #[cfg(unix)]
 mod hot_restart;
 mod locks;
+mod permissions;
 mod requests;
 mod sessions;
 mod tree;
@@ -51,6 +52,7 @@ pub(crate) struct Daemon {
     /// The sessions asked to be shown beside another, until the window told answers.
     waiting: beside::Waiting,
     locks: crate::locks::Locks,
+    permissions: crate::permissions::Permissions,
     /// Until when the windows that showed a session before a hot restart are waited for
     /// (`Session::awaited`), milliseconds since the Unix epoch.
     awaited_until: Option<u64>,
@@ -74,6 +76,7 @@ impl Daemon {
             layouts: KeptLayouts::default(),
             waiting: beside::Waiting::default(),
             locks: crate::locks::Locks::default(),
+            permissions: crate::permissions::Permissions::default(),
             awaited_until: None,
         }
     }
@@ -158,7 +161,8 @@ impl Daemon {
     }
 
     fn list(&self) -> Vec<SessionInfo> {
-        let info = |s: &Session| SessionInfo { locks: self.locks.of_session(s.id), ..s.info(self.attached(s.id)) };
+        let info =
+            |s: &Session| SessionInfo { locks: self.locks.of_session(s.id), permissions: self.permissions.of_session(s.id), ..s.info(self.attached(s.id)) };
         self.sessions.iter().map(info).collect()
     }
 

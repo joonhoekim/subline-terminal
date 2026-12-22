@@ -63,6 +63,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Why the status of other sessions is so (what told it, the guessing rule, whether it is after MARK) | `subline-terminal status --of NAME... --why [--since MARK]` |
 | The other sessions working in the same git work tree | `subline-terminal peers [--json]` |
 | Waiting for one of several sessions (with `--all`, all of them) to come to a status | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m] [--exit-code]` |
+| Waiting until the program took the text sent (needs the agent's hook) | `subline-terminal wait NAME --taken --since MARK [--timeout 1m]` |
 | A line of JSON each time a session is made or ends, a status changes or a message passes between sessions | `subline-terminal events` |
 | Ending a session | `subline-terminal kill NAME` |
 | Ending every session of a git work tree (those whose folder or folder told to work in is in the one PATH is in; prints the names ended) | `subline-terminal kill --tree PATH` |
@@ -468,6 +469,24 @@ With `--mark`, it prints the time just before the text is typed (milliseconds si
 
 When an agent that another agent started stops at a permission or a question, the one that started it reads the screen and answers with `send`. To answer yourself, set `agents.answers = "user"` in the settings. A `send` called from another session then types nothing into a session that told it waits, and ends with an error ([What an agent is given](design/agents.md#answering-a-session-that-waits)).
 
+#### Answering a permission request from elsewhere
+
+When an agent stops at a permission or a question, it can be answered from elsewhere, without opening its session. Turn it on with `agents.hold_permissions = true` in the settings (the settings page has it too), and connect the [hook](#session-status-and-the-other-sessions-of-the-same-tree). It works with Claude Code and OpenCode 2.
+
+```sh
+subline-terminal permissions                          # the requests that wait for an answer, and what they ask
+subline-terminal permissions --json
+subline-terminal answer 12 allow                      # allows it this once
+subline-terminal answer 12 always 1                   # the first of the "always" choices the agent gives
+subline-terminal answer 12 deny "use make"            # refuses it and says why
+subline-terminal answer 14 choose Blue                # answers a question; as many answers as questions
+subline-terminal permissions --watch                  # a line of JSON as each request comes and goes
+```
+
+- The agent's own screen can still be answered. The first answer counts, and an `answer` after it is an error.
+- When nobody answers for 9 minutes 30 seconds the request is over, and only the agent's screen waits.
+- **Any program running as you can answer**, a session an agent started among them. `answer` is refused in the session that asks, and in every session with `agents.answers = "user"`, but that only guards against mistakes ([Who can answer](design/permissions.md#who-can-answer)).
+
 `send`, `ls` and `kill` do not start the daemon. Without a daemon `send` and `kill` end with an error and `ls --reports NAME` fails because the session is missing. Plain `ls` prints nothing (`ls --json` prints `[]`). When a daemon is running but cannot be talked to, `ls` ends with an error too (not an empty list).
 
 ### Seeing what passes between sessions
@@ -551,6 +570,8 @@ subline-terminal say                               # shows the end of the screen
 - `dir` is the folder the program told it works in with `status --dir` (the Claude Code hook: the hook's `cwd`). It is apart from the session's folder `cwd`, and is cleared with the told status.
 - `agents` are the agent conversations the program told with `status --transcript PATH --resume CMD` (the Claude Code hook: the transcript and `claude --resume <session_id>`): the last 5 distinct ones, the newest first, `[{ transcript, resume, cwd, at_ms }]`. They stay when the program is changed and through a hot restart. Use them to open an ended session's conversation again elsewhere.
 - `hook_ms` is the last time a hook told the status (`null` when never).
+- `taken_ms` is when a hook last told that a prompt was taken: 0 when none was yet, `null` when no hook has told of the program in front.
+- `permissions` has the numbers of the requests its agent holds for an answer ([below](#answering-a-permission-request-from-elsewhere)).
 - `progress` is the progress the program in front told (OSC 9;4: `cargo`, `systemd` and others): `{"state": "normal"|"error"|"indeterminate"|"paused", "percent": 0–100}`, or `null` when it tells none. In a window it shows as the bar at the topbar's bottom edge and as `40%` in the sidebar.
 - `program` is the name of the program in front (`null` when the shell is in front). In a session whose program was started with `run`, it is that program. It shows in the sidebar and the topbar too. It is read again every time output comes to the session, so when a program becomes another program with `exec`, the name follows.
 - `tree` is the git work tree of the session's folder (of `dir` when there is one), `repo` that repository's git folder, and `branch` that tree's branch. Another worktree of the same repository has a different `tree` and the same `repo`.
@@ -566,6 +587,7 @@ subline-terminal say                               # shows the end of the screen
 - `wait NAME... --all` ends when all are done or idle (with `--for`, at its statuses), or when any is waiting, error or ended. It prints a line for every session named with its status now, also when the time runs out.
 - `wait` guesses a session that tells no status from its output: busy when there was output within 3 seconds, and idle otherwise. It is the same when the shell is in front. So for a shell that has just started, or the session of a shell that has just written, `wait --for idle` waits until the output stops, though `status --of` has it as idle. For a session whose program was started with `run`, the two are the same.
 - `wait --since MARK` counts only a status reached after MARK. MARK is what `send --mark` printed. A told status counts when it was told at MARK or later, a guessed one when there was output at MARK or later (`ended` always counts). Use it to wait for a session to finish the work sent to it. The session has to be at rest when the work is sent.
+- `wait NAME --taken --since MARK` waits until the program takes a prompt after MARK. It goes only by what the agent's hook tells, so for a program without one it ends with `cannot be confirmed`. Slash commands such as `/compact` fire no hook and are not confirmed ([Whether the program took what was sent](design/status.md#whether-the-program-took-what-was-sent)).
 
   ```sh
   mark=$(subline-terminal send agent 'review the changes in src/auth' --enter --mark)
@@ -596,6 +618,7 @@ Only an interactive Claude Code in the session's terminal tells its status throu
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "PreToolUse": [{ "matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "PostToolUse": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "PostToolUseFailure": [{ "matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "Notification": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
@@ -608,7 +631,30 @@ Only an interactive Claude Code in the session's terminal tells its status throu
 
 Outside a session or without a daemon it does nothing and always ends with success, so it can stay set when Claude Code is used in another terminal.
 
+`subline-terminal hook claude --config` prints these settings too.
+
 With the hook, Claude Code also tells the folder it works in (`dir`, so a session that moved into a worktree is that tree's for `peers` and `kill --tree`) and its conversation (`agents`). `subline-terminal hook claude --check` says which of the events above `~/.claude/settings.json` (`$CLAUDE_CONFIG_DIR/settings.json` when it is set) does not call the hook, and ends with 1 when any is missing.
+
+#### Codex, Gemini CLI, OpenCode
+
+Codex, Gemini CLI and OpenCode 2 tell their status, the prompt and the answer, the files edited and the conversation through hooks too. `--config` prints what to add to the settings and where it goes, and `--check` says whether it is there. Neither changes a file.
+
+```sh
+subline-terminal hook codex --config            # what to add to ~/.codex/hooks.json
+subline-terminal hook gemini --config           # what to add to ~/.gemini/settings.json
+subline-terminal hook opencode --config | sh    # writes the plugin to ~/.config/opencode/plugins/subline-terminal
+subline-terminal hook codex --check             # ends with 0 when all of it is there
+```
+
+- To take it back, remove what you added, or the plugin's folder.
+- Codex needs this in `~/.codex/config.toml` too. Without it several windows share one server, which cannot tell which session an event is of, and nothing is told. Codex asks to trust the hooks when it starts next.
+
+  ```toml
+  [features]
+  daemon_auto_start = false
+  ```
+- When you dismiss a permission of Gemini CLI with Esc, the session shows as `waiting` until the next prompt.
+- Start OpenCode again after writing the plugin. OpenCode 1 is not supported.
 
 ### Locks on shared resources
 

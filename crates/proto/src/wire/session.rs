@@ -101,6 +101,47 @@ pub struct SessionInfo {
     /// The locks its programs hold or wait for (`subline-terminal lock`), in the order they
     /// asked.
     pub locks: Vec<SessionLock>,
+    /// The requests its agent holds for an answer ([`Pending::id`]), the oldest first.
+    pub permissions: Vec<u64>,
+    /// Milliseconds since the Unix epoch a hook last told that the program in front took a
+    /// prompt ([`Told::taken`]); 0 when it told of that program and of no prompt yet, none
+    /// while no hook has told of it: then what it took is not known.
+    pub taken_ms: Option<u64>,
+}
+
+impl SessionInfo {
+    /// A session nothing is known of but its number and name. A client's tests fill in what they
+    /// are about, and go on compiling when a field is added.
+    pub fn named(id: SessionId, name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            title: String::new(),
+            attached: 0,
+            ended: None,
+            active_ms: 0,
+            used_ms: 0,
+            unseen: false,
+            bell: false,
+            cwd: None,
+            program: None,
+            id,
+            status: None,
+            notified_ms: 0,
+            progress: None,
+            parent: None,
+            tail: Vec::new(),
+            folded: false,
+            pid: None,
+            dir: None,
+            said_ms: None,
+            told: None,
+            hook_ms: None,
+            agents: Vec::new(),
+            locks: Vec::new(),
+            permissions: Vec::new(),
+            taken_ms: None,
+        }
+    }
 }
 
 /// How many agent conversations a session keeps ([`SessionInfo::agents`]).
@@ -113,7 +154,7 @@ pub enum Teller {
     Command,
     /// The program's own report (OSC 7501).
     Report,
-    /// A hook of an agent (`hook claude`).
+    /// A hook of an agent (`subline-terminal hook`).
     Hook,
 }
 
@@ -163,12 +204,14 @@ pub struct Told {
     /// The conversation it runs, kept in [`SessionInfo::agents`]: its transcript and the
     /// command that opens it again, either or both.
     pub agent: Option<(Option<String>, Option<String>)>,
+    /// It took what was typed: a prompt, or a command that starts the conversation anew.
+    pub taken: bool,
 }
 
 impl Told {
     /// A status told by the `status` command, and nothing else.
     pub fn status(status: Option<(Activity, String)>) -> Self {
-        Self { status, by: Teller::Command, dir: None, agent: None }
+        Self { status, by: Teller::Command, dir: None, agent: None, taken: false }
     }
 }
 
@@ -258,9 +301,11 @@ mod tests {
             hook_ms: None,
             agents: Vec::new(),
             locks: Vec::new(),
+            permissions: vec![9],
+            taken_ms: Some(5),
         };
         let bytes = postcard::to_stdvec(&info).unwrap();
-        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1, 1, 7, 0, 0, 0, 0, 0, 0]), "{bytes:?}");
+        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1, 1, 7, 0, 0, 0, 0, 0, 0, 1, 9, 1, 5]), "{bytes:?}");
         assert_eq!(postcard::from_bytes::<SessionInfo>(&bytes).unwrap(), info);
     }
 }
