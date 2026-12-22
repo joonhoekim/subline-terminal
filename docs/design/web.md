@@ -21,7 +21,7 @@ It does not speak the daemon's protocol: it runs `subline-terminal`'s commands a
 | The screen and the scrollback | `capture '#ID' --json -n ROWS --watch` |
 | Text and Enter | `send '#ID' --file - --enter --no-wait` |
 | Keys | `send '#ID' --key KEY` |
-| The path of a file from the device | `send '#ID' --file - --paste --no-wait` |
+| The path of a file from the device | `send '#ID' --file - --paste` |
 | The largest file | `config get remote.upload_limit` |
 | What agents ask permission for | `permissions --watch` |
 | The answer to it | `permissions --json`, then `answer ID …` |
@@ -67,7 +67,7 @@ What is answered is what was shown. A request is sent to the page with a hash of
 A picture or another file goes to the server as the body of one request. The server keeps it and answers with its path. The page then types that path into the session as a paste, without Enter. It stands after what is in the input already, and nothing reaches an agent until the user sends it.
 
 - It is kept as a window's upload to another machine is ([A window on another machine](remote.md)), by the same code (`remote/upload.rs` in `crates/proto`): a folder of its own under the temporary folder (0700), the file 0600, removed after 7 days. Of its name only the last part is used. Control characters and those that show nothing or turn the direction of the text become `_`, and the path is quoted for a shell.
-- The place a picture was taken is removed before anything is written to the disk (`photo.rs` in `crates/proto`). JPEG, PNG and WebP are written anew with only what the picture is drawn from, its colour profile and, in a JPEG, which way up it is. In HEIC, AVIF, TIFF, MP4 and MOV the place is overwritten where it stands, as writing those anew needs all of their format. A picture of these kinds that cannot be read to its end is refused, as a place could be left in it.
+- The place a picture was taken is removed before anything is written to the disk (`photo.rs` in `crates/proto`). JPEG, PNG and WebP are written anew with only what the picture is drawn from, its colour profile and, in a JPEG, which way up it is. In HEIC, AVIF, TIFF, MP4 and MOV the place is overwritten where it stands, as writing those anew needs all of their format. In a TIFF the words of IPTC go too, as they can name the place. A picture of these kinds that cannot be read is refused, as a place could be left in it. A JPEG cut off among its pixels is kept as far as it goes, as nothing but pixels follows there.
 - What the picture shows stays, and so does a place written into it as text. Other kinds of file are kept as they are. The page says which of the two happened.
 - The file is in memory while this is done, so one is taken at a time, and none over 100 MB whatever the setting says.
 
