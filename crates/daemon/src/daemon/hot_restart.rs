@@ -96,7 +96,7 @@ impl Daemon {
     fn revive_readers(&mut self) {
         for s in &mut self.sessions {
             if let Err(err) = s.program.revive(&self.events) {
-                eprintln!("subline-terminald: reading session {} again: {err}", s.name);
+                crate::error(&format!("reading session {} again: {err}", s.name));
             }
         }
     }

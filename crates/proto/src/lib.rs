@@ -10,6 +10,7 @@
 //!   one of another build to become the client's own;
 //! - [`mod@env`]: the environment a client sends for the sessions it starts, and the variables that
 //!   mean something to both sides;
+//! - [`log`]: the private file each program writes its errors to;
 //! - [`program`]: a command line as its words and a program found on PATH, by the one rule both
 //!   sides read the settings' and the requests' commands with;
 //! - [`shell_integration`]: the scripts the daemon gives the shells it starts, which the command
@@ -18,6 +19,7 @@
 pub mod activity;
 pub mod client;
 pub mod env;
+pub mod log;
 pub mod names;
 pub mod paths;
 pub mod program;

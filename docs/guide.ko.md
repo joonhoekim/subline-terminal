@@ -25,7 +25,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 - Cmd+Q나 마지막 창 닫기는 앱을 끝내고, 세션은 산다. 로그아웃과 재부팅에서 세션이 끝난다.
 - Finder에서 셸 스크립트(`.command`, `.sh` 등)를 subline-terminal로 열면 그 스크립트의 폴더에서 돌리는 창이 뜬다(파일 정보의 "다음으로 열기"에서 고른다). 끝난 뒤에도 창은 남는다.
 - Mission Control의 Ctrl+숫자가 켜져 있으면 Ctrl+1\~9는 창까지 오지 않는다(Cmd+1\~9를 쓴다).
-- Finder·Dock에서 띄운 앱의 stderr(panic의 backtrace 포함)는 `~/.local/state/subline-terminal/terminal.log`에 남는다. 1MB를 넘으면 `terminal.log.old`로 넘긴다.
+- Finder·Dock에서 띄운 앱의 stderr(panic의 자리와 backtrace 포함)는 `terminal.log`에 남는다(아래 "오류 로그"). 파일의 크기는 앱이 시작할 때만 본다.
 - macOS의 기본 셸 zsh에는 셸 연동이 없어서(아래 "셸 연동") 연동이 필요한 기능이 돌지 않는다. 그 기능을 쓰려면 `shell = "bash"`로 쓴다.
 
 ### Windows에서 알아 둘 것
@@ -38,6 +38,13 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 - Ctrl+클릭한 링크는 `http`·`https`·`mailto` 주소만 브라우저·메일 프로그램이 연다. 파일 링크와 설정 파일은 메모장에, 폴더는 탐색기에 열고, 프로그램은 실행하지 않는다.
 - 없는 것: 핫 리스타트, 알림 배너(작업 표시줄 단추가 깜박인다), 창의 투명도, `attach --here`, `subline-terminal claude`.
 - 실행 파일 옆이나 `PATH`에 `conpty.dll`과 `OpenConsole.exe`(Windows Terminal의 것)가 있으면 시스템의 conhost 대신 그것을 쓴다.
+
+### 오류 로그
+
+- 데몬과 창은 오류를 데몬 소켓이 있는 폴더의 파일에 쓴다(기본 `~/.local/state/subline-terminal`, Windows는 `%LOCALAPPDATA%\subline-terminal`). 데몬은 `daemon.log`, 창은 `terminal.log`다. 1MB를 넘으면 `.old`를 붙인 파일로 넘기고, 그 전의 것은 버린다.
+- `subline-terminal logs [-n LINES]`: 두 파일의 경로와 마지막 LINES 행(기본 20)을 찍는다. 시각은 UTC다.
+- 무엇이 잘못됐는지와 panic이 난 자리만 쓴다. 터미널에 보이는 글, 입력한 글, 프롬프트는 쓰지 않는다. 실행 중에 만든 panic 메시지는 다루던 글을 인용할 수 있어서 파일에는 자리만 남기고, 메시지는 stderr에만 찍는다.
+- 디스크가 가득 찼거나 폴더에 쓸 수 없으면 로그만 남지 않고 프로그램은 계속 돈다.
 
 ## 활용
 
@@ -206,7 +213,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 - teammate는 각각 세션이고, 리더 세션 옆에 띄운 세션이다. 사이드바에서 리더 아래에 보인다(`ls --json`의 `parent`). 이름은 Claude Code가 정한 teammate 이름이다(겹치면 `-1`). 키는 리더에 남는다.
 - 리더를 보이는 창이 없거나 자리가 모자라 pane으로 보이지 못해도 teammate는 돈다. 사이드바에서 열 수 있다.
 - 리더는 그림(kitty 그래픽)을 그리지 않는다: Claude Code가 tmux 안이라고 여겨 passthrough를 묻고, 없다는 답을 받는다. 복사는 된다.
-- 이 `tmux`는 Claude Code가 부르는 명령만 안다. 모르는 명령은 1로 끝나고, 그 명령 줄이 상태 폴더의 `terminal.log`에 남는다. Claude Code를 새 버전으로 올린 뒤 teammate가 뜨지 않으면 거기를 본다.
+- 이 `tmux`는 Claude Code가 부르는 명령만 안다. 모르는 명령은 1로 끝나고, 그 명령과 옵션의 이름이 상태 폴더의 `terminal.log`에 남는다(나머지 낱말은 프롬프트일 수 있어 `…`로 쓴다). Claude Code를 새 버전으로 올린 뒤 teammate가 뜨지 않으면 거기를 본다.
 - Windows에는 없다. teammate는 in-process로 돈다.
 
 ### 사이드바

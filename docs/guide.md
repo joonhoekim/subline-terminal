@@ -25,7 +25,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 - Cmd+Q or closing the last window ends the app, and the sessions live on. Sessions end at logging out and at a reboot.
 - Opening a shell script (`.command`, `.sh` and so on) with subline-terminal in Finder opens a window that runs it in that script's folder (choose it under "Open with" in the file's info). The window stays after the script ends.
 - When Mission Control's Ctrl+number is on, Ctrl+1–9 does not reach the window (use Cmd+1–9).
-- The stderr of an app started from Finder or the Dock (a panic's backtrace included) is kept in `~/.local/state/subline-terminal/terminal.log`. Past 1MB it is moved to `terminal.log.old`.
+- The stderr of an app started from Finder or the Dock (a panic's place and backtrace included) is kept in `terminal.log` ("Error logs" below). The file's size is looked at only when the app starts.
 - zsh, the default shell of macOS, has no shell integration ("Shell integration" below), so the features that need the integration do not work. To use them, set `shell = "bash"`.
 
 ### What to know on Windows
@@ -38,6 +38,13 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 - Of the links that are Ctrl+clicked, only `http`, `https` and `mailto` addresses are opened by the browser and the mail program. File links and the settings file are opened in Notepad and folders in File Explorer, and programs are not run.
 - What is not there: hot restart, notification banners (the taskbar button flashes), the window's opacity, `attach --here`, `subline-terminal claude`.
 - When `conpty.dll` and `OpenConsole.exe` (Windows Terminal's) are beside the executable or on `PATH`, they are used in place of the system's conhost.
+
+### Error logs
+
+- The daemon and the windows write their errors to files in the folder of the daemon's socket (`~/.local/state/subline-terminal` by default, `%LOCALAPPDATA%\subline-terminal` on Windows): the daemon to `daemon.log`, the windows to `terminal.log`. Past 1MB a file is moved to the same name with `.old`, and the one before it is dropped.
+- `subline-terminal logs [-n LINES]`: prints the path of each and its last LINES lines (20 by default). The times are UTC.
+- Only what went wrong and the place of a panic are written, never what a terminal shows, typed text or prompts. A panic message put together at run time may quote the text being worked on, so the file has only its place, and the message goes to stderr alone.
+- When the disk is full or the folder cannot be written, only the log is missing: the program goes on.
 
 ## Using it
 
@@ -206,7 +213,7 @@ On macOS and Linux, when Claude Code is started in a session with `subline-termi
 - Each teammate is a session, and one started beside the leader's session. It shows in the sidebar under the leader (`parent` in `ls --json`). Its name is the teammate name Claude Code chose (`-1` when it is taken). The keys stay with the leader.
 - A teammate runs even when no window shows the leader or there is no room to show it as a pane. It can be opened in the sidebar.
 - The leader does not draw pictures (kitty graphics): Claude Code takes itself to be inside tmux and asks for passthrough, and gets the answer that there is none. Copying works.
-- This `tmux` knows only the commands Claude Code calls. A command it does not know ends with 1, and that command line is kept in `terminal.log` in the state folder. When teammates do not start after Claude Code is updated to a new version, look there.
+- This `tmux` knows only the commands Claude Code calls. A command it does not know ends with 1, and the names of the command and its options are kept in `terminal.log` in the state folder (the other words, which may be a prompt, as `…`). When teammates do not start after Claude Code is updated to a new version, look there.
 - Windows does not have it. Teammates run in-process.
 
 ### Sidebar

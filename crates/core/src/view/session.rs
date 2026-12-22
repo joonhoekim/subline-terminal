@@ -402,7 +402,7 @@ impl View {
         let Some((_, host)) = self.reaching.take() else { return };
         match self.remote_dialog() {
             Some(dialog) => {
-                eprintln!("subline-terminal: {}", (lang::t().machine_failed)(&host, &why));
+                crate::window::error(&(lang::t().machine_failed)(&host, &why));
                 dialog.reach = Some(Reach::Failed(host, why));
                 self.changed();
             }
@@ -494,7 +494,7 @@ impl View {
 
     /// No daemon to connect to: the window closes.
     fn gone(&mut self, err: std::io::Error) {
-        eprintln!("subline-terminal: the daemon went away: {err}");
+        crate::window::error(&format!("the daemon went away: {err}"));
         self.exit();
     }
 }

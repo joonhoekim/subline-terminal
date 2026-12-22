@@ -44,7 +44,13 @@ use crate::{
 #[cfg(unix)]
 use crate::sync::locked;
 
+/// What went wrong, on stderr and in the daemon's log: a window starts it with no stderr.
+fn error(words: &str) {
+    proto::log::error("subline-terminald", words);
+}
+
 fn main() {
+    proto::log::start(proto::paths::daemon_log());
     #[cfg(unix)]
     let args: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(unix)]
@@ -71,7 +77,7 @@ fn main() {
             Ok(Some(l)) => (None, l),
             Ok(None) => return,
             Err(err) => {
-                eprintln!("subline-terminald: {}: {err}", proto::paths::local_socket_path().display());
+                crate::error(&format!("{}: {err}", proto::paths::local_socket_path().display()));
                 std::process::exit(1);
             }
         },

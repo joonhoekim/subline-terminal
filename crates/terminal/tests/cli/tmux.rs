@@ -178,10 +178,10 @@ fn kill_pane_ends_the_session_with_the_panes_number_whatever_it_is_named_now() {
 #[test]
 fn a_tmux_command_there_is_not_is_refused_and_kept_in_the_log() {
     let daemon = start("tmux-unknown");
-    let unknown = leader(&daemon).run(&["new-session", "-d", "-s", "claude-swarm"]).unwrap_err();
+    let unknown = leader(&daemon).run(&["new-session", "-d", "-s", "claude-swarm", "a prompt", "--key=secret"]).unwrap_err();
     assert!(unknown.contains("unknown command: new-session"), "{unknown}");
     let log = std::fs::read_to_string(daemon.dir.join("terminal.log")).unwrap();
-    assert!(log.contains("tmux -S X new-session -d -s claude-swarm"), "{log}");
+    assert!(log.ends_with("not known as tmux: tmux -S … new-session -d -s … … --key\n"), "{log}");
 }
 
 /// Claude Code's own programs (its shell tool) have what `subline-terminal claude` gave it: the

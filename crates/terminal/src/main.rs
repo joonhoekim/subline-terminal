@@ -173,6 +173,8 @@ Settings and shells
                                               an HTML file or - for HTML from stdin
                                               --wait prints confirmed JSON for local HTML
   image FILE                                  draw an image here; - reads from stdin
+  logs [-n LINES]                             where the daemon and the windows write their errors,
+                                              and the last LINES of each, 20 when not given
   config schema                               every setting: what it is, its kind, its default
   config get KEY                              a setting's value, its default when not set
   config check [FILE]                         the warnings of a settings file
@@ -280,8 +282,9 @@ fn main() {
         warn_repeated(&run.repeated);
     }
     if let Some(start) = Start::from_words(&words) {
+        subline_terminal_core::window::start_log();
         if let Err(err) = platform::run(start) {
-            eprintln!("subline-terminal: {err}");
+            subline_terminal_core::window::error(&err.to_string());
             std::process::exit(1);
         }
         return;
@@ -457,6 +460,11 @@ fn main() {
         ["skill", "install"] => cli::skill::install_for_agents().map(done),
         ["skill", "update"] => cli::skill::update().map(done),
         ["skill", "install", dir] => cli::skill::install(std::path::Path::new(dir)).map(done),
+        ["logs"] => cli::logs::show(20).map(done),
+        ["logs", "-n", count] => match count.parse() {
+            Ok(count) => cli::logs::show(count).map(done),
+            Err(_) => usage(&words),
+        },
         ["config", "schema"] => {
             print!("{}", config::schema());
             Ok(0)

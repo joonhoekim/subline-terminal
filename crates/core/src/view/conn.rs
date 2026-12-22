@@ -112,7 +112,7 @@ impl Connector for Daemon {
 
     fn let_go(&self, host: &str) {
         if let Err(err) = proto::remote::let_go(host) {
-            eprintln!("subline-terminal: the connection to {host} is not let go: {err}");
+            crate::window::error(&format!("the connection to {host} is not let go: {err}"));
         }
     }
 
