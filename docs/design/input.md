@@ -115,7 +115,7 @@ A press of the pointer and a tap of a finger are taken by the first of the follo
 - With the mouse over it, a link is underlined. It is looked for again when the pointer goes to another cell, and the underline is removed when the screen changes. It is not drawn while selecting with the mouse.
 - While the program wants the mouse, the underline is drawn only when the pointer moves with Ctrl held.
 - Ctrl+click on a link opens the link even when the program wants the mouse. Ctrl+click where there is no link goes to the program.
-- In a pane that shows slc, Ctrl+click on a file path in the text goes to slc, which opens the file in a tab. The path belongs to the session shown inside slc, and only slc knows that session's folder. Addresses and OSC 8 links are opened by the window there too.
+- In a pane that shows slc, Ctrl+click on a file path in the text goes to slc, which opens the file in a tab, while slc says that it takes paths: it writes the hyperlink `slt-paths:` on a cell of its own while a terminal in it has the focus. Without that mark, as with an earlier slc, the window opens the path as anywhere else. The path belongs to the session shown inside slc, and only slc knows that session's folder. Addresses, OSC 8 links and the full path of a picture are opened by the window there too, as slc shows no pictures.
 - A URL and a path are read on across wrapped rows (the row's wrap mark is used). Up to 16 rows are joined upward and downward.
 
 ### Web buttons

@@ -85,12 +85,20 @@ fn ctrl_click_opens_a_link_where_the_program_takes_the_mouse_and_the_rest_goes_t
 
 #[cfg(unix)]
 #[test]
-fn a_path_ctrl_clicked_in_a_workbench_goes_to_it_and_an_address_opens() {
+fn a_path_ctrl_clicked_in_a_workbench_that_takes_it_goes_there_and_the_rest_opens() {
+    let picture = std::env::temp_dir().join(format!("slt-taken-{}.png", std::process::id()));
+    std::fs::write(&picture, "").unwrap();
+    let modes = Modes { mouse: true, sgr_mouse: true, mouse_motion: true, ..Modes::default() };
+    // The test's screen is 20 columns wide, so the picture's path goes on over several rows.
+    let letters: Vec<char> = picture.to_str().unwrap().chars().collect();
+    let wrapped: Vec<String> = letters.chunks(20).map(|row| row.iter().collect()).collect();
+    let rows: Vec<&str> = ["see https://x.org", "see /etc/hosts"].into_iter().chain(wrapped.iter().map(String::as_str)).collect();
     let mut rig = Rig::new(Start::New(None));
-    rig.attached(&["see https://x.org", "see /etc/hosts"], Modes { mouse: true, sgr_mouse: true, mouse_motion: true, ..Modes::default() });
+    rig.attached(&rows, modes);
     let l = rig.view.cell_grid();
     let point = |row: f32, col: f32| ((l.origin.0 + col * l.cell.0) as f64 / 2.0, (l.origin.1 + row * l.cell.1) as f64 / 2.0);
     let click = |rig: &mut Rig, at| {
+        rig.pointer(point(1.5, 0.5), Pointer::Motion);
         rig.pointer(at, Pointer::Motion);
         let lit = rig.view.pane().link_under.is_some();
         rig.inputs();
@@ -100,12 +108,21 @@ fn a_path_ctrl_clicked_in_a_workbench_goes_to_it_and_an_address_opens() {
         (lit, rig.inputs().len(), rig.view.effects().iter().any(|e| matches!(e, Effect::Open(_))))
     };
     rig.hold(Modifiers { ctrl: true, ..Modifiers::default() });
-    let (path, address) = (point(1.5, 5.5), point(0.5, 6.5));
+    let (path, address, image) = (point(1.5, 5.5), point(0.5, 6.5), point(2.5, 5.5));
     assert_eq!(click(&mut rig, path), (true, 0, true), "another program's path is the window's to open");
     rig.view.pane_mut().name = "slc-view-1".into();
-    rig.pointer(point(1.5, 0.5), Pointer::Motion);
+    assert_eq!(click(&mut rig, path), (true, 0, true), "an earlier workbench does not open paths");
+    let mut marked = screen(&rows, modes);
+    marked.links = vec![links::PATHS_TAKEN.into()];
+    marked.cells[0].link = Some(0);
+    for row in 2..rows.len() - 1 {
+        marked.cells[(row + 1) * 20 - 1].flags |= proto::flags::WRAPPED;
+    }
+    rig.notice(Notice::Screen(marked));
     assert_eq!(click(&mut rig, path), (false, 2, false), "the workbench hears the press and the release");
     assert_eq!(click(&mut rig, address), (true, 0, true));
+    assert_eq!(click(&mut rig, image), (true, 0, true), "the workbench shows no pictures");
+    std::fs::remove_file(&picture).unwrap();
 }
 
 #[test]

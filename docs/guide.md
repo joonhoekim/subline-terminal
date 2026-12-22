@@ -481,7 +481,7 @@ Ctrl+click (with a finger, a long press and [Open link]) opens text on the scree
   file = "code --goto {}:{line}:{col}"   # VS Code
   # file = "zed {}:{line}:{col}"
   ```
-- In slc, Ctrl+click on a file path opens the file in a tab of slc.
+- In a focused terminal of slc, Ctrl+click on a file path opens the file in a tab of slc.
 - In a session where `ssh` or `mosh` is running, it is not looked for in the session's folder (the text is another machine's).
 - Choosing with the keys (Ctrl+Shift+E, on macOS also Cmd+Shift+E): every link, file path and git hash (7–40 hexadecimal characters. Those that are digits only or letters only are left out) on the visible screen gets a letter label in the cell right before it and a box round it (at the start of a row, where there is no cell before it, the screen is pushed a cell or two to the right while the labels are there) (`a s d f g h j k l`, two letters past nine). Typing that letter opens links and paths and copies hashes. Typed with Shift it copies whatever it is (a path as its whole path). Any other key stops it. The shape is changed with `hints.style` (`box` a box, the default / `underline` an underline only / `label` the label only) and the colour with `hints.color` (`yellow` the default, `red`, `green`, `blue`, `magenta`, `cyan`: it follows that colour of the colour theme).
 

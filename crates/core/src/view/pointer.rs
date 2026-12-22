@@ -397,15 +397,15 @@ impl View {
         links::at(screen, self.cell_at(id, at)?, &self.ground(id), &|path| path.exists())
     }
 
-    /// The link a click at a surface point of pane `id` opens here. A file path written in a
-    /// workbench's pane is the workbench's: it knows the folder of the session shown there, and
-    /// opens the file in a tab.
+    /// The link a click at a surface point of pane `id` opens here. A file path in a workbench's
+    /// pane is the workbench's while it says so: it knows the folder of the session shown there,
+    /// and opens the file in a tab. It shows no pictures, so a picture's full path stays here.
     pub(super) fn link_clicked(&self, id: PaneId, at: (f64, f64)) -> Option<links::Link> {
-        if !self.slc_pane(id) {
+        let screen = self.panes.all[&id].screen.as_ref()?;
+        if !self.slc_pane(id) || !links::paths_taken(screen) {
             return self.link_at(id, at);
         }
-        let screen = self.panes.all[&id].screen.as_ref()?;
-        links::at(screen, self.cell_at(id, at)?, &links::Ground::default(), &|_| false)
+        links::at(screen, self.cell_at(id, at)?, &links::Ground::default(), &|path| proto::is_image_path(path) && path.is_file())
     }
 
     /// Where a path written in pane `id`'s session's text is looked for: its folder and the top

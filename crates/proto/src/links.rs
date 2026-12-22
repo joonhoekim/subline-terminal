@@ -8,6 +8,15 @@ use crate::{Cell, Screen, flags, is_image_path, local_image_url};
 
 const SCHEMES: &[&str] = &["https://", "http://", "file://", "ftp://", "mailto:"];
 
+/// The hyperlink a workbench writes on a cell of its own while Ctrl+click on a file path is its to
+/// answer. It leads nowhere. A workbench of an earlier version does not write it.
+pub const PATHS_TAKEN: &str = "slt-paths:";
+
+/// Whether the program showing `screen` opens the file paths on it by itself.
+pub fn paths_taken(screen: &Screen) -> bool {
+    screen.links.iter().any(|target| target == PATHS_TAKEN)
+}
+
 /// What may end an address written in the text but is more likely the sentence's.
 const TRAILING: &[char] = &['.', ',', ';', ':', '!', '?', '\'', '"', ')', ']', '}', '>'];
 
@@ -267,7 +276,7 @@ pub fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, exists: 
     let cells = screen.cells.get(row * cols..(row + 1) * cols)?;
     if let Some(i) = cells.get(col)?.link {
         let on = (0..cols).filter(|&c| cells[c].link == Some(i)).map(|c| (row, c)).collect();
-        return screen.links.get(i as usize).map(|target| Link { target: target.clone(), place: None, cells: on });
+        return screen.links.get(i as usize).filter(|target| *target != PATHS_TAKEN).map(|target| Link { target: target.clone(), place: None, cells: on });
     }
     let line = line_through(screen, row)?;
     // A wide character's second cell is its first.
@@ -413,7 +422,7 @@ pub fn spots(screen: &Screen, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -
                 continue;
             };
             let end = (col..cols).find(|&c| cells[c].link != Some(i)).unwrap_or(cols);
-            if let Some(target) = screen.links.get(i as usize) {
+            if let Some(target) = screen.links.get(i as usize).filter(|target| *target != PATHS_TAKEN) {
                 out.push(Spot::Link(Link { target: target.clone(), place: None, cells: (col..end).map(|c| (row, c)).collect() }));
             }
             col = end;
@@ -585,6 +594,17 @@ mod tests {
         assert_eq!(path("app/[id]/page.tsx", "id"), file("/r/app/[id]/page.tsx"), "brackets of the path's own, from inside them");
         assert_eq!(path("app/[id]/page.tsx", "page"), file("/r/app/[id]/page.tsx"));
         assert_eq!(path("src/main.r", "src"), None, "letters are never let go to find a file");
+    }
+
+    #[test]
+    fn a_workbenchs_mark_is_no_link() {
+        let mut s = text_screen("x y");
+        assert!(!paths_taken(&s));
+        s.links = vec![PATHS_TAKEN.into()];
+        s.cells[0].link = Some(0);
+        assert!(paths_taken(&s));
+        assert_eq!(at(&s, (0, 0), &Ground::default(), &|_| true), None);
+        assert_eq!(spots(&s, &Ground::default(), &|_| false), []);
     }
 
     #[cfg(unix)]
