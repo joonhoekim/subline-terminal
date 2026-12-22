@@ -8,6 +8,8 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 
 | What | Now |
 | --- | --- |
+| More image formats | Check SVG rendering with external resources disabled and bounded memory. Evaluate AVIF and HEIC decoders on each supported platform. Leave unsupported links available to the program. |
+| Image links in narrow panes | When there is no free space next to a link or below it, the link stays visible on its own. Explore a temporary preview on hover or long press without changing the program's grid. A label alone needs the program to supply the destination through OSC 8. |
 | Image previews behind a multiplexer | Some programs check the graphics protocol in `TERM_PROGRAM` without querying the terminal. Direct sessions and slc can display the preview. Check whether the program can place, move and remove pictures inside one pane before advertising the same capability through a multiplexer. |
 | Shift+Enter through remote shells and multiplexers | The foreground program name helps distinguish chat prompts from editors on the alternate screen. Check which keyboard modes survive ssh and tmux, especially when the local session only sees the wrapper. Verify that a line break stays in the draft and that Enter still submits. |
 | Serialise daemon startup across clients | When two clients start a daemon at once, both can find the socket unused before one removes the other's newly bound socket. Protect the check, removal and bind together in the daemon. A lock in one client cannot cover other clients such as slc. |

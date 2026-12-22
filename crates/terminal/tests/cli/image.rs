@@ -22,10 +22,11 @@ fn stdin_and_a_file_draw_in_the_pty_without_covering_later_text() {
     let mut writer = encoder.write_header().unwrap();
     writer.write_image_data(&[128; 128 * 32]).unwrap();
     writer.finish().unwrap();
+    image::RgbImage::new(128, 32).save(daemon.dir.join("photo.jpg")).unwrap();
     daemon.bash_session("art", Some(&daemon.dir));
     let mut window = window_on(&daemon, "art");
     let bin = env!("CARGO_BIN_EXE_subline-terminal").replace('\'', "'\\''");
-    window.send(Request::Input(format!("'{bin}' image one.png && '{bin}' image - <one.png && printf 'all%s\\n' good\r").into_bytes()));
+    window.send(Request::Input(format!("'{bin}' image one.png && '{bin}' image - <photo.jpg && printf 'all%s\\n' good\r").into_bytes()));
     window.until("both pictures followed by text", |n| match n {
         Notice::Screen(s) if s.text().iter().any(|l| l == "allgood") => {
             assert_eq!(s.images.len(), 2);

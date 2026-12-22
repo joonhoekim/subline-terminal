@@ -369,6 +369,7 @@ pub(crate) const KNOBS: &[Knob] = &[
         "The program a new session runs, with its arguments (zsh -l, pwsh -NoLogo, wsl.exe ~); \"…\" or '…' keep spaces in one, a program's whole path needs none. bash and PowerShell given alone get the terminal's integration. Empty: $SHELL, else the login shell, else /bin/sh; on Windows SHELL when it is a Windows path, else pwsh, else powershell",
     ),
     knob("web.auto_open", field!(Bool: web_auto_open), "", "Open new local inline HTML automatically. Live addresses always need a click"),
+    knob("pictures.link_previews", field!(Bool: link_previews), "", "Preview visible local image links in the session folder and ~/Pictures/Subline"),
     knob(
         "open.url",
         field!(Text: open_url),
@@ -619,6 +620,7 @@ pub struct Config {
     /// Command lines; empty: the desktop's.
     pub(crate) open_url: String,
     pub(crate) web_auto_open: bool,
+    pub(crate) link_previews: bool,
     pub(crate) open_file: String,
     pub(crate) answers: Answers,
     pub(crate) drafts: Drafts,
@@ -678,6 +680,7 @@ impl Default for Config {
             shell: String::new(),
             open_url: String::new(),
             web_auto_open: true,
+            link_previews: true,
             open_file: String::new(),
             answers: Answers::Agent,
             drafts: Drafts::Keep,

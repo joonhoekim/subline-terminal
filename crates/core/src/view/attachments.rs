@@ -53,12 +53,14 @@ fn receive(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
 
 impl View {
     pub(super) fn offered_picture(&mut self) {
-        if self.machine.is_some() || self.keys_to() != input::KeysTo::Session || self.pane().gone {
+        let active = self.machine.is_none() && self.keys_to() == input::KeysTo::Session && !self.pane().gone;
+        let host = self.shown_info().filter(|_| active).map(|s| s.id);
+        let dir = host.and_then(|id| proto::paths::picture_dir(id, false).ok());
+        let child = dir.as_deref().and_then(proto::paths::picture_child).filter(|id| Some(*id) != host);
+        self.update_link_previews(child.or(host));
+        let Some(dir) = dir else {
             return;
-        }
-        let Some(host) = self.shown_info().map(|s| s.id) else { return };
-        let Ok(dir) = proto::paths::picture_dir(host, false) else { return };
-        let child = proto::paths::picture_child(&dir).filter(|id| *id != host);
+        };
         if self.attachments.child.is_some()
             && child != self.attachments.child
             && self.attachments.target.as_ref().is_some_and(|(id, name)| self.panes.focus == *id && self.pane().name == *name)
@@ -177,13 +179,14 @@ impl View {
     }
 
     pub(super) fn draw_attachments(&self, frame: &mut scene::Frame) {
+        self.draw_link_previews(frame);
         for (i, rect) in self.previews() {
             frame.preview(i as u32, &self.attachments.images[i], rect, self.ui().accent);
         }
     }
 
     pub(super) fn attachment_press(&mut self, b: mouse::Button, at: (f64, f64)) -> bool {
-        let Some((i, _)) = self.previews().into_iter().find(|(_, rect)| self.inside(at, *rect)) else { return false };
+        let Some((i, _)) = self.previews().into_iter().find(|(_, rect)| self.inside(at, *rect)) else { return self.link_preview_press(b, at) };
         if b == mouse::Button::Right {
             self.attachments.images.remove(i);
         } else if b == mouse::Button::Left {

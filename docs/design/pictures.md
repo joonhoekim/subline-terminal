@@ -4,13 +4,21 @@
 
 subline-terminal takes the kitty graphics protocol. It is the protocol that fastfetch, yazi, chafa and timg use. A picture is bound to cells, so it scrolls as text does, stays in the scrollback, and passes through a hot restart with its session.
 
-Sixel (DCS q) and iTerm2 inline files (OSC 1337 with `inline=1`) use the same picture store and cells. A path or Markdown in ordinary output never opens a file.
+Sixel (DCS q) and iTerm2 inline files (OSC 1337 with `inline=1`) use the same picture store and cells.
 
-- Single-file iTerm2 transfers accept PNG, JPEG, GIF and TIFF. Sizes may be in cells, pixels, percentages or auto. No file is written to disk.
+- Single-file iTerm2 transfers use the same image formats as local previews. Sizes may be in cells, pixels, percentages or auto. No file is written to disk.
 - Sixel uses a 256-entry palette. The primary device attributes reply includes 4 for Sixel support. Repainting a column counts toward the decoding budget.
 - Both formats accept sequences up to 8 MiB. The usual pixel and session storage limits apply.
 
+## Local image links
+
+With `pictures.link_previews` on (the default), the window looks for up to four distinct image destinations from the bottom of the focused screen. A local OSC 8 file URL takes precedence over its label. Visible absolute paths also work. The window uses no program history or hooks. A remote connection or a foreground ssh or mosh session disables the lookup.
+
+One background job per window checks both the written and resolved paths against the session folder or `~/Pictures/Subline`. The same decoder as the image command limits each file to 32 MiB and 16 × 2²⁰ pixels. The window keeps up to 64 MiB of decoded link previews. It discards results when the session or destinations change. The thumbnails use empty cells only and never enter the PTY, screen capture text or scrollback.
+
 ## Captured commands
+
+The `image` command checks the bytes before writing anything. On a terminal it sends a static PNG in its original form (`f=100`). For the other [supported formats](../guide.md) it sends the decoded RGBA pixels and dimensions (`f=32`, `s`, `v`). This also works when a file has no name. Animated images contribute one frame.
 
 When stdout is a pipe or file, the local `image` command puts the validated dimensions and RGBA pixels in a private temporary file beside the daemon socket. Only the focused session's window can collect it. A workbench holds a lock naming its attached session so the window can also check that session. Remote connections do not take part.
 

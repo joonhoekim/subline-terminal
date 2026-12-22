@@ -239,6 +239,7 @@ pub(crate) static KO: Words = Words {
         "start" => "시작할 때",
         "shell" => "셸",
         "web.auto_open" => "인라인 HTML 자동 열기",
+        "pictures.link_previews" => "로컬 이미지 링크 미리보기",
         "open.url" => "링크를 여는 프로그램",
         "open.file" => "파일을 여는 프로그램",
         "language" => "언어",

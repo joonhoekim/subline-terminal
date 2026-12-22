@@ -53,6 +53,7 @@ pub(super) enum Grab {
 /// What a press lands on, drawn lifted while the pointer is over it or a press holds it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Target {
+    LinkPreview(usize),
     Top(TopButton),
     Channel(PaneId),
     Palette(usize),
@@ -129,6 +130,9 @@ impl View {
         }
         if let Some(id) = self.channel_at(at) {
             return Some(Target::Channel(id));
+        }
+        if let Some((i, _)) = self.link_boxes().into_iter().find(|(_, rect)| self.inside(at, *rect)) {
+            return Some(Target::LinkPreview(i));
         }
         let page = self.page.as_ref()?;
         let l = self.cell_grid();

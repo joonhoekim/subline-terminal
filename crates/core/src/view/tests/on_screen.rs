@@ -624,3 +624,49 @@ fn only_new_visible_inline_anchors_offer_automatic_opening() {
     rig.notice(Notice::Screen(page));
     assert_eq!(rig.view.take_inline_offer(), None);
 }
+
+#[test]
+fn visible_png_links_open_in_the_window_without_typing_or_moving_the_grid() {
+    let folder = subline_terminal_testkit::Scratch::new("view-link");
+    let path = folder.join("shot.png");
+    let mut encoder = png::Encoder::new(std::fs::File::create(&path).unwrap(), 2, 2);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.write_header().unwrap().write_image_data(&[90; 12]).unwrap();
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["shot", "", "", "", "", "", ""], Modes { mouse: true, ..Modes::default() });
+    let mut session = proto::SessionInfo { attached: 1, cwd: Some(folder.to_string_lossy().into()), ..info("s") };
+    rig.window(Notice::Sessions(vec![session.clone()]));
+    let mut shown = rig.view.pane().screen.clone().unwrap();
+    let path = path.to_string_lossy().replace('\\', "/");
+    shown.links.push(format!("file:///{}", path.trim_start_matches('/')));
+    for cell in &mut shown.cells[..4] {
+        cell.link = Some(0);
+    }
+    rig.notice(Notice::Screen(shown.clone()));
+    let point = subline_terminal_testkit::wait("linked PNG", || {
+        rig.view.offered_picture();
+        let (_, rect) = rig.view.link_boxes().into_iter().next()?;
+        Some(((rect.x + 3.) as f64 / rig.view.shared.scale, (rect.y + 3.) as f64 / rig.view.shared.scale))
+    });
+    assert_eq!(rig.view.pane().screen.as_ref(), Some(&shown));
+    assert!(matches!(rig.view.target_at(point), Some(Target::LinkPreview(0))));
+    rig.notice(Notice::Screen(screen(&["no link"], Modes::default())));
+    assert!(rig.view.link_boxes().is_empty());
+    rig.notice(Notice::Screen(shown));
+    rig.pointer(point, Pointer::Press(Some(mouse::Button::Left)));
+    assert!(rig.view.viewer.is_some());
+    press_key(&mut rig, Keysym::Escape);
+    assert!(rig.inputs().is_empty());
+    rig.view.shared.config.link_previews = false;
+    assert!(rig.view.link_boxes().is_empty());
+    rig.view.shared.config.link_previews = true;
+    assert_eq!(rig.view.link_boxes().len(), 1);
+    rig.pointer(point, Pointer::Press(Some(mouse::Button::Right)));
+    rig.view.offered_picture();
+    assert!(rig.view.link_boxes().is_empty());
+    session.program = Some("ssh".into());
+    rig.window(Notice::Sessions(vec![session]));
+    rig.view.offered_picture();
+    assert!(rig.view.link_boxes().is_empty());
+    assert!(rig.inputs().is_empty());
+}

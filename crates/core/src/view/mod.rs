@@ -42,6 +42,7 @@ mod folding;
 mod geometry;
 mod ime;
 mod input;
+mod link_previews;
 mod list;
 mod opening;
 mod overlays;
@@ -278,6 +279,7 @@ pub struct View {
     paste_to: Option<(PaneId, PasteSource)>,
     inline: web::Inline,
     attachments: attachments::Recent,
+    link_previews: link_previews::Previews,
     viewer: Option<viewer::Viewer>,
     viewer_escape: bool,
     /// The folder new sessions start in, when not the program's.
@@ -364,6 +366,7 @@ impl View {
             paste_to: None,
             inline: Default::default(),
             attachments: Default::default(),
+            link_previews: Default::default(),
             viewer: None,
             viewer_escape: false,
             cwd: None,

@@ -12,7 +12,7 @@ description = "subline-terminal's daemon: it keeps the terminal sessions alive w
 alacritty_terminal = "0.26.0"
 base64 = "0.22.1"
 flate2 = "1.1.10"
-image = { version = "0.25", default-features = false, features = ["jpeg", "gif", "tiff", "png"] }
+image.workspace = true
 png = "0.18.1"
 polling = "3.11"
 postcard = { version = "1.1.3", features = ["use-std"] }

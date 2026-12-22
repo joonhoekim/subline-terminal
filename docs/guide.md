@@ -329,13 +329,19 @@ New local sessions report `TERM_PROGRAM=subline-terminal+kitty` so programs that
 
 Paste a picture with Cmd+V on macOS or Ctrl+Shift+V elsewhere, or drop an image file on a local pane. The terminal pastes the file path. Clipboard pixels become a private PNG in the system temporary folder. The file stays there for the program to read after you press Enter. Check that your program accepts image paths before sending. A remote SLT connection cannot use local files.
 
-Up to four pictures appear in the top right of the pane. Right-click a thumbnail to hide it. Enter and Esc hide all thumbnails. Hiding them leaves the paths in the input box. Plain paths and Markdown in output never load pictures.
+Up to four pasted pictures appear in the top right of the pane. Right-click a thumbnail to hide it. Enter and Esc hide all pasted pictures. Hiding them leaves the paths in the input box.
+
+When the focused pane shows a local image link, a thumbnail appears in the empty cells beside or below it if there is room. Click the thumbnail to inspect the original, or right-click to hide it. The link still works as before. Turn off **Preview local image links** under **Programs** (`pictures.link_previews = false`) to keep just the links. Pictures drawn by the program itself stay visible.
+
+The terminal needs a visible absolute path or a local `file://` link (OSC 8). A label alone gives it no destination. Automatic previews read images in the session's working folder or `~/Pictures/Subline`. A filesystem root, the home folder itself and `/tmp` do not qualify as working folders. No address is fetched from the web.
+
+Local previews and the `image` command support PNG, APNG, JPEG, WebP, GIF, BMP, TIFF, ICO, PNM, QOI, Radiance HDR and farbfeld. A link needs a supported filename extension. The decoder identifies the format from the file contents, so the command also works with standard input. Animated images show their first frame.
 
 Click a picture in the terminal or a thumbnail to inspect it. The toolbar shows its pixel dimensions and the zoom. Choose **Fit** (0) to follow the window size or **1:1** (1) for one display pixel per image pixel. Zoom with + and −, the wheel or a trackpad pinch. Drag the picture to pan. Click × or the dimmed area, or press Esc to close. The session keeps running behind the viewer.
 
-The viewer uses the pixels the program sent. For a PNG at its original resolution, use `subline-terminal image FILE.png`. A program that makes a thumbnail before sending it can only show that thumbnail.
+The viewer uses the pixels the program sent. For an image at its original resolution, use `subline-terminal image FILE`. A program that makes a thumbnail before sending it can only show that thumbnail.
 
-`subline-terminal image preview.png` draws a PNG in the current terminal. `subline-terminal image -` reads from stdin. It fits one static PNG (up to 32 MiB and 16 × 2²⁰ pixels) to the window. Others attached to the session can see it and it can stay in scrollback.
+`subline-terminal image photo.jpg` draws an image in the current terminal. `subline-terminal image -` reads from stdin. It fits one image (up to 32 MiB and 16 × 2²⁰ pixels) to the window. Others attached to the session can see it and it can stay in scrollback.
 
 When a chat client captures stdout, the same command offers a clickable thumbnail at the top right of the focused local session. It also works in a connected SLC terminal. The command prints a text receipt and sends no input to the session. It needs the local session ID and access to the same socket folder. If no window accepts the picture within three seconds, focus the session and try again. To draw pictures in the conversation itself, the client can use the [picture protocol](design/pictures.md).
 

@@ -242,6 +242,7 @@ pub(crate) static EN: Words = Words {
         "start" => "On start",
         "shell" => "Shell",
         "web.auto_open" => "Open inline HTML automatically",
+        "pictures.link_previews" => "Preview local image links",
         "open.url" => "Opens links",
         "open.file" => "Opens files",
         "language" => "Language",

@@ -44,6 +44,7 @@ mod machines;
 mod panes;
 mod picker;
 mod picture;
+pub use picture::{DecodedImage, MAX_IMAGE_BYTES, decode_image};
 mod rect;
 use subline_terminal_surface::scroll;
 mod scrollbar;

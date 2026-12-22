@@ -239,6 +239,7 @@ pub(crate) static JA: Words = Words {
         "start" => "起動時",
         "shell" => "シェル",
         "web.auto_open" => "インライン HTML を自動で開く",
+        "pictures.link_previews" => "ローカル画像リンクのプレビュー",
         "open.url" => "リンクを開くプログラム",
         "open.file" => "ファイルを開くプログラム",
         "language" => "言語",

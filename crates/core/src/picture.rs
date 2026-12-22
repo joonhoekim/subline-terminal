@@ -147,6 +147,66 @@ pub(crate) fn fitted(rgba: &[u8], width: u32, height: u32, max: u32) -> Option<(
     Some((out, nw as u32, nh as u32))
 }
 
+pub const MAX_IMAGE_BYTES: u64 = 32 << 20;
+
+pub struct DecodedImage {
+    pub pixels: image::RgbaImage,
+    /// Kitty can take the original compressed bytes for a validated static PNG.
+    pub original_png: bool,
+}
+
+/// Links, drops and the image command all identify the format from the bytes.
+/// File extensions only narrow the candidates for automatic previews.
+pub fn decode_image(bytes: &[u8]) -> Result<DecodedImage, Box<dyn std::error::Error>> {
+    use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
+    use std::io::Cursor;
+
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return Err("image exceeds 32 MiB".into());
+    }
+    let format = image::guess_format(bytes)?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(128 << 20);
+    let check = |w: u32, h: u32| -> Result<(), &'static str> {
+        if !(1..=16 << 20).contains(&(u64::from(w) * u64::from(h))) {
+            return Err("expected an image of at most 16 Mi pixels");
+        }
+        Ok(())
+    };
+    if format == ImageFormat::Png {
+        let mut decoder = png::Decoder::new_with_limits(Cursor::new(bytes), png::Limits { bytes: 128 << 20 });
+        decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+        let mut reader = decoder.read_info()?;
+        let (w, h) = reader.info().size();
+        check(w, h)?;
+        if reader.info().animation_control.is_some() {
+            drop(reader);
+            let animation = image::codecs::png::PngDecoder::with_limits(Cursor::new(bytes), limits)?.apng()?;
+            let frame = animation.into_frames().next().ok_or("empty animation")??;
+            return Ok(DecodedImage { pixels: frame.into_buffer(), original_png: false });
+        }
+        let mut pixels = vec![0; reader.output_buffer_size().ok_or("image too large")?];
+        let result = reader.next_frame(&mut pixels)?;
+        reader.finish()?;
+        if result.color_type == png::ColorType::GrayscaleAlpha {
+            pixels = pixels.as_chunks::<2>().0.iter().flat_map(|v| [v[0], v[0], v[0], v[1]]).collect();
+        }
+        return Ok(DecodedImage { pixels: image::RgbaImage::from_raw(w, h, pixels).ok_or("invalid PNG dimensions")?, original_png: true });
+    }
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder()?;
+    let (w, h) = decoder.dimensions();
+    check(w, h)?;
+    if decoder.total_bytes() > 128 << 20 {
+        return Err("decoded image too large".into());
+    }
+    let orientation = decoder.orientation()?;
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    Ok(DecodedImage { pixels: image.into_rgba8(), original_png: false })
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use subline_terminal_proto::{Cell, Color, Cursor, CursorShape, IMAGE_CELL, ImageRef, Modes, image};

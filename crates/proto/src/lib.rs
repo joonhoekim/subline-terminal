@@ -53,8 +53,67 @@ pub fn shift_enter(modes: &Modes, program: Option<&str>) -> Option<&'static str>
     }
 }
 
-/// The local cache key in an OSC 8 web button. A relay can pass just these links
-/// through without copying arbitrary escape sequences from a session.
+/// An extension that the window's image decoder can preview. The window
+/// separately checks the location and identifies the format from the bytes.
+pub fn is_image_path(path: &std::path::Path) -> bool {
+    const EXTENSIONS: &[&str] =
+        &["png", "apng", "jpg", "jpeg", "jpe", "jfif", "gif", "webp", "bmp", "tif", "tiff", "ico", "pbm", "pgm", "ppm", "pam", "pnm", "qoi", "hdr", "ff"];
+    path.extension().is_some_and(|ext| EXTENSIONS.iter().any(|candidate| ext.eq_ignore_ascii_case(candidate)))
+}
+
+/// An image link that a terminal relay may pass through. Only a local file URL
+/// without controls in either the escape sequence or the decoded path qualifies.
+pub fn local_image_url(link: &str) -> Option<std::path::PathBuf> {
+    if link.len() > 4096 || link.contains(['?', '#']) {
+        return None;
+    }
+    let raw = link.strip_prefix("file:///").or_else(|| link.strip_prefix("file://localhost/"))?;
+    let mut bytes = raw.bytes();
+    let mut decoded = Vec::with_capacity(raw.len());
+    while let Some(b) = bytes.next() {
+        decoded.push(if b == b'%' {
+            let hi = (bytes.next()? as char).to_digit(16)?;
+            let lo = (bytes.next()? as char).to_digit(16)?;
+            (hi * 16 + lo) as u8
+        } else {
+            b
+        });
+    }
+    let name = String::from_utf8(decoded).ok()?;
+    if name.starts_with('/') || name.contains('\\') || name.chars().any(char::is_control) || name.split('/').any(|part| matches!(part, "." | ".." | "")) {
+        return None;
+    }
+    #[cfg(windows)]
+    let path = std::path::PathBuf::from(name.replace('/', "\\"));
+    #[cfg(not(windows))]
+    let path = std::path::Path::new("/").join(name);
+    (path.is_absolute() && is_image_path(&path)).then_some(path)
+}
+
+#[test]
+fn local_image_links_require_a_safe_local_file_url() {
+    let base = if cfg!(windows) { "C:/work" } else { "work" };
+    for host in ["", "localhost"] {
+        let file = local_image_url(&format!("file://{host}/{base}/a%20b+%ED%95%9C.PNG")).unwrap();
+        assert_eq!(file.file_name().unwrap(), "a b+한.PNG");
+    }
+    for ext in ["apng", "JPG", "jpeg", "jpe", "jfif", "gif", "WebP", "bmp", "tif", "tiff", "ico", "pbm", "pgm", "ppm", "pam", "pnm", "qoi", "hdr", "ff"] {
+        let file = local_image_url(&format!("file:///{base}/image.{ext}")).unwrap();
+        assert_eq!(file.extension().unwrap(), ext);
+    }
+    for raw in ["a.jpg?name=x.gif", "a.jpg#b.webp", "a.ico.bak", "a.html", "a.svg", "%2e%2e/a.gif"] {
+        assert_eq!(local_image_url(&format!("file:///{base}/{raw}")), None);
+    }
+    for raw in ["../a.png", "a.png/", "a.png#b.png", "a.png?b.png", "a.png.txt", "a%ZZ.png", "a%FF.png", "%1B.png", "%C2%9C.png", "a\x07b.png", "a\\b.png"] {
+        assert_eq!(local_image_url(&format!("file:///{base}/{raw}")), None);
+    }
+    for prefix in ["https://", "file://other/", "file://localhost:1/", "file:////", "file:///%2f", "file:/"] {
+        assert_eq!(local_image_url(&format!("{prefix}{base}/a.png")), None);
+    }
+    assert_eq!(local_image_url(&format!("file:///{base}/{}.png", "a".repeat(4096))), None);
+}
+
+/// The local cache key in an OSC 8 web button.
 pub fn web_key(link: &str) -> Option<&str> {
     let key = link.strip_prefix("slt-web:")?;
     let key = if let Some((base, fragment)) = key.split_once('#') {

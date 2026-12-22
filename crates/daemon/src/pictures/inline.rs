@@ -46,13 +46,17 @@ pub(super) fn file(body: &[u8], cell: (u16, u16), screen: (usize, usize)) -> Opt
     let mut limits = Limits::default();
     limits.max_alloc = Some((MOST * 8) as u64);
     reader.limits(limits);
-    let decoder = reader.into_decoder().ok()?;
+    let mut decoder = reader.into_decoder().ok()?;
     let (w, h) = decoder.dimensions();
     let pixels = (w as usize).checked_mul(h as usize)?;
     if pixels == 0 || pixels > MOST || decoder.total_bytes() > (MOST * 8) as u64 {
         return None;
     }
-    let rgba = DynamicImage::from_decoder(decoder).ok()?.into_rgba8().into_raw();
+    let orientation = decoder.orientation().ok()?;
+    let mut image = DynamicImage::from_decoder(decoder).ok()?;
+    image.apply_orientation(orientation);
+    let (w, h) = (image.width(), image.height());
+    let rgba = image.into_rgba8().into_raw();
     let (x, y) = (w as u64, h as u64);
     if width == 0 && height == 0 {
         width = x.min(screen.0 as u64 * cw);

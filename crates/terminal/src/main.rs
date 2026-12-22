@@ -137,7 +137,7 @@ Settings and shells
                                               offer a web page here; SOURCE is an HTTP(S) URL,
                                               an HTML file or - for HTML from stdin
                                               --wait prints confirmed JSON for local HTML
-  image FILE                                  draw a PNG here; - reads from stdin
+  image FILE                                  draw an image here; - reads from stdin
   config schema                               every setting: what it is, its kind, its default
   config get KEY                              a setting's value, its default when not set
   config check [FILE]                         the warnings of a settings file

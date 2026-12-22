@@ -10,7 +10,7 @@ description = "A terminal whose sessions outlive its windows: the window, and th
 
 [dependencies]
 http = "1"
-image = { version = "0.25", default-features = false, features = ["jpeg", "gif", "tiff", "png", "bmp"] }
+image.workspace = true
 tempfile = "3"
 base64 = "0.22.1"
 png = "0.18.1"

@@ -1,15 +1,15 @@
 //! Only a platform clipboard or file drop supplies pictures. Decode locally
 //! and keep the original file path, or write a private PNG for clipboard data.
 
-use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
-use std::{
-    fs::File,
-    io::{Cursor, Read},
-    path::PathBuf,
-};
-use subline_terminal_core::view::View;
+use image::DynamicImage;
+#[cfg(windows)]
+use image::ImageDecoder;
+#[cfg(any(windows, test))]
+use std::io::Cursor;
+use std::{fs::File, io::Read, path::PathBuf};
+use subline_terminal_core::{MAX_IMAGE_BYTES, decode_image, view::View};
 
-pub const LIMIT: usize = 32 << 20;
+pub const LIMIT: usize = MAX_IMAGE_BYTES as usize;
 
 pub enum Source {
     File(PathBuf),
@@ -43,6 +43,7 @@ pub fn local_url(url: &str) -> Option<Source> {
     Some(Source::File(path.into()))
 }
 
+#[cfg(windows)]
 fn decode(decoder: impl ImageDecoder) -> Option<DynamicImage> {
     let (w, h) = decoder.dimensions();
     if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 16 << 20 || decoder.total_bytes() > 128 << 20 {
@@ -51,15 +52,8 @@ fn decode(decoder: impl ImageDecoder) -> Option<DynamicImage> {
     DynamicImage::from_decoder(decoder).ok()
 }
 
-fn read(data: Vec<u8>) -> Option<DynamicImage> {
-    if data.len() > LIMIT {
-        return None;
-    }
-    let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?;
-    let mut limits = Limits::default();
-    limits.max_alloc = Some(128 << 20);
-    reader.limits(limits);
-    decode(reader.into_decoder().ok()?)
+fn read(data: &[u8]) -> Option<DynamicImage> {
+    Some(DynamicImage::ImageRgba8(decode_image(data).ok()?.pixels))
 }
 
 impl Source {
@@ -72,9 +66,9 @@ impl Source {
                 }
                 let mut bytes = Vec::new();
                 File::open(&path).ok()?.take(LIMIT as u64 + 1).read_to_end(&mut bytes).ok()?;
-                Some((read(bytes)?, Some(path)))
+                Some((read(&bytes)?, Some(path)))
             }
-            Self::Bytes(bytes) => Some((read(bytes)?, None)),
+            Self::Bytes(bytes) => Some((read(&bytes)?, None)),
             #[cfg(windows)]
             Self::Dib(bytes) => Some((decode(image::codecs::bmp::BmpDecoder::new_without_file_header(Cursor::new(bytes)).ok()?)?, None)),
         }

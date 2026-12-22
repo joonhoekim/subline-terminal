@@ -26,7 +26,10 @@ use super::App;
 use crate::attachment::{LIMIT, Source, local_url};
 
 fn picture_type(types: &[String]) -> Option<String> {
-    ["image/png", "image/jpeg", "image/tiff", "text/uri-list"].iter().find(|t| types.iter().any(|m| m == **t)).map(|s| s.to_string())
+    ["image/png", "image/jpeg", "image/webp", "image/gif", "image/tiff", "image/bmp", "image/x-icon", "text/uri-list"]
+        .iter()
+        .find(|t| types.iter().any(|m| m == **t))
+        .map(|s| s.to_string())
 }
 
 pub const TEXT: &[&str] = &["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];

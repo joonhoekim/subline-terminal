@@ -183,21 +183,22 @@ fn a_captured_image_command_offers_a_thumbnail_without_typing_or_drawing_in_the_
     writer.write_image_data(&[200; 32 * 16]).unwrap();
     writer.finish().unwrap();
     let list: serde_json::Value = serde_json::from_str(&rig.cli(&["ls", "--json"])).unwrap();
-    let offer = |id: u64| {
+    image::RgbaImage::new(32, 16).save(rig.dir.join("two.webp")).unwrap();
+    let offer = |id: u64, path: &str| {
         let mut command = rig.command(env!("CARGO_BIN_EXE_subline-terminal"));
         command.current_dir(&rig.dir).env("SUBLINE_TERMINAL_ID", id.to_string());
-        let out = subline_terminal_testkit::output(command.args(["image", "one.png"]));
+        let out = subline_terminal_testkit::output(command.args(["image", path]));
         assert!(out.status.success(), "{out:?}");
         assert_eq!(out.stdout, "Picture preview in subline-terminal (32 × 16)\n".as_bytes());
         assert!(out.stderr.is_empty());
     };
     let id = list[0]["id"].as_u64().unwrap();
-    offer(id);
+    offer(id, "one.png");
     let dir = rig.dir.join(format!("st.sock.pictures-{id}"));
     let marker = tempfile::Builder::new().prefix("child-203-").tempfile_in(&dir).unwrap();
     assert!(subline_terminal_proto::paths::picture_child(&dir).is_none());
     marker.as_file().try_lock_shared().unwrap();
-    offer(203);
+    offer(203, "two.webp");
     let state = win.state().unwrap();
     assert_eq!(state["picture_cells"], 0);
     assert!(Win::at_prompt(&state));

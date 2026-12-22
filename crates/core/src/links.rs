@@ -4,7 +4,7 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use subline_terminal_proto::{Screen, flags};
+use subline_terminal_proto::{Cell, Screen, flags, is_image_path, local_image_url};
 
 const SCHEMES: &[&str] = &["https://", "http://", "file://", "ftp://", "mailto:"];
 
@@ -224,6 +224,89 @@ pub(crate) fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, e
     Some(Link { target: file.to_string_lossy().into_owned(), place, cells: line.cells[span].to_vec() })
 }
 
+/// One visible word, possibly a Markdown link. Never infer a relative path or take
+/// the path part of a web URL for a file on this machine.
+fn written_image(word: &[Cell]) -> Option<(PathBuf, usize)> {
+    let end = word.iter().rposition(|c| !TRAILING.contains(&c.c) || c.c == '?')?;
+    let cells = &word[..=end];
+    if cells.len() > 4096
+        || !cells.iter().any(|c| matches!(c.c, '.' | '%'))
+        || !cells.iter().any(|c| matches!(c.c, '/' | '\\'))
+        || word.iter().any(|c| c.flags & flags::HIDDEN != 0)
+    {
+        return None;
+    }
+    let mut text = String::new();
+    for cell in cells.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0) {
+        text.push(cell.c);
+        text.extend(cell.extra.as_deref());
+    }
+    let token = text.trim_start_matches(|c| PAIRS.iter().any(|(open, _)| *open == c));
+    let name = match token.rsplit_once("](") {
+        Some((label, path)) if !label.contains("://") => path,
+        _ => token,
+    };
+    let path = if name.starts_with("file://") {
+        local_image_url(name)?
+    } else {
+        let path = Path::new(name);
+        if !path.is_absolute() || !is_image_path(path) || name.chars().any(char::is_control) {
+            return None;
+        }
+        if name.starts_with("//") || name.starts_with("\\\\") || name.contains(['?', '#']) {
+            return None;
+        }
+        path.to_owned()
+    };
+    Some((path, end))
+}
+
+/// Up to four distinct visible image links, newest first, with the last cell of
+/// each. A marked link's destination takes precedence over its displayed text.
+pub(crate) fn image_links(screen: &Screen) -> Vec<(PathBuf, usize, usize)> {
+    let cols = screen.cols as usize;
+    let first = screen.above as usize * cols;
+    let mut end = screen.cells.len().min(screen.rows as usize * cols);
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    while end > first && out.len() < 4 {
+        let last = end - 1;
+        let cell = &screen.cells[last];
+        end = last;
+        if cell.c.is_whitespace() || cell.c == '\0' {
+            continue;
+        }
+        let (path, at) = if let Some(i) = cell.link {
+            if cell.flags & flags::HIDDEN != 0 || !seen.insert(i) {
+                continue;
+            }
+            let Some(path) = screen.links.get(i as usize).and_then(|s| local_image_url(s)) else { continue };
+            (path, last)
+        } else {
+            let joined = |at: usize| {
+                if at == 0 {
+                    return false;
+                }
+                let prev = &screen.cells[at - 1];
+                (!at.is_multiple_of(cols) || prev.flags & flags::WRAPPED != 0)
+                    && (prev.flags & flags::WIDE_SPACER != 0 || (!prev.c.is_whitespace() && prev.c != '\0'))
+            };
+            while end > first && joined(end) && screen.cells[end - 1].link.is_none() {
+                end -= 1;
+            }
+            if joined(end) {
+                continue;
+            }
+            let Some((path, index)) = written_image(&screen.cells[end..=last]) else { continue };
+            (path, end + index)
+        };
+        if !out.iter().any(|(p, _, _)| *p == path) {
+            out.push((path, at / cols, at % cols));
+        }
+    }
+    out
+}
+
 /// Something on the screen a key may pick: a link, or what looks like a git hash, copied.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Spot {
@@ -310,6 +393,61 @@ pub(crate) fn spots(screen: &Screen, ground: &Ground, exists: &dyn Fn(&Path) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn text_screen(text: &str) -> Screen {
+        use crate::picture::tests::{blank, screen};
+        let cells: Vec<_> = text.chars().map(|c| Cell { c, ..blank() }).collect();
+        screen(cells.len() as u16, cells, vec![])
+    }
+
+    #[test]
+    fn a_picture_link_uses_its_real_destination_and_last_visible_cell() {
+        let mut s = text_screen("/look.png notes");
+        let url = if cfg!(windows) { "file:///C:/one.png" } else { "file:///one.png" };
+        s.links = vec!["https://example.org/other.png".into(), url.into()];
+        for cell in &mut s.cells[..9] {
+            cell.link = Some(0);
+        }
+        for cell in &mut s.cells[10..] {
+            cell.link = Some(1);
+        }
+        assert_eq!(image_links(&s), [(local_image_url(url).unwrap(), 0, 14)]);
+        s.cells[10..].iter_mut().for_each(|cell| cell.flags |= flags::HIDDEN);
+        assert!(image_links(&s).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn local_picture_paths_in_plain_and_markdown_text_are_deduplicated_from_the_end() {
+        let s = text_screen("/old.png /a.TiF [a picture](/b.JPEG) ![c](/c.gif) /a.TiF, file:///a%20b.webp.");
+        let names: Vec<_> = image_links(&s).into_iter().map(|(p, _, _)| p).collect();
+        assert_eq!(names, ["/a b.webp", "/a.TiF", "/c.gif", "/b.JPEG"].map(PathBuf::from));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hidden_paths_and_links_without_a_visible_local_destination_are_ignored() {
+        let mut s = text_screen("/h.png https://e/x.jpeg [label](file://e/x.tif) ../rel.gif //host/f.png /path.txt /x.png.txt /x.webp?foo");
+        s.cells[1].flags |= flags::HIDDEN;
+        assert!(image_links(&s).is_empty());
+        let mut wrapped = text_screen("https://e/path.png");
+        wrapped.cols = 9;
+        wrapped.rows = 2;
+        wrapped.above = 1;
+        wrapped.cells[8].flags |= flags::WRAPPED;
+        assert!(image_links(&wrapped).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_visible_rows_can_supply_a_wrapped_picture_path() {
+        let mut s = text_screen("/old.png /really/long.png  ");
+        s.cols = 9;
+        s.rows = 3;
+        s.above = 1;
+        s.cells[17].flags |= flags::WRAPPED;
+        assert_eq!(image_links(&s), [(PathBuf::from("/really/long.png"), 2, 6)]);
+    }
 
     fn find(line: &str, col: usize) -> Option<String> {
         in_text(&line.chars().collect::<Vec<_>>(), col).map(|(url, _)| url)

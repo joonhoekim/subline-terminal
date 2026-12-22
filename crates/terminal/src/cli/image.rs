@@ -1,4 +1,4 @@
-//! Print one PNG to the terminal or offer a local thumbnail when stdout is
+//! Print one image to the terminal or offer a local thumbnail when stdout is
 //! captured. Neither a path nor an escape sequence goes into a captured log.
 
 use std::{
@@ -7,11 +7,10 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use subline_terminal_core::{DecodedImage, MAX_IMAGE_BYTES, decode_image};
 use subline_terminal_proto::{self as proto, Size};
 
 use super::Result;
-
-const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 pub fn run(path: &str) -> Result<()> {
     let stdout = io::stdout();
@@ -22,9 +21,9 @@ pub fn run(path: &str) -> Result<()> {
     };
     let mut bytes = Vec::new();
     if path == "-" {
-        io::stdin().lock().take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
+        io::stdin().lock().take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes)?;
     } else {
-        std::fs::File::open(path)?.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
+        std::fs::File::open(path)?.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes)?;
     }
     if let Some(id) = local { offer(id, &bytes) } else { draw(&bytes, size(), &mut stdout.lock()) }
 }
@@ -33,7 +32,8 @@ pub fn run(path: &str) -> Result<()> {
 /// lock. The window removes it to acknowledge delivery. Each invocation has
 /// its own name so simultaneous offers cannot claim one another's receipt.
 fn offer(id: proto::SessionId, bytes: &[u8]) -> Result<()> {
-    let (w, h, pixels) = decode(bytes, true)?;
+    let pixels = decode_image(bytes)?.pixels;
+    let (w, h) = pixels.dimensions();
     let dir = proto::paths::picture_dir(id, true)?;
     let mut file = tempfile::Builder::new().prefix("preview-").tempfile_in(dir)?;
     file.write_all(&w.to_le_bytes())?;
@@ -86,32 +86,12 @@ fn fit(w: u32, h: u32, size: Size) -> String {
     }
 }
 
-fn decode(bytes: &[u8], rgba: bool) -> Result<(u32, u32, Vec<u8>)> {
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err("PNG exceeds 32 MiB".into());
-    }
-    let mut decoder = png::Decoder::new(io::Cursor::new(bytes));
-    let mut transform = png::Transformations::normalize_to_color8();
-    transform.set(png::Transformations::ALPHA, rgba);
-    decoder.set_transformations(transform);
-    let mut reader = decoder.read_info()?;
-    let (w, h) = reader.info().size();
-    if u64::from(w) * u64::from(h) > 16 * 1024 * 1024 || reader.info().animation_control.is_some() {
-        return Err("expected a static PNG of at most 16 Mi pixels".into());
-    }
-    let mut pixels = vec![0; reader.output_buffer_size().ok_or("image too large")?];
-    let result = reader.next_frame(&mut pixels)?;
-    reader.finish()?;
-    if rgba && result.color_type == png::ColorType::GrayscaleAlpha {
-        pixels = pixels.as_chunks::<2>().0.iter().flat_map(|v| [v[0], v[0], v[0], v[1]]).collect();
-    }
-    Ok((w, h, pixels))
-}
-
 fn draw(bytes: &[u8], size: Size, out: &mut impl Write) -> Result<()> {
-    let (w, h, _) = decode(bytes, false)?;
-    write!(out, "\r\x1b_Ga=T,f=100,t=d,q=2{}", fit(w, h, size))?;
-    let mut chunks = bytes.chunks(3072).peekable();
+    let DecodedImage { pixels, original_png } = decode_image(bytes)?;
+    let (w, h) = pixels.dimensions();
+    let (format, payload) = if original_png { ("100".to_owned(), bytes) } else { (format!("32,s={w},v={h}"), pixels.as_raw().as_slice()) };
+    write!(out, "\r\x1b_Ga=T,f={format},t=d,q=2{}", fit(w, h, size))?;
+    let mut chunks = payload.chunks(3072).peekable();
     while let Some(chunk) = chunks.next() {
         let more = chunks.peek().is_some();
         write!(out, ",m={};{}\x1b\\", u8::from(more), STANDARD.encode(chunk))?;
@@ -142,7 +122,62 @@ mod tests {
             let mut writer = encoder.write_header().unwrap();
             writer.write_image_data(&samples).unwrap();
             writer.finish().unwrap();
-            assert_eq!(decode(&bytes, true).unwrap(), (1, 1, expected.to_vec()));
+            assert_eq!(decode_image(&bytes).unwrap().pixels.into_raw(), expected);
+        }
+    }
+
+    #[test]
+    fn image_formats_use_the_same_rgba_transfer_without_a_filename() {
+        use image::{DynamicImage, ImageFormat::*};
+        for format in [Jpeg, WebP, Gif, Bmp, Tiff, Ico, Pnm, Qoi, Hdr, Farbfeld] {
+            let source = match format {
+                Hdr => DynamicImage::new_rgb32f(12, 3),
+                Farbfeld => DynamicImage::new_rgba16(12, 3),
+                Jpeg | Pnm => DynamicImage::new_rgb8(12, 3),
+                _ => DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(12, 3, image::Rgba([9, 60, 200, 127]))),
+            };
+            let mut encoded = io::Cursor::new(Vec::new());
+            source.write_to(&mut encoded, format).unwrap();
+            let mut out = vec![];
+            draw(encoded.get_ref(), size(), &mut out).unwrap_or_else(|e| panic!("{format:?}: {e}"));
+            let text = std::str::from_utf8(&out).unwrap();
+            let payload = text.strip_prefix("\r\x1b_Ga=T,f=32,s=12,v=3,t=d,q=2,m=0;").unwrap().strip_suffix("\x1b\\\n").unwrap();
+            let pixels = STANDARD.decode(payload).unwrap();
+            assert_eq!(pixels.len(), 12 * 3 * 4);
+            if matches!(format, WebP | Tiff | Ico | Qoi) {
+                assert_eq!(pixels, source.into_rgba8().into_raw(), "{format:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn animated_png_and_gif_draw_just_the_first_frame() {
+        let mut apng = Vec::new();
+        let mut encoder = png::Encoder::new(&mut apng, 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_animated(2, 0).unwrap();
+        let mut writer = encoder.write_header().unwrap();
+        let mut gif = Vec::new();
+        let mut animation = image::codecs::gif::GifEncoder::new(&mut gif);
+        for pixel in [[255, 0, 0, 255], [0, 255, 0, 255]] {
+            writer.write_image_data(&pixel).unwrap();
+            animation.encode_frame(image::Frame::new(image::RgbaImage::from_pixel(1, 1, image::Rgba(pixel)))).unwrap();
+        }
+        writer.finish().unwrap();
+        drop(animation);
+        for bytes in [gif, apng] {
+            let decoded = decode_image(&bytes).unwrap();
+            assert_eq!(decoded.pixels.into_raw(), [255, 0, 0, 255]);
+            assert!(!decoded.original_png);
+        }
+    }
+
+    #[test]
+    fn invalid_images_do_not_start_a_transfer() {
+        for bytes in [b"P6\n5000 5000\n255\n".as_slice(), b"GIF89a", b"not an image"] {
+            let mut out = vec![];
+            assert!(draw(bytes, size(), &mut out).is_err());
+            assert!(out.is_empty());
         }
     }
 
