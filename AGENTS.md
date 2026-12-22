@@ -31,7 +31,7 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 
 | What it does | Where |
 | --- | --- |
-| A session (what stays when the program changes) and its program (the PTY's process, the terminal its output is read into, the text typed and not sent), starting a shell, where new output begins when the user is back, recognising an end for lack of memory, the locks on what the threads share | `session.rs`, `program.rs`, `draft.rs`, `shell.rs`, `returning.rs`, `memory.rs`, `ids.rs`, `sync.rs` |
+| A session (what stays when the program changes) and its program (the PTY's process, the terminal its output is read into, the text typed and not sent, the processes of the agent whose hook told of it), starting a shell, where new output begins when the user is back, recognising an end for lack of memory, the locks on what the threads share | `session.rs`, `program.rs`, `draft.rs`, `agent.rs`, `shell.rs`, `returning.rs`, `memory.rs`, `ids.rs`, `sync.rs` |
 | The PTY, the loop that reads the PTY into `alacritty_terminal::Term` | `pty.rs`, on Windows `pty_windows.rs`, `event_loop.rs` |
 | Recognising in the output what the parser drops (notifications, status, prompts), the answers to queries, pictures | `output.rs`, `scan.rs`, `answers.rs`, `pictures/` |
 | Cutting the screen, reading lines as text (prompts, the command history, the last lines), finding in the history, a client attached by bytes | `screen.rs`, `text.rs`, `find.rs`, `tap.rs` |

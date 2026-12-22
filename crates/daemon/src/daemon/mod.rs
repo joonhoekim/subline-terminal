@@ -183,6 +183,15 @@ impl Daemon {
         }
     }
 
+    /// What an agent that ended told of itself goes. One that was not in front writes nothing
+    /// as it ends, and nothing else has its session looked at.
+    fn look_at_agents(&mut self) {
+        let ended = self.sessions.iter_mut().filter_map(|s| s.program.agent_ended().then_some(())).count();
+        if ended > 0 {
+            self.list_changed();
+        }
+    }
+
     fn list(&self) -> Vec<SessionInfo> {
         let info =
             |s: &Session| SessionInfo { locks: self.locks.of_session(s.id), permissions: self.permissions.of_session(s.id), ..s.info(self.attached(s.id)) };

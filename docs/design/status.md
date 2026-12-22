@@ -49,9 +49,15 @@ A note told with the `status` command is not overwritten by the program's OSC 75
   - For `subline-terminal status …` typed at the prompt, that command itself is the group in front. It is cleared when the command ends and the shell prints the prompt again.
   - What is told while a program runs (that program's OSC 7501, the `status` of a hook that program ran) is written down with that program's group. It stays while the program is in front, and is cleared when the program ends or is stopped and the shell or another program comes to the front.
   - The group is looked at when output comes, so the status stays while nothing is printed after the front has changed.
+- What an agent's hook told is also cleared when that agent has ended, though the group in front is the same: a wrapper that starts the agent and goes on as a shell keeps its group, and an agent in the background has the group of its shell.
+  - The daemon takes the process that sent the status and walks up from its parent to the session's program. The programs on the way that are no shells are the agent. The hook's own process is left out, since it ends at once.
+  - The status is cleared once none of them runs. The daemon looks at it when output comes to the session and when a list of the sessions is asked for, so also after an agent that ended without printing anything.
+  - An agent stopped with Ctrl+Z still runs. Its status is cleared because the shell comes to the front.
+  - An agent in the background keeps its status while it runs, with the shell in front. Who types text for an agent has to look at what is in front.
+  - When the hook does not come from below the session's program, or only shells are on the way, just the group counts. A wrapper that is no shell and outlives its agent counts as the agent.
 - It is also cleared when the session's program ends and when the session's program is changed ([Changing the program](beside.md#changing-the-program)).
-- After a hot restart it is compared with the group taken over: when the same group is in front, it stays.
-- Windows has no foreground group to ask about, so it does not clear when the front changes. It clears only at `clear`, when the program ends and when the program is changed.
+- After a hot restart it is compared with the group taken over: when the same group is in front, it stays. The processes of the agent are handed over as well.
+- Windows has no foreground group to ask about, so it does not clear when the front changes. The processes above a hook are not looked at there either. It clears only at `clear`, when the program ends and when the program is changed.
 
 ### done and error
 
