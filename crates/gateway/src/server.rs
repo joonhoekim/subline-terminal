@@ -400,11 +400,12 @@ impl Server {
         let device = device.id;
         let answered = tokio::spawn(async move {
             let _turn = self.answering.lock().await;
-            // It may have been revoked while it waited.
+            let asked = self.asked(id).await?;
+            // It may have been revoked while it waited, and while the request was read.
             if !self.store.holds(device) {
                 return Ok(refused(StatusCode::UNAUTHORIZED, "device"));
             }
-            match self.asked(id).await? {
+            match asked {
                 None => return Ok(refused(StatusCode::CONFLICT, "gone")),
                 Some(ask) if ask.digest != digest => return Ok(refused(StatusCode::CONFLICT, "changed")),
                 Some(ask) if ask.covered && !matches!(answer, Decision::Deny(_)) => return Ok(refused(StatusCode::CONFLICT, "covered")),

@@ -691,6 +691,28 @@ fn answering_takes_a_device_that_may_and_is_still_let_in() {
 }
 
 #[test]
+fn a_device_revoked_while_its_answer_is_on_the_way_does_not_answer() {
+    let (s, [a, _], of, mut stream) = answering("withdrawn");
+    let (mut hook, id) = holds(&s, of, "Bash", &json!({ "command": "make" }), Vec::new());
+    let body = json!({ "id": id, "digest": asked(&mut stream, id)["digest"], "answer": "allow" });
+    // A daemon that stands still keeps the server at reading the request again.
+    s.signal_daemon("-STOP");
+    let sent = s.begin_post("/api/answer", Some(&a), &body);
+    wait("the request being read again", || {
+        let all = output(Command::new("ps").args(["-eo", "ppid=,args="])).stdout;
+        let ours = s.child.id().to_string();
+        String::from_utf8_lossy(&all).lines().any(|l| l.split_whitespace().next() == Some(&ours) && l.ends_with("permissions --json")).then_some(())
+    });
+    let revoked = s.gateway(&["revoke", "1"]).0;
+    s.signal_daemon("-CONT");
+    assert!(revoked);
+    assert_eq!(Answer::read(sent).status, 401);
+    assert_eq!(s.listed("agent")["permissions"], json!([id]), "it still waits");
+    s.cli(&["answer", &id.to_string(), "deny"]);
+    assert_eq!(decided(&mut hook), Some(Decision::Deny(String::new())));
+}
+
+#[test]
 fn a_request_with_a_link_that_lets_a_device_in_is_not_allowed_unseen() {
     let (s, [a, _], of, mut stream) = answering("covered");
     let (mut hook, id) = holds(&s, of, "Bash", &json!({ "command": "echo x#pair=AbCdEfGh" }), Vec::new());
