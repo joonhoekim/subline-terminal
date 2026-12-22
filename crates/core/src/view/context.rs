@@ -166,7 +166,7 @@ impl View {
     }
 
     /// What `line` says, pane `id`'s when it is a pane's.
-    fn context_of(&self, line: Line, id: PaneId) -> Context {
+    pub(super) fn context_of(&self, line: Line, id: PaneId) -> Context {
         let t = lang::t();
         let preedit = self.ime.preedit.as_str();
         let pane = &self.panes.all[&id];
@@ -291,7 +291,7 @@ impl View {
 
     /// A context line in `rect`: the bar, its words, and at the right the keys, why, or the
     /// button.
-    fn line_labels(&self, context: &Context, rect: Rect) -> Vec<Label> {
+    pub(super) fn line_labels(&self, context: &Context, rect: Rect) -> Vec<Label> {
         let Context { words, right, tone, .. } = context;
         let p = &self.shared.palette;
         let (bg, fg) = match tone {
@@ -302,7 +302,12 @@ impl View {
         let cw = self.shared.fonts.cell_width;
         let h = rect.h;
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
-        let right_w = if right.is_empty() { 0.0 } else { width(right) + 2.0 * cw };
+        // What is typed and said comes before the keys: they go when they leave it no third.
+        let right_w = match width(right) + 2.0 * cw {
+            _ if right.is_empty() => 0.0,
+            w if w + width(words) + 2.0 * cw > rect.w && w * 3.0 > rect.w * 2.0 => 0.0,
+            w => w,
+        };
         let text_w = (width(words) + 2.0 * cw).min(rect.w - right_w).max(0.0);
         let mut out = vec![
             Label { lettering: Lettering::Cell, text: String::new(), rect, bg, fg, bold: false, alpha: 0.95 },

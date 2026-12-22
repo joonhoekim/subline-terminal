@@ -538,3 +538,19 @@ fn a_styled_command_is_only_active_inside_its_painted_row() {
         assert_eq!(rig.view.pointer.hover, None);
     }
 }
+
+#[test]
+fn what_is_looked_for_shows_on_a_line_too_narrow_for_the_keys() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.perform(bindings::Action::Find);
+    rig.view.paste("needle".into());
+    let cell = rig.view.shared.fonts.cell_width;
+    let shown = |cells: f32| {
+        let labels = rig.view.line_labels(&rig.view.context_of(context::Line::Find, rig.view.panes.focus), Rect::new(0.0, 0.0, cells * cell, 20.0));
+        (labels[1].rect.w / cell, labels.len())
+    };
+    let (narrow, wide) = (shown(45.0), shown(200.0));
+    assert!(narrow.0 >= 15.0, "the words have {} cells", narrow.0);
+    assert_eq!((narrow.1, wide.1), (2, 3), "the keys show where there is room");
+}
