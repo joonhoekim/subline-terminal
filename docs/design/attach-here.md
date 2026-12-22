@@ -4,7 +4,7 @@
 
 `subline-terminal attach --here NAME` attaches to a session in the very terminal the command was run in. When it attaches, the daemon writes its state out as VT bytes and sends them (the hot restart's dump), and from then on passes the PTY's output through as it is. The outer terminal does the drawing.
 
-It is used to attach to a session where the terminal's own window cannot be used, as in VS Code's built-in terminal. There is no attaching to another machine's daemon yet ([Roadmap](../roadmap.md#later)): ssh into that machine and do it there.
+It is used to attach to a session where the terminal's own window cannot be used, as in VS Code's built-in terminal. For a session on another machine, [`remote`](remote.md) opens a window on its daemon. Without a window of its own, ssh into that machine and attach there.
 
 ## Attaching
 

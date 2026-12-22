@@ -115,7 +115,7 @@ For each use:
   | Orca's remote terminal | `orca terminal create --environment LINUX --command "subline-terminal attach --here NAME"` |
   | ssh | `ssh -t LINUX subline-terminal attach --here NAME` |
 
-- subline-terminal cannot yet attach to another machine's daemon ([Roadmap](../roadmap.md#later)), so Orca or ssh links the machines.
+- [`remote`](remote.md) opens a window on another machine's daemon. Inside Orca, where there is no such window, Orca or ssh links the machines.
 - When `orca serve` was started outside the graphical session (ssh, a systemd user service), its agents cannot open a window on Linux. Not checked.
 
 ### Orca's environment in a session

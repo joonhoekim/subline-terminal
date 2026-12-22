@@ -4,7 +4,7 @@
 
 A session is one shell with a name, and the daemon `subline-terminald` owns it. The daemon holds the PTY's master, the interpreted screen and scrollback, the name and the state, and keeps reading and interpreting the output even when there is no window. A session lives on when its window is closed, when the desktop session restarts and when the user logs out. That is why this program exists.
 
-There is a hot restart so that sessions are not lost when the daemon is replaced by a new version either. A reboot is the end of the sessions.
+There is a hot restart so that sessions are not lost when the daemon is replaced by a new version either. A reboot ends the sessions.
 
 ## Name and state
 
@@ -230,5 +230,5 @@ After the daemon is hot restarted, a window that was open decides what to do in 
 
 ## Reboot
 
-- A reboot is the end of the sessions. Claude Code goes on with `claude --continue`.
-- Sessions are not brought back after a reboot.
+- A reboot ends the sessions and their programs. Claude Code goes on with `claude --continue`.
+- No program is started again by itself after a reboot. A command that was running may not be safe to run twice.

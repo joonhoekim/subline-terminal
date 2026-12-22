@@ -20,7 +20,7 @@ What the design documents say is the current behaviour. Numbers are starting val
 
 They are what decides when decisions conflict.
 
-1. **Sessions live apart from windows.** Closing a window detaches from its session, and ending the session is a separate act. A session lives on after logging out, and goes on when the daemon is replaced by a new version ([Sessions and the daemon](design/sessions.md)). A reboot is the end.
+1. **Sessions live apart from windows.** Closing a window detaches from its session, and ending the session is a separate act. A session lives on after logging out, and goes on when the daemon is replaced by a new version ([Sessions and the daemon](design/sessions.md)). A reboot ends the programs, and nothing starts them again by itself.
 2. **Interpreted state is handed over, not bytes.** The daemon interprets the PTY's output, and the terminal gets only the cells that show and draws them. So attaching again costs nothing, and the daemon knows a session's screen, title and status while there is no window ([Between the daemon and the terminal](design/protocol.md)).
 3. **Placing windows is the window manager's work.** Putting several windows side by side (layout, size, focus) is done by the platform's window manager. The [panes](design/panes.md) inside a window are for users without a tiling window manager, and on platforms that have one they are the same feature with the same keys.
 4. **The terminal's cells come first.** Anything always shown is expensive, even one line. A panel kept open for long resizes the session, and a panel looked at for a moment covers it and leaves its size alone. Only two places hold the keys for long: the terminal and the sidebar ([Around the terminal](design/window.md)).
@@ -56,8 +56,8 @@ The software that is included and the projects referred to are in [NOTICE.md](..
 
 - Tabs inside the terminal. Sessions are switched in the sidebar.
 - Shell integration for zsh and fish ([Shell integration](design/shell-integration.md)).
-- Bringing sessions back after a reboot.
-- Grouping by git worktree, and showing ports and pull requests in the sidebar.
+- Starting programs again after a reboot without being asked. Opening a session again is the user's choice.
+- Grouping by git worktree, and showing ports and pull requests in the sidebar. The [slc workbench](guide.md) shows projects and worktrees.
 
 What is not there for each topic is in that topic's document.
 

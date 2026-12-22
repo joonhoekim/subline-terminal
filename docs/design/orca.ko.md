@@ -115,7 +115,7 @@ Orca 에이전트는 세션 밖에서 돈다: 환경에 `SUBLINE_TERMINAL_ID`가
   | Orca의 원격 터미널 | `orca terminal create --environment LINUX --command "subline-terminal attach --here NAME"` |
   | ssh | `ssh -t LINUX subline-terminal attach --here NAME` |
 
-- subline-terminal에는 아직 다른 기계의 데몬에 붙는 기능이 없어([로드맵](../roadmap.ko.md#나중)) 기기 사이는 Orca나 ssh가 잇는다.
+- 다른 기계의 데몬에 붙는 창은 [`remote`](remote.ko.md)가 연다. 그 창이 없는 Orca 안에서는 Orca나 ssh가 기기 사이를 잇는다.
 - `orca serve`가 그래픽 세션 밖(ssh, systemd 사용자 서비스)에서 떴으면 그 에이전트는 Linux에 창을 띄우지 못한다. 확인하지 않았다.
 
 ### 세션에 넘어가는 Orca의 환경

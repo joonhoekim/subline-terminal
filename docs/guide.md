@@ -909,9 +909,9 @@ The socket is not put under `/run/user` because that folder is removed when the 
 ### What it does not have
 
 - There are no tabs inside the terminal. Sessions are chosen in the sidebar.
-- Attaching from another machine: the daemon takes only the same user's local Unix socket. It cannot be attached to over SSH (inside another terminal on the same machine, `attach --here`).
+- The daemon listens on no network port. It takes only the same user's local Unix socket, and [`remote`](#sessions-on-another-machine-remote) reaches another machine's daemon through ssh.
 - There are no layout files, plugins or command system for scripts (tmux's command language and hooks, zellij's KDL layouts and WASM plugins). The table above is the whole CLI.
-- There is no bringing sessions back after a reboot (the likes of tmux-resurrect and zellij's session resurrection).
+- Sessions do not start again by themselves after a reboot (the likes of tmux-resurrect and zellij's session resurrection).
 - Only bash and PowerShell have the shell integration. In zsh and fish the features that need the integration (the previous and the next prompt, the command history, `exec`, telling when a command ends) do not work.
 
 ### Using it with tmux

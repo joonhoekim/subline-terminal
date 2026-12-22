@@ -909,9 +909,9 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 ### 없는 것
 
 - 터미널 안의 탭은 두지 않는다. 세션은 사이드바에서 고른다.
-- 다른 기계에서 붙기: 데몬은 같은 사용자의 로컬 유닉스 소켓만 받는다. SSH 너머에서는 붙지 못한다(같은 기계의 다른 터미널 안에서는 `attach --here`).
+- 데몬은 네트워크 포트를 열지 않는다. 같은 사용자의 로컬 유닉스 소켓만 받고, 다른 기계의 데몬에는 [`remote`](#다른-기계의-세션-remote)가 ssh로 붙는다.
 - 레이아웃 파일, 플러그인, 스크립트용 명령 체계(tmux의 명령 언어·훅, zellij의 KDL 레이아웃·WASM 플러그인)는 없다. CLI는 위의 표에 있는 것이 전부다.
-- 재부팅 뒤 세션 되살리기(tmux-resurrect, zellij의 session resurrection 같은 것)는 없다.
+- 재부팅 뒤 세션이 저절로 다시 시작되지 않는다(tmux-resurrect, zellij의 session resurrection 같은 것이 없다).
 - 셸 연동은 bash와 PowerShell에만 있다. zsh와 fish에서는 연동이 필요한 기능(이전·다음 프롬프트, 명령 기록, `exec`, 끝난 명령 알림)이 돌지 않는다.
 
 ### tmux와 같이 쓰기
