@@ -18,15 +18,28 @@ pub(crate) struct Installed {
     pub(crate) mono: bool,
 }
 
+/// The locale and the fonts installed, those beside the settings too. With some thousands of
+/// files that takes long enough for a window to be seen to stand still.
+fn read() -> (String, fontdb::Database) {
+    #[cfg(test)]
+    tests::READS.set(tests::READS.get() + 1);
+    let (locale, mut db) = FontSystem::new().into_locale_and_db();
+    db.load_fonts_dir(crate::config::path().with_file_name("fonts"));
+    (locale, db)
+}
+
+/// What [`read`] gave the first time: a window has it before its first frame.
+fn known() -> &'static (String, fontdb::Database) {
+    static KNOWN: OnceLock<(String, fontdb::Database)> = OnceLock::new();
+    KNOWN.get_or_init(read)
+}
+
 /// The families installed, by name; read once, so one installed since shows after a restart.
 pub(crate) fn installed() -> &'static [Installed] {
     static ALL: OnceLock<Vec<Installed>> = OnceLock::new();
     ALL.get_or_init(|| {
-        let mut db = fontdb::Database::new();
-        db.load_system_fonts();
-        db.load_fonts_dir(crate::config::path().with_file_name("fonts"));
         let mut all: Vec<Installed> = Vec::new();
-        for face in db.faces() {
+        for face in known().1.faces() {
             let Some((name, _)) = face.families.first() else { continue };
             match all.iter_mut().find(|f| f.name == *name) {
                 Some(f) => f.mono &= face.monospaced,
@@ -148,20 +161,21 @@ pub(crate) struct Fonts {
     pub(crate) family: String,
 }
 
-fn have(name: &str, system: &FontSystem) -> bool {
-    system.db().faces().any(|f| f.families.iter().any(|(n, _)| n == name))
+fn have(name: &str, db: &fontdb::Database) -> bool {
+    db.faces().any(|f| f.families.iter().any(|(n, _)| n == name))
 }
 
 impl Fonts {
     pub(crate) fn new(family: Option<&str>, size: f32, line: f32) -> Self {
-        let mut system = FontSystem::new();
-        system.db_mut().load_fonts_dir(crate::config::path().with_file_name("fonts"));
+        // One asked for and not known may be installed since.
+        let (locale, db) = if family.is_some_and(|f| !have(f, &known().1)) { read() } else { known().clone() };
         let family = family
-            .filter(|f| have(f, &system))
-            .or_else(|| system_monospace().filter(|f| have(f, &system)))
+            .filter(|f| have(f, &db))
+            .or_else(|| system_monospace().filter(|f| have(f, &db)))
             .map(str::to_owned)
-            .or_else(|| FAMILIES.iter().find(|f| have(f, &system)).map(|f| f.to_string()))
+            .or_else(|| FAMILIES.iter().find(|f| have(f, &db)).map(|f| f.to_string()))
             .unwrap_or_default();
+        let system = FontSystem::new_with_locale_and_db(locale, db);
         let emoji = font::emoji_family(&system).map(str::to_owned);
         // cosmic-text picks a monospace fallback without looking at the style: with Sarasa Mono
         // installed, Hangul came out in its italic. Only the chosen family keeps slanted faces.
@@ -238,7 +252,7 @@ impl Fonts {
     }
 
     pub(crate) fn set_ui(&mut self, family: Option<&str>, scale: f32) {
-        self.ui = family.filter(|name| have(name, &self.system)).map(|name| Typography { family: name.into(), scale });
+        self.ui = family.filter(|name| have(name, self.system.db())).map(|name| Typography { family: name.into(), scale });
         self.lines.clear();
     }
 
@@ -339,6 +353,26 @@ mod tests {
     use super::*;
     use cosmic_text::Weight;
 
+    thread_local! {
+        /// How often this thread read the fonts installed.
+        pub(super) static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn a_window_that_has_its_fonts_lists_those_installed_and_takes_another_without_reading_them_again() {
+        Fonts::new(None, 13.0, 1.2);
+        let before = READS.get();
+        let all = installed();
+        if let Some(other) = all.iter().rfind(|f| f.mono) {
+            assert_eq!(Fonts::new(Some(&other.name), 13.0, 1.2).family, other.name);
+        }
+        default_family();
+        assert_eq!(READS.get(), before);
+        // Not among them, it may be new.
+        Fonts::new(Some("no such family"), 13.0, 1.2);
+        assert_eq!(READS.get(), before + 1);
+    }
+
     #[test]
     fn only_aligned_glyphs_of_the_regular_pixel_face_use_its_native_mask() {
         let key = |size| CacheKey::new(fontdb::ID::dummy(), 1, size, (0.0, 0.0), Weight::NORMAL, CacheKeyFlags::empty()).0;
@@ -368,7 +402,7 @@ mod tests {
         let mut fonts = Fonts::new(Some("NeoDunggeunmo"), 16.0, 1.25);
         if file.is_some() {
             assert_eq!(fonts.family, "NeoDunggeunmo");
-        } else if !have("NeoDunggeunmo", &fonts.system) {
+        } else if !have("NeoDunggeunmo", fonts.system.db()) {
             eprintln!("skipped: NeoDunggeunmo is not installed and SUBLINE_TEST_NEODGM is unset");
             return;
         }

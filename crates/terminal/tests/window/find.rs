@@ -52,7 +52,7 @@ fn a_finger_across_and_shift_with_the_wheel_move_along_long_lines() {
     rig.type_text("printf 'a%.0s' {1..300}; echo\n");
     win.until("the long line whole", |s| s["screen_cols"].as_u64() >= Some(300) && Win::at_prompt(s));
     rig.locate();
-    let s = win.state().unwrap();
+    let s = win.now();
     let (x, y) = middle(&s);
 
     // A finger across: along the lines, the rows still.
@@ -97,8 +97,11 @@ fn a_bar_along_the_bottom_shows_where_the_view_is_along_and_drags_it() {
     let Some((rig, win)) = shell_without_keyboard("alongbar", None) else { return };
     rig.chord(&[key::CTRL, key::SHIFT, key::G]);
     rig.type_text("printf 'a%.0s' {1..600}; echo\n");
-    let s = win.until("the long line", |s| s["screen_cols"].as_u64() >= Some(600) && Win::at_prompt(s));
-    assert!(s["along_bar"].is_null(), "none at the start");
+    // A frame between the line and its end goes along with the cursor, and shows the bar for a
+    // moment.
+    let s = win.until("the long line, and no bar at the start", |s| {
+        s["screen_cols"].as_u64() >= Some(600) && Win::at_prompt(s) && f(&s["along_px"]) == 0.0 && s["along_bar"].is_null()
+    });
     rig.point(middle(&s));
     rig.key(key::SHIFT, true);
     rig.wheel(100.0);

@@ -614,6 +614,12 @@ impl View {
         }
     }
 
+    /// Whether the cursor shows now. One no longer blinking does, whatever its phase was: no
+    /// [`Self::blink`] turns that again.
+    pub(crate) fn cursor_on(&self) -> bool {
+        self.blink_on || !self.pane().screen.as_ref().is_some_and(|s| self.shared.config.blinks(&s.cursor))
+    }
+
     /// The modifiers held changed with no key or pointer event to say so: what fingers do next
     /// goes by them.
     pub fn modifiers_changed(&mut self, modifiers: Modifiers) {

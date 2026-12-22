@@ -124,7 +124,7 @@
 ### CLI의 연결
 
 - CLI의 연결은 세션에 붙지 않는다.
-- `run --beside`는 `Request::New`(`command`에 프로그램을 준다)로 세션을 만든 뒤 바로 `Detach`한다. 붙은 채면 그 연결이 owner가 되고 크기를 80 × 24로 바꾸기 때문이다.
+- `run --beside`는 `Request::Make`(`command`에 프로그램을 준다)로 세션을 만든다. 이 요청은 연결을 세션에 붙이지 않는다. 붙으면 그 연결이 owner가 되고 크기를 80 × 24로 바꾸기 때문이다.
 - `run --beside`의 연결은 열 때 제 환경과 설정의 셸을 알린다([세션과 데몬](sessions.ko.md)). 부른 프로그램이 띄우는 것이므로 그 프로그램의 환경과 폴더에서 돈다.
 - `attach --beside`는 `Attach`를 쓰지 않는다.
 - 그다음 옆에 보일 세션을 이름으로 가리켜 `Request::Session(Target::Name(name), Act::ShowBeside { of, focus, place })`를 보낸다(`of`는 부른 세션의 id).

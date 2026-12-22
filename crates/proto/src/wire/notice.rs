@@ -132,6 +132,8 @@ pub enum Notice {
     Pushed(Pushed),
     /// Something a setting asks the daemon for could not be done, and why: to one window.
     Trouble(String),
+    /// The session [`Request::Make`] made.
+    Made { id: SessionId, name: String },
     /// To a window's pane, before the screen it is about: the user came back to the session, and
     /// what it put out since they left begins `up` lines up from the bottom, counted as the
     /// pane's view counts them; none once they typed into it or left it again.

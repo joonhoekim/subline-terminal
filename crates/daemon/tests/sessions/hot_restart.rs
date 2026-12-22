@@ -138,6 +138,18 @@ fn each_client_that_asks_for_a_hot_restart_that_fails_is_told() {
 fn a_hot_restart_does_not_wait_behind_a_flood_of_events() {
     let daemon = start("hot-restart-flood");
     let mut a = attached(&daemon, "calm");
+    // What one takes here and now with no flood, and as much history to hand over as a flood
+    // leaves. A copy of the program is not a part of it.
+    a.send(Request::Input(b"seq 1 20000\n".to_vec()));
+    a.until_line("20000");
+    let calm = {
+        let program = installed(&daemon);
+        let started = Instant::now();
+        hot_restart_into(program, &mut a);
+        a = daemon.client();
+        started.elapsed()
+    };
+    let program = installed(&daemon);
     let mut f = daemon.client();
     f.send(Request::New {
         name: Some("flood".into()),
@@ -151,11 +163,41 @@ fn a_hot_restart_does_not_wait_behind_a_flood_of_events() {
     // the daemon.
     std::thread::sleep(Duration::from_millis(1500));
     let started = Instant::now();
-    hot_restart(&daemon, &mut a);
-    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+    hot_restart_into(program, &mut a);
     let mut c = daemon.client();
+    let took = started.elapsed();
+    eprintln!("a hot restart in a flood: {took:?}, with none: {calm:?}");
+    assert!(took < Duration::from_secs(2) + calm * 4, "{took:?}, and {calm:?} without a flood");
     c.send(Request::named("flood", Act::Kill));
     assert_eq!(c.sessions().len(), 1);
+}
+
+/// What the user typed and did not send, a hot restart later: `send --enter` still does not
+/// join a line to it, and once it is sent there is none.
+#[test]
+fn a_draft_is_still_known_after_a_hot_restart() {
+    let daemon = start("hot-restart-draft");
+    let mut a = attached(&daemon, "x");
+    let held = |c: &mut Client| {
+        c.send(Request::named("x", Act::Hold { unless_draft: true }));
+        let held = c.until("whether it is held", |n| match n {
+            Notice::Held { taken, draft } => Some((*taken, *draft)),
+            _ => None,
+        });
+        c.send(Request::named("x", Act::Release));
+        held
+    };
+    a.send(Request::Input(b"echo mine".to_vec()));
+    assert_eq!(held(&mut a), (false, true));
+    hot_restart(&daemon, &mut a);
+    let mut b = daemon.client();
+    assert_eq!(held(&mut b), (false, true), "typed before it");
+    b.send(Request::Attach { name: "x".into(), size: SIZE });
+    b.until_text("$ echo mine");
+    assert_eq!(held(&mut b), (false, true), "the same program is in front");
+    b.send(Request::Input(b"\r".to_vec()));
+    b.until_line("mine");
+    assert_eq!(held(&mut b), (true, false), "sent");
 }
 
 /// All of what was typed comes to a program that reads it only after the hot restart to `to`.

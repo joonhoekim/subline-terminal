@@ -145,6 +145,9 @@ pub enum Request {
     /// or a touch a moment ago (`push.away_after`). Told when that changes, on the window's own
     /// connection.
     Present(bool),
+    /// As [`Request::New`], shown by nobody: the connection that asks does not either.
+    /// Answered with [`Notice::Made`].
+    Make { name: Option<String>, size: Size, cwd: Option<PathBuf>, command: Vec<String> },
     /// This connection is of the window that calls itself `0` on each of its connections, a
     /// number no other window has.
     Window(u64),

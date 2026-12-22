@@ -37,6 +37,9 @@ const READ_BUFFER_SIZE: usize = 0x10_0000;
 const STOP_WAIT: Duration = Duration::from_millis(200);
 /// Read at most this much while the terminal is locked.
 const MAX_LOCKED_READ: usize = u16::MAX as usize;
+/// The terminal is let go after this long too, where reading that much takes longer: what is
+/// typed and the screens shown wait for it.
+const MAX_LOCKED: Duration = Duration::from_millis(4);
 
 /// What the terminal just parsed, and how many bytes so far the parser holds back unapplied (a
 /// synchronized update); called with the terminal locked.
@@ -84,7 +87,9 @@ where
         true
     }
 
-    fn pty_read(&mut self, state: &mut State, buf: &mut [u8]) -> io::Result<()> {
+    /// Reads on for as long as the terminal may be locked at a time: how many bytes, 0 when
+    /// there is nothing more to read.
+    fn pty_read(&mut self, state: &mut State, buf: &mut [u8]) -> io::Result<usize> {
         let mut unprocessed = 0;
         let mut processed = 0;
 
@@ -107,13 +112,16 @@ where
                 },
             }
 
-            let terminal = match &mut terminal {
-                Some(terminal) => terminal,
-                None => terminal.insert(match self.terminal.try_lock_unfair() {
-                    None if unprocessed >= READ_BUFFER_SIZE => self.terminal.lock_unfair(),
-                    None => continue,
-                    Some(terminal) => terminal,
-                }),
+            let (terminal, since) = match &mut terminal {
+                Some(locked) => locked,
+                None => terminal.insert((
+                    match self.terminal.try_lock_unfair() {
+                        None if unprocessed >= READ_BUFFER_SIZE => self.terminal.lock_unfair(),
+                        None => continue,
+                        Some(terminal) => terminal,
+                    },
+                    Instant::now(),
+                )),
             };
 
             let mut rest = &buf[..unprocessed];
@@ -136,7 +144,8 @@ where
             processed += unprocessed;
             unprocessed = 0;
 
-            if processed >= MAX_LOCKED_READ {
+            // What is typed goes in between, a Ctrl+C that is to end the output too.
+            if processed >= MAX_LOCKED_READ || since.elapsed() >= MAX_LOCKED || self.rx.peek().is_some() {
                 break;
             }
         }
@@ -146,7 +155,7 @@ where
             self.event_proxy.send_event(Event::Wakeup);
         }
 
-        Ok(())
+        Ok(processed)
     }
 
     fn pty_write(&mut self, state: &mut State) -> io::Result<()> {
@@ -178,6 +187,19 @@ where
         }
 
         Ok(())
+    }
+
+    /// Writes what is typed, as much of it as the PTY takes now.
+    fn write_typed(&mut self, state: &mut State) {
+        if let Err(err) = self.pty_write(state) {
+            // Nobody is left to write to. When the program's side hung up, its end is still to
+            // come and tells of it.
+            if !hung_up(&err) {
+                crate::error(&format!("writing the PTY: {err}"));
+            }
+            state.writing = None;
+            state.write_list.clear();
+        }
     }
 
     /// What a stopped loop was given and did not write to the program; a size it was given is set.
@@ -261,12 +283,22 @@ where
                 if !self.drain_recv_channel(&mut state) {
                     stop_by.get_or_insert(Instant::now() + STOP_WAIT);
                 }
+                // Before more is read: a program that writes on and on is always readable.
+                if state.needs_write() {
+                    self.write_typed(&mut state);
+                }
 
                 for event in events.iter() {
                     match event.key {
                         pty::CHILD => {
                             if let Some(ChildEvent::Exited(status)) = self.pty.next_child_event() {
-                                let _ = self.pty_read(&mut state, &mut buf);
+                                // Its last output. What it started may write on without end.
+                                let mut last = 0;
+                                while last < MAX_LOCKED_READ
+                                    && let Ok(read @ 1..) = self.pty_read(&mut state, &mut buf)
+                                {
+                                    last += read;
+                                }
                                 if let Some(status) = status {
                                     self.event_proxy.send_event(Event::ChildExit(status));
                                 }
@@ -305,18 +337,6 @@ where
 
                                 crate::error(&format!("reading the PTY: {err}"));
                                 break 'event_loop;
-                            }
-
-                            if event.writable
-                                && let Err(err) = self.pty_write(&mut state)
-                            {
-                                // Nobody is left to write to. When the program's side hung up,
-                                // its end is still to come and tells of it.
-                                if !hung_up(&err) {
-                                    crate::error(&format!("writing the PTY: {err}"));
-                                }
-                                state.writing = None;
-                                state.write_list.clear();
                             }
                         }
                         _ => (),
@@ -458,9 +478,22 @@ fn hung_up(err: &io::Error) -> bool {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::{fs::File, io::Write, os::fd::FromRawFd};
+    use std::{
+        fs::File,
+        os::{fd::FromRawFd, unix::net::UnixStream},
+        sync::{
+            OnceLock,
+            atomic::{AtomicUsize, Ordering},
+        },
+    };
 
-    use super::hung_up;
+    use alacritty_terminal::{
+        event::{VoidListener, WindowSize},
+        term::{Config, test::TermSize},
+        tty::EventedReadWrite,
+    };
+
+    use super::*;
 
     /// A PTY: its master, and the program's side.
     fn pty() -> (File, File) {
@@ -491,10 +524,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn on_linux_what_is_written_once_the_program_closed_its_side_is_read_by_the_one_that_opens_it_next() {
-        use std::{
-            io::Read,
-            os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
-        };
+        use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
 
         let (mut master, program) = pty();
         let mut name = [0; 64];
@@ -509,5 +539,114 @@ mod tests {
         let mut read = [0; 16];
         let n = next.read(&mut read).expect("the line is there");
         assert_eq!(&read[..n], b"typed\n");
+    }
+
+    /// A program that writes on and on, on a PTY that is always readable. At the read
+    /// [`Endless::TYPED_AT`] a key is typed, and at the write of it `written` hears how many
+    /// reads there have been.
+    struct Endless {
+        reads: Reads,
+        written: Written,
+        /// What the loop polls: readable for as long as `_other` has written and is not read.
+        readable: UnixStream,
+        _other: UnixStream,
+    }
+
+    struct Reads {
+        count: Arc<AtomicUsize>,
+        keys: Arc<OnceLock<EventLoopSender>>,
+    }
+
+    struct Written {
+        reads: Arc<AtomicUsize>,
+        tell: Sender<usize>,
+    }
+
+    impl Endless {
+        const TYPED_AT: usize = 100;
+    }
+
+    impl Read for Reads {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.count.fetch_add(1, Ordering::Relaxed) + 1 == Endless::TYPED_AT {
+                self.keys.get().unwrap().send(Msg::Input(Cow::Borrowed(b"\x03")))?;
+            }
+            // As much as Linux gives of a PTY at a time.
+            let n = buf.len().min(4095);
+            buf[..n].fill(b'y');
+            Ok(n)
+        }
+    }
+
+    impl Quiet for Reads {
+        fn quiet(&self) -> bool {
+            true
+        }
+    }
+
+    impl Write for Written {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let _ = self.tell.send(self.reads.load(Ordering::Relaxed));
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl EventedReadWrite for Endless {
+        type Reader = Reads;
+        type Writer = Written;
+
+        unsafe fn register(&mut self, poll: &Arc<Poller>, mut interest: PollingEvent, mode: PollMode) -> io::Result<()> {
+            interest.key = pty::READ_WRITE;
+            // Safety: the stream lives as long as this, which the loop deregisters last.
+            unsafe { poll.add_with_mode(&self.readable, interest, mode) }
+        }
+
+        fn reregister(&mut self, poll: &Arc<Poller>, mut interest: PollingEvent, mode: PollMode) -> io::Result<()> {
+            interest.key = pty::READ_WRITE;
+            poll.modify_with_mode(&self.readable, interest, mode)
+        }
+
+        fn deregister(&mut self, poll: &Arc<Poller>) -> io::Result<()> {
+            poll.delete(&self.readable)
+        }
+
+        fn reader(&mut self) -> &mut Reads {
+            &mut self.reads
+        }
+
+        fn writer(&mut self) -> &mut Written {
+            &mut self.written
+        }
+    }
+
+    impl EventedPty for Endless {
+        fn next_child_event(&mut self) -> Option<ChildEvent> {
+            None
+        }
+    }
+
+    impl OnResize for Endless {
+        fn on_resize(&mut self, _: WindowSize) {}
+    }
+
+    #[test]
+    fn what_is_typed_is_written_before_more_of_a_flood_is_read() {
+        let (readable, mut other) = UnixStream::pair().unwrap();
+        other.write_all(b"y").unwrap();
+        let (count, keys, (tell, told)) = (Arc::new(AtomicUsize::new(0)), Arc::new(OnceLock::new()), mpsc::channel());
+        let program = Endless { reads: Reads { count: count.clone(), keys: keys.clone() }, written: Written { reads: count, tell }, readable, _other: other };
+        let term = Term::new(Config::default(), &TermSize::new(80, 24), VoidListener);
+        let looping = EventLoop::new(Arc::new(FairMutex::new(term)), VoidListener, program, Box::new(|_, _| {}), Box::new(|_, _, _| {})).unwrap();
+        let sender = looping.channel();
+        assert!(keys.set(sender.clone()).is_ok());
+        let looping = looping.spawn();
+        let written_at = told.recv_timeout(Duration::from_secs(10)).expect("the key written");
+        assert_eq!(written_at, Endless::TYPED_AT, "reads until it was written");
+        sender.send(Msg::Shutdown).unwrap();
+        assert!(looping.join().is_ok());
     }
 }

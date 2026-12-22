@@ -108,7 +108,7 @@ fn a_window_on_another_machine_outlives_the_loss_of_its_connection() {
     far.cut();
     far.says("뒤에 다시 시도");
     far.rig.shot("lost");
-    let s = far.win.state().unwrap();
+    let s = far.win.now();
     assert!(Win::has_line(&s, "before"), "the last screen stays");
     far.rig.point(Win::cell(&s, 5, 5));
     far.rig.wheel(-200.0);

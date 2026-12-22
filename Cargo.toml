@@ -31,3 +31,16 @@ lto = "thin"
 # string table is left 4-aligned.
 [profile.release.build-override]
 strip = "none"
+
+# A window draws its text on its main thread: unoptimised, a change of the font or the first
+# page keeps it for a second or two of CPU time, and on a busy machine the tests wait for that.
+[profile.dev.package]
+cosmic-text = { opt-level = 2 }
+fontdb = { opt-level = 2 }
+harfrust = { opt-level = 2 }
+read-fonts = { opt-level = 2 }
+skrifa = { opt-level = 2 }
+swash = { opt-level = 2 }
+ttf-parser = { opt-level = 2 }
+yazi = { opt-level = 2 }
+zeno = { opt-level = 2 }

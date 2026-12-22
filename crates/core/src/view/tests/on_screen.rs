@@ -843,6 +843,7 @@ fn the_cursor_blinks_as_the_settings_say_until_the_program_chooses_a_shape() {
     rig.notice(shaped(CursorShape::Default));
     rig.view.blink();
     assert!(!rig.view.blink_on, "off half the time");
+    assert!(!rig.view.cursor_on(), "and is not drawn then");
     rig.notice(shaped(CursorShape::Block));
     rig.view.blink();
     assert!(rig.view.blink_on, "the program's own steady block, shown at once");

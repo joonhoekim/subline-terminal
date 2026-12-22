@@ -280,6 +280,7 @@ impl View {
             }
         }
         let focused = self.focused && !(self.sidebar.focused && (over.side.is_some() || over.panel.is_some())) && self.sidebar.browse.is_none();
+        let cursor_on = self.cursor_on();
         let composed = |at: TypingAt| if typing == at { self.ime.preedit.as_str() } else { "" };
         let look = self.shared.config.look();
         let panes = dressed
@@ -294,7 +295,7 @@ impl View {
                     clip: placed.clip,
                     magnify: placed.magnify,
                     focused: here && focused,
-                    cursor_on: !here || self.blink_on || paged,
+                    cursor_on: !here || cursor_on || paged,
                     preedit: if here { composed(TypingAt::Pane) } else { "" },
                     selected: d.selected,
                     found: &d.found,

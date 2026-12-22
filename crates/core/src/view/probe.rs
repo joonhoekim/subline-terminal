@@ -272,7 +272,7 @@ impl View {
             },
             frames: self.frames,
             blinking: screen.is_some_and(|s| self.shared.config.blinks(&s.cursor)),
-            cursor_on: self.blink_on,
+            cursor_on: self.cursor_on(),
             pointer: self.pointer.at,
             focused: self.focused,
             size: self.size,

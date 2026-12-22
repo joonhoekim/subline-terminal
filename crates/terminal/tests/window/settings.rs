@@ -11,7 +11,7 @@ fn font(s: &serde_json::Value) -> f64 {
 #[test]
 fn the_font_keys_change_the_size_and_put_it_back() {
     let Some((rig, win)) = shell("font") else { return };
-    let cols = win.state().unwrap()["cols"].as_u64().unwrap();
+    let cols = win.now()["cols"].as_u64().unwrap();
     rig.chord(&[key::CTRL, key::EQUAL]);
     win.until("bigger", |s| font(s) == 15.0);
     rig.chord(&[key::CTRL, key::SHIFT, key::EQUAL]);
@@ -117,7 +117,7 @@ fn down_to_another_font(rig: &Rig, win: &Win, own: &str) {
 #[test]
 fn the_window_follows_the_fonts_list_and_esc_puts_its_own_back() {
     let Some((rig, win)) = shell("font-preview").filter(|_| has_two_fonts()) else { return };
-    let own = win.state().unwrap()["font"].as_str().unwrap().to_owned();
+    let own = win.now()["font"].as_str().unwrap().to_owned();
     let list = listed(&rig, &win, "font", "글꼴 찾기");
     assert!(picker_rows(&list).iter().any(|r| r.contains("시스템 기본") && r.contains(&own)), "the system's first, named: {:?}", picker_rows(&list));
     down_to_another_font(&rig, &win, &own);
@@ -130,12 +130,12 @@ fn the_window_follows_the_fonts_list_and_esc_puts_its_own_back() {
 #[test]
 fn a_font_chosen_from_its_list_is_written_and_the_windows() {
     let Some((rig, win)) = shell("font-chosen").filter(|_| has_two_fonts()) else { return };
-    let own = win.state().unwrap()["font"].as_str().unwrap().to_owned();
+    let own = win.now()["font"].as_str().unwrap().to_owned();
     listed(&rig, &win, "font", "글꼴 찾기");
     down_to_another_font(&rig, &win, &own);
     rig.chord(&[key::ENTER]);
     win.until("the list gone", |s| !picker_rows(s).iter().any(|r| r.contains("글꼴 찾기")));
-    let font = win.state().unwrap()["font"].as_str().unwrap().to_owned();
+    let font = win.now()["font"].as_str().unwrap().to_owned();
     assert_ne!(font, own);
     assert!(written(&rig).contains(&format!("font = \"{font}\"")), "{}", written(&rig));
 }

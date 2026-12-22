@@ -15,10 +15,14 @@ fn a_theme_chosen_redraws_the_open_prompts_keeping_the_line_typed() {
     win.until("told", |s| picker_rows(s).iter().any(|r| r.contains("세션 1개에 바로 적용")));
     // On to line (two rows), then minimal: no row of the old prompts is left.
     rig.chord(&[key::RIGHT]);
-    win.until("line", |s| Win::lines(s).iter().filter(|l| !l.is_empty()).count() == 2);
+    // The shell draws the prompt and then the line typed: a screen may come in between.
+    let drawn = |s: &serde_json::Value, rows: usize| {
+        let lines: Vec<String> = Win::lines(s).into_iter().filter(|l| !l.is_empty()).collect();
+        lines.len() == rows && lines[rows - 1].ends_with("echo kept")
+    };
+    win.until("line", |s| drawn(s, 2));
     rig.chord(&[key::RIGHT]);
-    let s = win.until("minimal", |s| Win::lines(s).iter().filter(|l| !l.is_empty()).count() == 1);
-    assert!(Win::lines(&s)[0].ends_with("echo kept"), "{:#?}", Win::lines(&s));
+    win.until("minimal", |s| drawn(s, 1));
     rig.chord(&[key::LEFT]);
     rig.chord(&[key::LEFT]);
     rig.chord(&[key::ESC]);
@@ -108,11 +112,13 @@ fn the_next_prompt_is_the_theme_then_in_the_settings() {
     win.until("the folder in it", |s| last_line(s) == "away ›");
     rig.configure_raw("[prompt]\ntheme = \"line\"\n");
     rig.type_text("sleep 2.1\n");
-    win.until("two lines, the time taken", |s| {
-        let lines = Win::lines(s);
-        let n = lines.iter().rposition(|l| !l.is_empty()).unwrap_or(0);
-        n > 0 && lines[n] == "╰─❯" && lines[n - 1].starts_with("╭─ ~/far/away") && lines[n - 1].contains("2.1s")
-    });
+    let s = win.until("two lines", |s| last_line(s) == "╰─❯");
+    let lines = Win::lines(&s);
+    let first = &lines[lines.iter().rposition(|l| !l.is_empty()).unwrap() - 1];
+    assert!(first.starts_with("╭─ ~/far/away"), "{first}");
+    // As long as the sleep, and what starting it and hearing of its end took more.
+    let took = first.split(" · ").find_map(|part| part.strip_suffix('s')?.parse::<f64>().ok());
+    assert!(took.is_some_and(|took| (2.1..10.0).contains(&took)), "the time taken: {first}");
     rig.shot("prompt-line");
     // shell: the prompt bash's own setup made.
     rig.configure_raw("[prompt]\ntheme = \"shell\"\n");

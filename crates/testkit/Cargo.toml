@@ -10,3 +10,6 @@ description = "What subline-terminal's tests share: waiting for a state, folders
 
 [dependencies]
 subline-terminal-proto = { path = "../proto" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.191"
