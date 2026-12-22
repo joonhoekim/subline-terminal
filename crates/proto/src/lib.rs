@@ -12,12 +12,15 @@
 //!   mean something to both sides;
 //! - [`program`]: a command line as its words and a program found on PATH, by the one rule both
 //!   sides read the settings' and the requests' commands with;
+//! - [`links`]: the links, addresses and file paths of a screen, found by the one rule the window
+//!   and the workbench share;
 //! - [`shell_integration`]: the scripts the daemon gives the shells it starts, which the command
 //!   line also prints.
 
 pub mod activity;
 pub mod client;
 pub mod env;
+pub mod links;
 pub mod names;
 pub mod paths;
 pub mod program;
