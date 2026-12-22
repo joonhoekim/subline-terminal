@@ -101,6 +101,8 @@ pub(super) struct Client {
     paced: Arc<AtomicBool>,
     /// Its window has the keys.
     pub(super) focused: bool,
+    /// Somebody is at its window ([`Request::Present`]).
+    pub(super) present: bool,
     pub(super) feed: Feed,
     /// Milliseconds since the Unix epoch it last typed into its session or was given the keys.
     pub(super) used_ms: u64,
@@ -139,6 +141,7 @@ impl Daemon {
             events: false,
             paced,
             focused: false,
+            present: false,
             feed: Feed::Screens,
             used_ms: 0,
         };
@@ -146,6 +149,7 @@ impl Daemon {
     }
 
     pub(crate) fn disconnect(&mut self, client: ClientId) {
+        self.away();
         self.unanswered(client);
         for s in &mut self.sessions {
             s.released(client);
@@ -154,6 +158,7 @@ impl Daemon {
         self.clients.remove(&client);
         self.locks_of_client_gone(client);
         self.list_changed();
+        self.may_be_away();
     }
 
     /// Sends the client the screen it looks at.

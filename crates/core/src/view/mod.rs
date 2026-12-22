@@ -49,6 +49,7 @@ mod overlays;
 mod page_pick;
 mod pane;
 mod pointer;
+mod presence;
 mod press;
 pub mod probe;
 mod raise;
@@ -246,6 +247,7 @@ pub struct View {
     /// Logical size.
     size: (u32, u32),
     focused: bool,
+    presence: presence::Presence,
     /// A blinking cursor's phase: shown or not.
     blink_on: bool,
     /// The modifiers held as of the last key, pointer event or change of them.
@@ -360,6 +362,7 @@ impl View {
             frames: 0,
             size,
             focused: false,
+            presence: presence::Presence::default(),
             blink_on: true,
             modifiers: Modifiers::default(),
             touch: Touch::default(),
@@ -558,6 +561,7 @@ impl View {
     pub fn tick(&mut self) {
         self.reconnect_now();
         self.reload();
+        self.tell_presence();
         self.ask_browse();
         self.told_lapsed();
         self.offered_picture();

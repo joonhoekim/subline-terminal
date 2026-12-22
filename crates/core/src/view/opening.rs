@@ -96,6 +96,7 @@ impl View {
             self.conns.window.send(&Request::Notifies);
         }
         self.conns.window.send(&Request::Subscribe);
+        self.presence_again();
     }
 
     /// The window's connection opened again after the daemon went: what the daemon that went

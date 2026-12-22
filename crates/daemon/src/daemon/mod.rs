@@ -61,6 +61,8 @@ pub(crate) struct Daemon {
     settings: SettingsFile,
     awake: Awake,
     pushes: Pushes,
+    /// When somebody was last known to be at a window, milliseconds since the Unix epoch.
+    here_ms: u64,
     /// What went wrong with nobody to tell: for the next window.
     trouble: Option<String>,
 }
@@ -87,6 +89,7 @@ impl Daemon {
             settings: SettingsFile::default(),
             awake: Awake::default(),
             pushes: Pushes::default(),
+            here_ms: 0,
             trouble: None,
         }
     }

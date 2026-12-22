@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use subline_terminal_proto::{
     activity::{MotionStyle, TextEffect},
     env::SessionEnv,
-    settings::{DONE_AFTER, States, When},
+    settings::{AWAY_AFTER, AWAY_AFTER_RANGE, DONE_AFTER, States, When},
 };
 use toml::Value;
 
@@ -501,7 +501,13 @@ pub(crate) const KNOBS: &[Knob] = &[
         "push.when",
         Kind::Choice { names: When::NAMES, get: |c| c.push_when.name(), set: |c, name| When::named(name).map(|v| c.push_when = v) },
         "",
-        "When states are sent: away, only while no window has the focus; always",
+        "When states are sent: away, only while nobody is at a window (none has the focus, or the one that has it was not used for push.away_after); always",
+    ),
+    knob(
+        "push.away_after",
+        Kind::Number { min: AWAY_AFTER_RANGE.0, max: AWAY_AFTER_RANGE.1, step: 1.0, get: |c| c.push_away_after, set: |c, v| c.push_away_after = v },
+        "min",
+        "A focused window that got no key, pointer or touch for this long has nobody at it, for push.when = away. What began while you seemed to be there and still lasts is sent then",
     ),
     knob(
         "power.keep_awake",
@@ -690,6 +696,8 @@ pub struct Config {
     pub(crate) push_command: Vec<String>,
     pub(crate) push_states: States,
     pub(crate) push_when: When,
+    /// Minutes unused after which nobody is at a focused window.
+    pub(crate) push_away_after: f32,
     /// Where a new window puts a new pane, and the shape the panes are retiled into.
     pub(crate) layout: Mode,
     pub(crate) auto_arrange: bool,
@@ -770,6 +778,7 @@ impl Default for Config {
             push_command: Vec::new(),
             push_states: States::default(),
             push_when: When::default(),
+            push_away_after: AWAY_AFTER,
             ssh_integration: false,
             layout: Mode::Auto,
             auto_arrange: true,

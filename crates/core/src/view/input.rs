@@ -32,6 +32,7 @@ pub(super) enum KeysTo {
 impl View {
     /// A key pressed, with the modifiers held as it was.
     pub fn key(&mut self, event: &Key, modifiers: Modifiers) {
+        self.used();
         self.modifiers = modifiers;
         self.key_kind(event, keys::Kind::Press);
     }
@@ -323,6 +324,7 @@ impl View {
     /// A key held down, repeating: the terminal's own keys and the overlays' repeat as pressed,
     /// and only the program hears it as a repeat.
     pub fn key_repeat(&mut self, event: &Key, modifiers: Modifiers) {
+        self.used();
         if self.viewer_escape && event.keysym == Keysym::Escape {
             return;
         }
@@ -338,6 +340,8 @@ impl View {
             self.keys_away();
         }
         self.focused = on;
+        self.used();
+        self.tell_presence();
         self.blink_on = true;
         self.pane_mut().tell_focus(on);
         self.changed();

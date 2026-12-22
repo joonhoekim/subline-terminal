@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use subline_terminal_proto::settings::{DONE_AFTER, States, When, path};
+use subline_terminal_proto::settings::{AWAY_AFTER, AWAY_AFTER_RANGE, DONE_AFTER, States, When, path};
 use toml::Value;
 
 /// How long what was read is taken without looking at the file again.
@@ -28,8 +28,10 @@ pub(crate) struct PushSettings {
     pub(crate) command: Vec<String>,
     /// `push.states`
     pub(crate) states: States,
-    /// `push.when`: a state is pushed with a window focused too.
+    /// `push.when`: a state is pushed with somebody at a window too.
     pub(crate) always: bool,
+    /// `push.away_after`, milliseconds.
+    pub(crate) away_after_ms: u64,
     /// `notify.done_after`, milliseconds.
     pub(crate) done_after_ms: u64,
     /// `notify.workers`
@@ -38,12 +40,23 @@ pub(crate) struct PushSettings {
 
 impl Default for PushSettings {
     fn default() -> Self {
-        Self { command: Vec::new(), states: States::default(), always: false, done_after_ms: ms(DONE_AFTER as f64), workers: false }
+        Self {
+            command: Vec::new(),
+            states: States::default(),
+            always: false,
+            away_after_ms: minutes(AWAY_AFTER as f64),
+            done_after_ms: ms(DONE_AFTER as f64),
+            workers: false,
+        }
     }
 }
 
 fn ms(seconds: f64) -> u64 {
     (seconds * 1000.0) as u64
+}
+
+fn minutes(n: f64) -> u64 {
+    ms(n * 60.0)
 }
 
 /// The settings as last read.
@@ -99,13 +112,15 @@ fn parse(text: &str) -> Option<Settings> {
     let on = |group, key| of(group, key).and_then(Value::as_bool).unwrap_or_default();
     let named = |group, key| of(group, key).and_then(Value::as_str);
     let command = || of("push", "command")?.as_array()?.iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>();
-    let seconds = |v: &Value| v.as_float().or_else(|| v.as_integer().map(|n| n as f64));
+    let away = |n: &f64| (AWAY_AFTER_RANGE.0 as f64..=AWAY_AFTER_RANGE.1 as f64).contains(n);
+    let float = |v: &Value| v.as_float().or_else(|| v.as_integer().map(|n| n as f64));
     let default = PushSettings::default();
     let push = PushSettings {
         command: command().unwrap_or_default(),
         states: named("push", "states").and_then(States::named).unwrap_or(default.states),
         always: named("push", "when") == Some(When::Always.name()),
-        done_after_ms: of("notify", "done_after").and_then(seconds).filter(|s| (0.0..=3600.0).contains(s)).map_or(default.done_after_ms, ms),
+        away_after_ms: of("push", "away_after").and_then(float).filter(away).map_or(default.away_after_ms, minutes),
+        done_after_ms: of("notify", "done_after").and_then(float).filter(|s| (0.0..=3600.0).contains(s)).map_or(default.done_after_ms, ms),
         workers: on("notify", "workers"),
     };
     Some(Settings { keep_awake: on("power", "keep_awake"), push })
@@ -127,10 +142,18 @@ mod tests {
 
     #[test]
     fn what_is_pushed_is_read_from_its_settings_and_those_of_notifications() {
-        let text = "[push]\ncommand = [\"send\", \"{text}\"]\nstates = \"waiting\"\nwhen = \"always\"\n[notify]\ndone_after = 5\nworkers = true\n";
-        let push = PushSettings { command: vec!["send".into(), "{text}".into()], states: States::Waiting, always: true, done_after_ms: 5000, workers: true };
+        let text =
+            "[push]\ncommand = [\"send\", \"{text}\"]\nstates = \"waiting\"\nwhen = \"always\"\naway_after = 10\n[notify]\ndone_after = 5\nworkers = true\n";
+        let push = PushSettings {
+            command: vec!["send".into(), "{text}".into()],
+            states: States::Waiting,
+            always: true,
+            away_after_ms: 600_000,
+            done_after_ms: 5000,
+            workers: true,
+        };
         assert_eq!(parse(text).unwrap().push, push);
-        let wrong = "[push]\ncommand = [\"send\", 3]\nstates = \"all\"\nwhen = 1\n[notify]\ndone_after = -1\n";
+        let wrong = "[push]\ncommand = [\"send\", 3]\nstates = \"all\"\nwhen = 1\naway_after = 0\n[notify]\ndone_after = -1\n";
         assert_eq!(parse(wrong).unwrap().push, PushSettings::default());
     }
 }

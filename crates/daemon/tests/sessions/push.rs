@@ -41,28 +41,109 @@ fn a_state_is_sent_with_no_window_open_and_says_its_note_and_nothing_of_the_scre
     assert_eq!(said, format!("api: waiting: which one?|waiting|api|{json}"));
 }
 
-#[test]
-fn with_a_window_focused_a_state_is_sent_only_when_the_setting_says_always() {
-    for (when, sent) in [("away", vec!["later"]), ("always", vec!["api: waiting|waiting", "later"])] {
-        let daemon = start_with_program(&format!("push-{when}"), &format!("{COMMAND}push.when = \"{when}\"\n"), "send", WRITES);
-        let mut a = attached(&daemon, "api");
-        a.send(Request::Focus(true));
-        let id = info_of(&a.sessions(), "api").id;
-        tell(&mut a, id, Activity::Waiting, "");
-        // One told to a window later: the time of the first has gone.
-        let mut other = attached(&daemon, "other");
-        other.send(Request::Notifies);
-        let second = info_of(&other.sessions(), "other").id;
-        tell(&mut other, second, Activity::Waiting, "");
-        other.until("the state told", |n| matches!(n, Notice::State { .. }).then_some(()));
-        push(&mut other, "later");
-        assert_eq!(answer(&mut other), Pushed::Sent);
-        let lines = wait("all of them", || Some(pushed(&daemon.dir)).filter(|l| l.len() >= sent.len()));
-        for what in &sent {
-            assert!(lines.iter().any(|l| l.contains(what)), "{when}: {lines:?}");
-        }
-        assert_eq!(lines.iter().any(|l| l.contains("|waiting|api|")), when == "always", "{lines:?}");
+/// What was sent of a state and then of a message asked for, with somebody at a window and
+/// `push.when` as `when`; the state is told to them either way.
+fn sent_with_somebody_there(when: &str) -> Vec<String> {
+    let daemon = start_with_program(&format!("push-{when}"), &format!("{COMMAND}push.when = \"{when}\"\n"), "send", WRITES);
+    let mut a = attached(&daemon, "api");
+    let mut window = daemon.client();
+    window.send(Request::Notifies);
+    window.send(Request::Subscribe);
+    window.send(Request::Present(true));
+    let id = info_of(&a.sessions(), "api").id;
+    a.send(Request::Detach);
+    tell(&mut a, id, Activity::Waiting, "");
+    window.until("the state told", |n| matches!(n, Notice::State { .. }).then_some(()));
+    if when == "always" {
+        wait("the state sent", || (!pushed(&daemon.dir).is_empty()).then_some(()));
     }
+    push(&mut a, "later");
+    assert_eq!(answer(&mut a), Pushed::Sent);
+    pushed(&daemon.dir)
+}
+
+#[test]
+fn with_somebody_at_a_window_no_state_is_sent() {
+    let lines = sent_with_somebody_there("away");
+    assert!(lines.len() == 1 && lines[0].contains("later"), "{lines:?}");
+}
+
+#[test]
+fn a_state_is_sent_with_somebody_at_a_window_when_the_setting_says_always() {
+    let lines = sent_with_somebody_there("always");
+    assert!(lines.len() == 2 && lines[0].contains("|waiting|api|"), "{lines:?}");
+}
+
+/// What was sent of session `name`, in order.
+fn of<'a>(lines: &'a [String], name: &str) -> Vec<&'a str> {
+    lines.iter().map(String::as_str).filter(|l| l.contains(&format!("|{name}|"))).collect()
+}
+
+/// A state that lasts and one that passes come with somebody there, who then leaves; with
+/// `restarts`, over a hot restart that no window comes back from.
+fn sent_once_nobody_is_there(restarts: bool) {
+    let daemon = start_with_program(&format!("push-left-{restarts}"), COMMAND, "send", WRITES);
+    let mut window = daemon.client();
+    window.send(Request::Notifies);
+    window.send(Request::Subscribe);
+    window.send(Request::Present(true));
+    let mut a = attached(&daemon, "lasts");
+    let mut b = attached(&daemon, "passes");
+    let list = b.sessions();
+    let (lasts, passes) = (info_of(&list, "lasts").id, info_of(&list, "passes").id);
+    a.send(Request::Detach);
+    b.send(Request::Detach);
+    for id in [lasts, passes] {
+        tell(&mut a, id, Activity::Waiting, "a question");
+        window.until("the state told", |n| matches!(n, Notice::State { id: told, .. } if *told == id).then_some(()));
+    }
+    tell(&mut a, passes, Activity::Busy, "");
+    a.sessions();
+    assert!(pushed(&daemon.dir).is_empty(), "somebody is there");
+    if restarts {
+        hot_restart(&daemon, &mut a);
+    } else {
+        window.send(Request::Present(false));
+    }
+    wait("what lasted", || (!pushed(&daemon.dir).is_empty()).then_some(()));
+    // Nobody came: what comes now goes at once, and what was sent is not sent again.
+    let mut c = attached(&daemon, "next");
+    let next = info_of(&c.sessions(), "next").id;
+    tell(&mut c, next, Activity::Waiting, "");
+    let lines = wait("the next", || Some(pushed(&daemon.dir)).filter(|l| !of(l, "next").is_empty()));
+    assert_eq!((of(&lines, "lasts").len(), lines.len()), (1, 2), "{lines:?}");
+}
+
+#[test]
+fn what_lasts_until_the_user_is_away_is_sent_then_once() {
+    sent_once_nobody_is_there(false);
+}
+
+#[test]
+fn what_lasts_until_the_user_is_away_goes_over_a_hot_restart() {
+    sent_once_nobody_is_there(true);
+}
+
+#[test]
+fn the_keys_going_from_one_window_to_another_leave_nobody_away() {
+    let daemon = start_with_program("push-between", COMMAND, "send", WRITES);
+    let mut a = attached(&daemon, "a");
+    let id = info_of(&a.sessions(), "a").id;
+    let (mut one, mut two) = (daemon.client(), daemon.client());
+    one.send(Request::Notifies);
+    one.send(Request::Subscribe);
+    one.send(Request::Present(true));
+    one.until("the sessions", |n| matches!(n, Notice::Sessions(_)).then_some(()));
+    a.send(Request::Detach);
+    tell(&mut a, id, Activity::Waiting, "");
+    one.until("the state told", |n| matches!(n, Notice::State { .. }).then_some(()));
+    one.send(Request::Present(false));
+    one.sessions();
+    two.send(Request::Present(true));
+    two.sessions();
+    push(&mut two, "asked for");
+    assert_eq!(answer(&mut two), Pushed::Sent);
+    assert_eq!(pushed(&daemon.dir).len(), 1, "{:?}", pushed(&daemon.dir));
 }
 
 #[test]

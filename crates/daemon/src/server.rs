@@ -85,7 +85,7 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) 
 fn due(daemon: &mut Daemon) -> Option<Instant> {
     // The states told may be sent: that comes after them.
     let states = daemon.states_due();
-    let waits = [daemon.list_due(), daemon.locks_due(), daemon.windows_due(), states, daemon.push_due(), daemon.awake_due()];
+    let waits = [daemon.list_due(), daemon.locks_due(), daemon.windows_due(), states, daemon.away_due(), daemon.push_due(), daemon.awake_due()];
     waits.into_iter().flatten().min().map(|wait| Instant::now() + wait)
 }
 

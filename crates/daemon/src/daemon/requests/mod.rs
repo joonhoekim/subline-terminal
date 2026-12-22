@@ -61,6 +61,7 @@ impl Daemon {
             Request::Locks => self.list_locks(client),
             Request::Notifies => self.notifies(client),
             Request::Push { title, text, from } => self.push(client, &title, &text, from),
+            Request::Present(here) => self.present(client, here),
             Request::Raise { id, token } => self.raise(client, id, token),
         }
     }

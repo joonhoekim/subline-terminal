@@ -282,6 +282,7 @@ impl Session {
             },
             shown: shown + self.awaited,
             started_by_session: Some(self.started_by_session),
+            held: self.attention.holds(),
             program: self.program.saved(),
         }
     }
@@ -289,8 +290,24 @@ impl Session {
     /// The session an older daemon handed over, its program telling its events to `events`.
     /// Every field is taken by name, so that one added to [`SavedSession`] is not forgotten.
     pub(crate) fn taken_over(saved: SavedSession, events: &Events) -> Self {
-        let SavedSession { id, name, size, parent, cwd, active_ms, used_ms, seen_ms, notified_ms, bell, program, folded, told, shown, started_by_session } =
-            saved;
+        let SavedSession {
+            id,
+            name,
+            size,
+            parent,
+            cwd,
+            active_ms,
+            used_ms,
+            seen_ms,
+            notified_ms,
+            bell,
+            program,
+            folded,
+            told,
+            shown,
+            started_by_session,
+            held,
+        } = saved;
         let SavedTold { dir, said_ms, by, hook_ms, agents } = told;
         let id = SessionId(id);
         let mut program = Program::taken_over(Source::of(id), size, events, program);
@@ -303,7 +320,7 @@ impl Session {
         (session.bell, session.parent, session.folded, session.cwd) = (bell, parent.map(SessionId), folded, cwd);
         // A build from before this was handed over did not tell who started it.
         session.started_by_session = started_by_session.unwrap_or(session.parent.is_some());
-        session.attention = Attention::resumed(session.state(), session.program.told_by.1);
+        session.attention = Attention::resumed(session.state(), session.program.told_by.1, held);
         session.look_at_tail();
         session
     }

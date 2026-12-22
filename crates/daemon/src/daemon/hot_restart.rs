@@ -131,6 +131,8 @@ impl Daemon {
             self.pushes.add(message, None);
         }
         self.awaited_until = Some(now_ms() + BACK_MS);
+        // Whoever was at a window is until it had the time to say so again.
+        self.here_ms = now_ms();
         self.tidy_tree();
     }
 }

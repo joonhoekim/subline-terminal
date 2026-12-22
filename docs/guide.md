@@ -344,8 +344,10 @@ jq -r '"\(.title): \(.text)"' >> "$HOME/messages.txt"
 ```
 
 - `{title}`, `{text}`, `{state}` and `{session}` in an argument become the message's. The environment variables `SUBLINE_TERMINAL_PUSH_TITLE`, `_TEXT`, `_STATE` and `_SESSION` have the same. There is no shell in between, so `~` and `$HOME` are not expanded.
+- Put a placeholder after an option, as above, or after `--` where the program takes that: a session's name or a note that starts with `-` is read as an option otherwise.
 - Give `curl` `--data-raw`, not `-d`, which reads a text that starts with `@` as a file's name.
-- `push.states`: `off`, `waiting`, `waiting-done` (the default). `push.when`: `away` (the default, not sent while a window has the focus), `always`. `notify.done_after` and `notify.workers` hold here too. With `away` nothing comes when you leave with a window still focused, so choose `always` to get it then too.
+- `push.states`: `off`, `waiting`, `waiting-done` (the default). `push.when`: `away` (the default, sent only while nobody is at a window), `always`. `notify.done_after` and `notify.workers` hold here too.
+- `push.away_after`: a focused window that got no key, pointer or touch for this long has nobody at it (minutes, 1 to 120, default 3). With no window focused you count as away at once. A state that came while you seemed to be there and still lasts when you turn out to be away is sent then, once.
 - `subline-terminal push --test` checks the setting. When the message cannot be sent, it says why and ends with 1.
 - A program or a script sends a message of its own with `subline-terminal push [--title TITLE] TEXT`.
 - Up to ten are sent in a minute, and the rest merged into one. The command has 20 seconds. When a state could not be sent, a window's line says why.
@@ -944,7 +946,7 @@ list-end = "Ctrl+X"       # the keys of each screen are here too
 - Supply the edition fonts separately: D2Coding for Classic, Iosevka and Baskerville for Editorial and Editorial Night, NeoDunggeunmo for Workstation and Gameboy, and GalmuriMono11 for Workstation Day. Silence, Garden and Instrument use Iosevka with Helvetica Neue, Georgia and Avenir Next respectively. Install them on the system or put the font files in `fonts` beside `config.toml` and restart the app. Missing fonts fall back to other families.
 - For a separate typeface for titles, press Enter at `ui.font`. The list includes proportional fonts. Press Enter to apply one or pick “Terminal grid” at the top to go back. `ui.scale` scales titles. In the `editorial` and `workstation` sidebars it scales all text relative to the sizes of that style.
 - `language`: `auto` (the default) looks at the first value there is of `LC_ALL`, `LC_MESSAGES` and `LANG`, in that order (ko, ja, and English for the rest). The settings' descriptions (`config schema`) and the words of the CLI are in English.
-- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `paste.confirm`, `hints.style`, `hints.color` (in their sections above).
+- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `push.away_after`, `paste.confirm`, `hints.style`, `hints.color` (in their sections above).
 
 ### Files and environment variables
 

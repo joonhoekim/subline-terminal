@@ -262,6 +262,7 @@ pub(crate) static JA: Words = Words {
         "push.command" => "スマートフォンに送るコマンド",
         "push.states" => "送る状態",
         "push.when" => "送るとき",
+        "push.away_after" => "入力がなければ離席とみなす時間",
         "shell_integration.ssh" => "ssh にシェル統合",
         "agents.answers" => "待つエージェントに答える",
         "agents.drafts" => "送っていない文を守る",

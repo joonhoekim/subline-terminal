@@ -17,6 +17,8 @@ pub(crate) struct Attention {
     /// last at rest.
     turn: Option<u64>,
     pending: Option<Moment>,
+    /// Told, but for the user's phone while they seemed to be at the machine.
+    held: Option<Moment>,
 }
 
 /// A state to be told.
@@ -31,13 +33,18 @@ pub(crate) struct Moment {
 
 impl Attention {
     /// Of a session handed over in `state`, which it came to at `since_ms`: that was told by the
-    /// daemon before, unless it was still to settle.
+    /// daemon before, unless it was still to settle; `held` as [`Self::holds`] was.
     #[cfg(unix)]
-    pub(crate) fn resumed(state: Option<Activity>, since_ms: u64) -> Self {
+    pub(crate) fn resumed(state: Option<Activity>, since_ms: u64, held: bool) -> Self {
         let mut attention = Self::default();
         attention.moved(state, since_ms);
         if crate::session::now_ms() >= since_ms.saturating_add(SETTLE_MS) {
-            attention.pending = None;
+            let told = attention.pending.take();
+            attention.held = told.filter(|_| held);
+        }
+        // How long the turn had gone on is not known: this long at least.
+        if state == Some(Activity::Waiting) {
+            attention.turn = Some(since_ms);
         }
         attention
     }
@@ -49,7 +56,7 @@ impl Attention {
             return false;
         }
         self.state = state;
-        self.pending = None;
+        (self.pending, self.held) = (None, None);
         match state {
             Some(Activity::Busy) => {
                 self.turn.get_or_insert(now);
@@ -68,6 +75,19 @@ impl Attention {
     /// What is to be told by `now`, once.
     pub(crate) fn due(&mut self, now: u64) -> Option<Moment> {
         self.pending.take_if(|p| now >= p.since_ms.saturating_add(SETTLE_MS))
+    }
+
+    /// `moment` is to be told to the phone once nobody is at the machine, if it lasts till then.
+    pub(crate) fn hold(&mut self, moment: Moment) {
+        self.held = Some(moment);
+    }
+
+    pub(crate) fn holds(&self) -> bool {
+        self.held.is_some()
+    }
+
+    pub(crate) fn let_go(&mut self) -> Option<Moment> {
+        self.held.take()
     }
 
     /// How long from `now` until something is to be told, when nothing changes.
@@ -125,12 +145,28 @@ mod tests {
     #[test]
     fn a_state_told_before_a_hot_restart_is_not_told_again() {
         let now = crate::session::now_ms();
-        let mut a = Attention::resumed(Some(Done), now - 60_000);
+        let mut a = Attention::resumed(Some(Done), now - 60_000, false);
         assert_eq!(told(&mut a, now + 60_000), None);
-        let mut a = Attention::resumed(Some(Waiting), now);
+        let mut a = Attention::resumed(Some(Waiting), now, false);
         assert_eq!(told(&mut a, now + 60_000), Some((Waiting, None)), "still to settle");
-        let mut a = Attention::resumed(Some(Busy), now - 60_000);
+        let mut a = Attention::resumed(Some(Busy), now - 60_000, false);
         a.moved(Some(Done), now);
         assert_eq!(told(&mut a, now + 60_000), Some((Done, Some(60_000))), "the turn goes on");
+        let mut a = Attention::resumed(Some(Waiting), now - 60_000, false);
+        a.moved(Some(Busy), now);
+        a.moved(Some(Done), now + 1000);
+        assert_eq!(told(&mut a, now + 60_000), Some((Done, Some(61_000))), "nor does a question in it make it short");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_state_kept_for_the_phone_is_let_go_of_once_and_not_when_it_passed() {
+        let now = crate::session::now_ms();
+        let mut a = Attention::resumed(Some(Waiting), now - 60_000, true);
+        assert_eq!(a.let_go().map(|m| m.state), Some(Waiting), "through a hot restart too");
+        assert_eq!(a.let_go(), None);
+        a.hold(Moment { state: Waiting, since_ms: now, ran_ms: None });
+        a.moved(Some(Busy), now);
+        assert!(!a.holds());
     }
 }

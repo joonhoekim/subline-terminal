@@ -49,7 +49,7 @@ impl States {
     }
 }
 
-/// Whether a state is pushed while the user is at the machine, a window focused.
+/// Whether a state is pushed while the user is at the machine: a window focused and in use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum When {
     #[default]
@@ -71,6 +71,11 @@ impl When {
 
 /// Seconds a turn takes before its end is told, when the settings do not say (`notify.done_after`).
 pub const DONE_AFTER: f32 = 30.0;
+
+/// Minutes a focused window is not used before nobody is taken to be there, when the settings do
+/// not say (`push.away_after`), and the least and the most they may say.
+pub const AWAY_AFTER: f32 = 3.0;
+pub const AWAY_AFTER_RANGE: (f32, f32) = (1.0, 120.0);
 
 #[cfg(test)]
 mod tests {

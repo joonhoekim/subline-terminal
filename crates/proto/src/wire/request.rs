@@ -126,6 +126,10 @@ pub enum Request {
     /// A message sent to the user with the command of the settings (`push.command`), answered
     /// with [`Notice::Pushed`]. `title` empty: the name of the session `from`.
     Push { title: String, text: String, from: Option<SessionId> },
+    /// Whether somebody is at this client's window: it has the focus and got a key, the pointer
+    /// or a touch a moment ago (`push.away_after`). Told when that changes, on the window's own
+    /// connection.
+    Present(bool),
 }
 
 impl Request {

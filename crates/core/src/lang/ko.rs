@@ -262,6 +262,7 @@ pub(crate) static KO: Words = Words {
         "push.command" => "휴대폰으로 보내는 명령",
         "push.states" => "보낼 상태",
         "push.when" => "보낼 때",
+        "push.away_after" => "입력이 없으면 자리를 비운 것으로 보는 시간",
         "shell_integration.ssh" => "ssh에 셸 연동",
         "agents.answers" => "기다리는 에이전트에 답하기",
         "agents.drafts" => "보내지 않은 글 지키기",
