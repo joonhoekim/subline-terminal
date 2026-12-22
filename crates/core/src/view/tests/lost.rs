@@ -377,3 +377,49 @@ fn a_disconnected_window_can_be_closed() {
     rig.view.close();
     assert!(rig.view.exited());
 }
+
+const CHANGED: &str = "the host key on the way to box has changed, which may be an attack: `ssh box` says which";
+
+/// What the labels of `lines` read, one after the other, those cut short by their place cut.
+fn read(rig: &Rig, labels: &[Label]) -> String {
+    let cell = rig.view.shared.fonts.cell_width;
+    let mut rows: Vec<&Label> = labels.iter().filter(|l| !l.text.is_empty()).collect();
+    rows.sort_by(|a, b| a.rect.y.total_cmp(&b.rect.y));
+    let shown = |l: &&Label| l.text.trim().chars().take(((l.rect.w / cell) as usize).saturating_sub(2)).collect::<String>();
+    rows.iter().map(shown).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_host_key_that_changed_is_said_whole_with_the_command_in_a_narrow_window() {
+    for width in [240, 330, 480, 900] {
+        let mut rig = on_box(&[]);
+        rig.view.set_size((width, 400));
+        lost(&mut rig, Refusal::Asks(CHANGED.into()));
+        let lines = rig.view.context_lines(&rig.view.arrangement());
+        let labels = &lines.iter().find(|l| l.context.words == CHANGED).unwrap().labels;
+        let said = read(&rig, labels);
+        assert!(said.contains(CHANGED), "{width}: {said}");
+        assert!(labels.iter().all(|l| l.rect.y >= 0.0), "within the window");
+        // A press on any of its rows tries again.
+        let top = labels.iter().map(|l| l.rect).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+        let s = rig.view.shared.scale;
+        assert!(rig.view.on_context_line((f64::from(top.x + 4.0) / s, f64::from(top.y + 4.0) / s)));
+    }
+}
+
+#[test]
+fn the_remote_dialog_says_whole_why_a_machine_is_not_reached() {
+    use crate::command_palette::Reach;
+    let mut rig = on_box(&[]);
+    rig.view.set_size((330, 400));
+    rig.view.open_remote();
+    let before = rig.view.palette_rows().unwrap()[0].1[0].rect;
+    rig.view.palette.as_mut().unwrap().typed("lab");
+    rig.view.palette.as_mut().unwrap().reach = Some(Reach::Failed("me@lab".into(), CHANGED.into()));
+    let lines = rig.view.context_lines(&rig.view.arrangement());
+    let labels = &lines.iter().find(|l| l.pane.is_none()).unwrap().labels;
+    assert!(read(&rig, labels).contains(CHANGED), "{}", read(&rig, labels));
+    let after = rig.view.palette_rows().unwrap()[0].1[0].rect;
+    let why = labels.iter().map(|l| l.rect.y).fold(f32::MAX, f32::min);
+    assert!(after.y < before.y && after.bottom() <= why + 0.5, "what is found lies above it");
+}

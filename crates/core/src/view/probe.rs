@@ -255,7 +255,7 @@ impl View {
                 rows.reverse();
                 (rows.iter().map(|r| r.0.clone()).collect(), h.selected, rows.iter().map(|r| r.1).collect())
             }),
-            context: self.context_line().map(|l| (l[1].text.clone(), logical(l[0].rect, scale))),
+            context: self.context().zip(self.context_line()).map(|(c, l)| (c.words, logical(l[0].rect, scale))),
             menu: self.pointer.menu.as_ref().map(|m| m.items.iter().map(|(item, rect)| (item.words().to_owned(), logical(*rect, scale))).collect()),
             selection: pane.selection.zip(screen).map(|(sel, s)| sel.text(s)),
             copied: self.shared.copied.clone(),
