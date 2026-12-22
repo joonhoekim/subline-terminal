@@ -691,7 +691,7 @@ define_class!(
         fn did_change_occlusion(&self, notification: &NSNotification) {
             let shown = notification.object().and_then(|w| w.downcast::<NSWindow>().ok()).map(|w| w.occlusionState());
             if let Some(shown) = shown {
-                window(*self.ivars(), |w| w.view.visible(shown.contains(NSWindowOcclusionState::Visible)));
+                window(*self.ivars(), move |w| w.view.visible(shown.contains(NSWindowOcclusionState::Visible)));
             }
         }
 
