@@ -18,10 +18,11 @@
 
 ### status 명령
 
-- `subline-terminal status busy|idle|waiting|done|error [NOTE | --edited FILE] [--dir PATH] [--transcript PATH] [--resume CMD]`은 이 명령이 도는 세션의 상태를 알린다. 옵션은 메모의 앞이든 뒤든 놓을 수 있다.
+- `subline-terminal status busy|idle|waiting|done|error [NOTE | --edited FILE] [--dir PATH] [--transcript PATH] [--resume CMD] [--background TEXT]`은 이 명령이 도는 세션의 상태를 알린다. 옵션은 메모의 앞이든 뒤든 놓을 수 있다.
 - 메모를 주지 않으면 있던 메모가 남는다.
 - `--edited FILE`은 메모를 고친 파일의 목록으로 둔다(`edited 파일, 파일, 파일`, 최근 셋이고 새 것이 앞). 있던 메모가 이 꼴이 아니면 버린다. 파일이 명령을 부른 폴더의 git 작업 트리 안에 있으면 그 안의 경로로 적는다. 경로는 그 플랫폼이 쓰는 대로 적는다(Windows에서는 `src\db.rs`).
 - `--dir PATH`는 [일하는 폴더](#일하는-폴더)를, `--transcript PATH`와 `--resume CMD`는 [에이전트 대화](#에이전트-대화)를 함께 알린다. 경로는 명령을 부른 폴더에서 절대 경로로 바꾼다.
+- `--background TEXT`는 done이나 idle과 함께 [돌려 둔 일](#돌려-둔-일)을 알린다.
 - `status clear`는 알린 상태와 일하는 폴더를 지운다.
 - 세션은 환경의 `SUBLINE_TERMINAL_ID`(세션의 번호)로 안다. 없으면 `SUBLINE_TERMINAL_SESSION`의 이름으로 찾는다.
 - 세션 밖에서 부르거나 그 세션의 프로그램이 끝났으면 오류를 찍고 1로 끝난다.
@@ -83,6 +84,16 @@
 - 세션은 서로 다른 대화를 최근 5개까지 둔다. 대화마다 알린 때의 폴더(알린 폴더, 없으면 세션의 폴더)와 시각을 함께 둔다. 같은 대화를 다시 알리면 맨 앞으로 오고 폴더와 시각이 바뀐다.
 - `self`와 `ls --json`의 `agents`가 새 것부터 보인다: `[{ transcript, resume, cwd, at_ms }]`.
 - 세션의 것이라 프로그램을 바꿔도([프로그램 바꾸기](beside.ko.md#프로그램-바꾸기)), 핫 리스타트를 해도 남는다. 재부팅 뒤 되살리지는 않는다([재부팅](sessions.ko.md#재부팅)).
+
+### 돌려 둔 일
+
+에이전트는 자기가 시작한 빌드가 도는 동안 턴을 끝낼 수 있고, 그것이 끝나면 스스로 다시 일한다. done만으로는 다음 일을 기다리는 에이전트와 구분되지 않는다.
+
+- 프로그램은 `status done --background TEXT`(또는 idle)로 알린다. TEXT는 무엇을 기다리는지 한 줄로 적은 것이다. 빈 TEXT는 알린 것을 거둔다.
+- 상태는 done이나 idle 그대로라 `wait`는 전과 같이 끝난다. `self`와 `ls --json`의 `background`에 그 글이 있고(없으면 `null`), `status --of NAME --why`가 찍는다.
+- 목록은 그 세션을 done이 아니라 monitoring으로 보이고, 마친 세션으로 세지 않는다.
+- 다음 busy·waiting·error, `status clear`, 프로그램이 물러날 때 함께 지워진다. 이것 없이 알린 idle은 그대로 둔다. 쉬고 있다는 알림은 돌려 둔 일에 대해 말하지 않기 때문이다.
+- 핫 리스타트에 넘긴다.
 
 ## 짐작한 상태
 
@@ -305,6 +316,7 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
   | PostToolUseFailure | busy. 사용자가 멈춘 것이면 idle |
   | Stop | done. hook이나 명령, OSC 7501로 이미 error를 알렸으면 뒤늦게 온 Stop은 그 상태를 바꾸지 않는다 |
   | StopFailure | error |
+  | Interrupt | idle. 사용자나 프로그램이 턴을 멈춘 것이고 Stop은 오지 않는다 |
   | SessionEnd | 알린 상태를 지운다 |
 
 - 마지막 줄들:
@@ -312,6 +324,7 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
   - 턴이 끝나면 마지막 답변(`last_assistant_message`)의 끝.
   - 권한·질문을 기다리면 그 알림 글.
   - 세션이 시작하거나 끝나면 지운다.
+- Stop에서는 hook 입력의 `background_tasks`와 `session_crons`를 [돌려 둔 일](#돌려-둔-일)로 알린다. 첫 일의 설명과 나머지의 수다.
 - SessionStart에서는 `peers`를, UserPromptSubmit에서는 `peers --changed`를 찍는다.
 - 상태를 바꾸는 이벤트는 hook 입력의 `cwd`를 [일하는 폴더](#일하는-폴더)로, `transcript_path`와 `claude --resume <session_id>`를 [에이전트 대화](#에이전트-대화)로 함께 알린다.
 - hook이 상태를 알린 마지막 시각을 세션에 둔다(`self`와 `ls --json`의 `hook_ms`, 알린 적이 없으면 `null`). 에이전트는 이것이 `null`이면 hook이 없다고 보고 상태를 직접 알린다.

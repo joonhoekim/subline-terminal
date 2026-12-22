@@ -156,11 +156,21 @@ fn hook_check_tells_which_events_claude_codes_settings_do_not_call_it_for() {
     let check = || -> Output { output(daemon.cli(&["hook", "claude", "--check"]).env("CLAUDE_CONFIG_DIR", &config)) };
     let none = check();
     assert_eq!(none.status.code(), Some(1), "no settings: {none:?}");
-    let all: Vec<String> =
-        ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Notification", "Stop", "StopFailure", "SessionEnd"]
-            .iter()
-            .map(|e| format!("{e:?}: [{{ \"hooks\": [{{ \"type\": \"command\", \"command\": \"subline-terminal hook claude\" }}] }}]"))
-            .collect();
+    let all: Vec<String> = [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "PostToolUseFailure",
+        "Notification",
+        "Stop",
+        "StopFailure",
+        "Interrupt",
+        "SessionEnd",
+    ]
+    .iter()
+    .map(|e| format!("{e:?}: [{{ \"hooks\": [{{ \"type\": \"command\", \"command\": \"subline-terminal hook claude\" }}] }}]"))
+    .collect();
     let set = |events: &[String]| std::fs::write(config.join("settings.json"), format!("{{ \"hooks\": {{ {} }} }}", events.join(", "))).unwrap();
     set(&all[1..]);
     let some = check();

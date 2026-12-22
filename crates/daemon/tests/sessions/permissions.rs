@@ -139,7 +139,7 @@ fn an_agent_that_reports_it_no_longer_waits_has_its_answer() {
     report(&mut c, "blocked");
     state(&mut c, Activity::Waiting);
     // A hook that tells the same is no report of the agent's own.
-    let told = Told { status: Some((Activity::Busy, String::new())), by: Teller::Hook, dir: None, agent: None, taken: false };
+    let told = Told { status: Some((Activity::Busy, String::new())), by: Teller::Hook, dir: None, agent: None, taken: false, background: None };
     c.send(Request::numbered(ids[0], Act::SetStatus(told)));
     assert_eq!(info_of(&c.sessions(), "agent").permissions, [id]);
     report(&mut c, "working");
@@ -148,7 +148,7 @@ fn an_agent_that_reports_it_no_longer_waits_has_its_answer() {
     // It reports before its hook runs, and the hook tells the same before it asks.
     report(&mut c, "blocked");
     state(&mut c, Activity::Waiting);
-    let told = Told { status: Some((Activity::Waiting, String::new())), by: Teller::Hook, dir: None, agent: None, taken: false };
+    let told = Told { status: Some((Activity::Waiting, String::new())), by: Teller::Hook, dir: None, agent: None, taken: false, background: None };
     c.send(Request::numbered(ids[0], Act::SetStatus(told)));
     let (mut hook, _) = hold(&daemon, asked(ids[0], "{}"), 60_000);
     report(&mut c, "working");

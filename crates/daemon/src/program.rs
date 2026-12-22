@@ -129,6 +129,8 @@ pub(crate) struct Program {
     /// When a hook last told that it took a prompt (0: a hook told of it, and of no prompt
     /// yet), and the process group in front then.
     pub(crate) taken: Option<(u64, i32)>,
+    /// The work it waits for, only while its status is done or idle.
+    pub(crate) background: Option<String>,
     /// Its own last report (OSC 7501) was that it waits, whatever a hook told since.
     pub(crate) reports_waiting: bool,
     /// The folder it said it works in, and the process group in front when it said it.
@@ -260,6 +262,7 @@ impl Program {
             told_by: (proto::Teller::Command, 0),
             agent: Vec::new(),
             taken: None,
+            background: None,
             reports_waiting: false,
             dir: None,
             notes: Notes::default(),
@@ -524,7 +527,7 @@ impl Program {
             self.taken = self.taken.filter(|(_, g)| *g == group);
             let status_gone = self.status.take_if(|(_, g)| *g != group).is_some();
             if self.status.is_none() {
-                self.notes = Notes::default();
+                (self.notes, self.background) = (Notes::default(), None);
             }
             let dir_gone = self.dir.take_if(|(_, g)| *g != group).is_some();
             gone = status_gone | dir_gone | self.progress.take().is_some() | self.said.take_if(|(_, g)| *g != group).is_some();
@@ -546,6 +549,16 @@ impl Program {
             self.dir = Some((dir, self.front.group));
         }
         self.set_status(status, by);
+    }
+
+    /// The work it left running, just after [`Program::tell`]: empty for none, and `None` for
+    /// what it told before.
+    pub(crate) fn tell_background(&mut self, work: Option<String>) {
+        use proto::Activity::{Done, Idle};
+        let rests = matches!(&self.status, Some((s, _)) if matches!(s.state, Done | Idle));
+        if let Some(work) = work.filter(|_| rests) {
+            self.background = Some(work).filter(|w| !w.trim().is_empty());
+        }
     }
 
     /// The hook `pid` told of it, just after [`Program::tell`]: that it took a prompt, or of
@@ -575,6 +588,9 @@ impl Program {
         let next = status.as_ref().map(|(state, _)| *state);
         if matches!((was, next, by), (Some(Done | Error), Some(Idle), _) | (Some(Error), Some(Done), proto::Teller::Hook)) {
             return;
+        }
+        if !matches!(next, Some(Done | Idle)) {
+            self.background = None;
         }
         let (group, now) = (self.front.group, now_ms());
         let changed = if was == next { self.told_by.1 } else { now };

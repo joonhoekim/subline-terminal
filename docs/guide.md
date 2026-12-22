@@ -651,6 +651,7 @@ subline-terminal say                               # shows the end of the screen
 - `tail` is the session's last lines (up to 4 lines): what the program told with `say`, without it the end of the newest command's output, and the end of the screen when there are no prompt marks. It is what the sidebar shows under a session. `said_ms` is when they were told with `say` (`null` for lines of the screen). When the told status changes to another state after that, the sidebar draws them faint.
 - `dir` is the folder the program told it works in with `status --dir` (the Claude Code hook: the hook's `cwd`). It is apart from the session's folder `cwd`, and is cleared with the told status.
 - `agents` are the agent conversations the program told with `status --transcript PATH --resume CMD` (the Claude Code hook: the transcript and `claude --resume <session_id>`): the last 5 distinct ones, the newest first, `[{ transcript, resume, cwd, at_ms }]`. They stay when the program is changed and through a hot restart. Use them to open an ended session's conversation again elsewhere.
+- `background` is what a program that is done or idle waits for before it goes on by itself, told with `status done --background TEXT` (the Claude Code hook: the background tasks its turn left running), or `null`.
 - `hook_ms` is the last time a hook told the status (`null` when never).
 - `taken_ms` is when a hook last told that a prompt was taken: 0 when none was yet, `null` when no hook has told of the program in front.
 - `permissions` has the numbers of the requests its agent holds for an answer ([below](#answering-a-permission-request-from-elsewhere)).
@@ -692,7 +693,7 @@ subline-terminal say                               # shows the end of the screen
 
 Any agent can call these commands from its own hooks. It runs `status idle ''` and `peers` when it starts, `status busy` and `peers --changed` at every prompt (what is printed goes into the context), `status busy --edited FILE` after writing a file and `status done` when it finishes a turn.
 
-For Claude Code, `subline-terminal hook claude` reads the hook's JSON on standard input. It reports `done` when a turn finishes normally (`Stop`) and `error` on an API failure (`StopFailure`). A late `Stop` leaves an existing `error` in place. It reports `waiting` for permission, an answer or approval of a plan, and `idle` for an idle notification or an interrupted tool. It runs `status clear` when the session ends.
+For Claude Code, `subline-terminal hook claude` reads the hook's JSON on standard input. It reports `done` when a turn finishes normally (`Stop`) and `error` on an API failure (`StopFailure`). A turn that was stopped (`Interrupt`, which Claude Code has from 2.1.335) is `idle`. A late `Stop` leaves an existing `error` in place. It reports `waiting` for permission, an answer or approval of a plan, and `idle` for an idle notification or an interrupted tool. It runs `status clear` when the session ends.
 
 Only an interactive Claude Code in the session's terminal tells its status through the hook. A `claude -p` run inside it or an editor's Claude panel does not. Claude Code also tells its status to the terminal directly (OSC 7501), so the hook covers cases where that does not reach the terminal (inside tmux, an earlier version). The note (the files edited) and `peers` come through the hook only. Put these hooks in `~/.claude/settings.json`.
 
@@ -708,6 +709,7 @@ Only an interactive Claude Code in the session's terminal tells its status throu
     "Notification": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "StopFailure": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "Interrupt": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }]
   }
 }
