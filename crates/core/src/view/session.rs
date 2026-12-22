@@ -135,7 +135,7 @@ impl View {
             }
             Notice::Error(err) if self.slc.opening == Some(self.panes.all[&id].conn.id()) => {
                 self.session_answered(id);
-                self.back_from_slc(false);
+                self.back_from_slc();
                 self.failed(err);
             }
             // A pane whose session never came (gone, or a name taken) closes, and says why.

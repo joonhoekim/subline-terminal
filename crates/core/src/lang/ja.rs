@@ -207,7 +207,6 @@ pub(crate) static JA: Words = Words {
     picture_fit: "全体",
     slc_show: "このウィンドウで slc を表示",
     slc_panes: "ペインを開くにはターミナルに戻る",
-    slc_back: "ターミナルに戻る",
     open_machine: |host| format!("{host} でウィンドウを開く"),
     open_local: "ローカルのウィンドウを開く",
     reaching: |host| format!("{host} に接続中"),

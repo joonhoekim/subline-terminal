@@ -306,7 +306,7 @@ impl View {
         let Some(bar) = self.topbar() else { return };
         match bar.buttons.iter().find(|(_, l)| self.inside(at, l.rect)).map(|(b, _)| *b) {
             Some(TopButton::Sidebar) => self.toggle_expanded(),
-            Some(TopButton::Slc) => self.toggle_slc(),
+            Some(TopButton::Slc) => self.open_slc(),
             Some(TopButton::Reply) => {
                 if let Some(link) = self.response_link().map(str::to_owned) {
                     self.shared.open(&link);

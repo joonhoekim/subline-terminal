@@ -207,7 +207,6 @@ pub(crate) static KO: Words = Words {
     picture_fit: "맞춤",
     slc_show: "이 창에서 slc 보기",
     slc_panes: "pane을 열려면 터미널로 돌아간다",
-    slc_back: "터미널로 돌아가기",
     open_machine: |host| format!("{host}에 창 열기"),
     open_local: "로컬 창 열기",
     reaching: |host| format!("{host}에 연결하는 중"),

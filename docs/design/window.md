@@ -48,7 +48,7 @@ The buttons:
 - The button at the left end collapses the sidebar and brings it back.
 - The remote, right of the sidebar button, is which machine's daemon the window is attached to. On a window on another machine it is `⇄ HOST` on the accent colour (with ` · connecting again` while it connects again), and on this machine's a button shaped as a screen. Pressing it brings up [Opening a remote window](#opening-a-remote-window).
 - A local desktop window that can run slc has an `slc` button beside the remote button. It starts `slc --window` directly in the home folder and keeps the previous pane layout. Each window tracks its own session by ID so a reused name cannot select another session. The name starts with `slc-view-` so slc can omit its own sessions.
-- The workbench has its own list and panes. While it is shown, the topbar has only the button to return and the window controls. The terminal hides its session list, leaves session and pane keys to slc and refuses requests to add a pane. The previous layout, focus and sidebar return together.
+- The workbench has its own list and panes. From launch until slc exits, it uses the whole terminal area. The terminal hides its topbar, including client window controls, its meter and its sidebar. It leaves session and pane keys to slc and refuses requests to add a pane. When slc exits, the terminal restores its controls, pane layout and focus.
 - At the right are the buttons for splitting, the command history, find and the command palette (`>_`). When the window decorations are `client`, the close button comes to the right of them.
 - When there are two panes or more, a button for folding panes and one for resizing them come to the left of the split button. Pressing them is the same as `fold-panes` and `resize-panes` with their keys. While the panes are [folded](panes.md#folded-panes) the folding button is lit and shows the icon that opens them. They come and go, so they are at the left end of the group, and the other buttons do not move.
 - The window draws the icon buttons in a single colour.
@@ -56,9 +56,9 @@ The buttons:
 The topbar and the window decorations:
 
 - The topbar is shown independently of the window decorations (`window.topbar`, on by default).
-- When `window.decorations` is `client`, the topbar also does the title bar's work (dragging the window, closing it). In that case the topbar stays even when `window.topbar` is turned off.
+- When `window.decorations` is `client`, the topbar also does the title bar's work (dragging the window, closing it). Outside the workbench the topbar then stays even when `window.topbar` is turned off.
 - With `none` it has the information and the buttons only, without the close button.
-- On macOS the topbar is the title bar. The system's title bar is made transparent and the topbar is drawn in its place, so the sidebar button starts at the right of the traffic light buttons. Dragging an empty part moves the window, and pressing it twice zooms the window, minimises it or does nothing, as the system's settings say. In full screen no room is left for the traffic lights. When there is no topbar (`window.topbar = false` and `window.decorations` is not `client`), the system's title bar comes back. The rest is in [macOS](macos.md).
+- On macOS the topbar is the title bar. The system's title bar is made transparent and the topbar is drawn in its place, so the sidebar button starts at the right of the traffic light buttons. Dragging an empty part moves the window, and pressing it twice zooms the window, minimises it or does nothing, as the system's settings say. In full screen no room is left for the traffic lights. When the terminal hides its topbar, the system's title bar comes back. The rest is in [macOS](macos.md).
 - On Windows the system's title bar is left as it is and painted with the theme's background and foreground. The rest is in [Windows](windows.md).
 
 The window's title:

@@ -99,7 +99,7 @@ impl View {
     }
 
     fn meter_in(&self, room: Rect) -> Option<Rect> {
-        if self.embedded || !self.shared.config.topbar {
+        if self.embedded || self.slc_mode() || !self.shared.config.topbar {
             return None;
         }
         let ui = self.ui();
@@ -225,7 +225,7 @@ impl View {
             return self.side_end(self.side_cols());
         }
         let w = (self.shared.config.ui_sidebar_width * self.shared.scale as f32).round();
-        if self.sidebar.expanded && !self.sidebar.in_slc && w <= self.side_space() { w } else { 0.0 }
+        if self.sidebar.expanded && !self.slc_mode() && w <= self.side_space() { w } else { 0.0 }
     }
 
     pub(super) fn panel_area(&self) -> Option<Rect> {
@@ -257,7 +257,7 @@ impl View {
             return 0;
         }
         let w = self.shared.config.sidebar_width as usize;
-        if self.sidebar.expanded && !self.sidebar.in_slc && w <= self.side_room() { w } else { 0 }
+        if self.sidebar.expanded && !self.slc_mode() && w <= self.side_room() { w } else { 0 }
     }
 
     /// The most cells the sidebar can take and leave the terminal the least it takes: 40 cells
@@ -356,10 +356,10 @@ impl View {
         Size { cols, rows, cell_width: cell.0 as u16, cell_height: cell.1 as u16 }
     }
 
-    /// The topbar's height, buffer pixels: none when it is off and the window manager draws
-    /// the title bar.
+    /// The terminal topbar takes no room in an embedded view or the workbench,
+    /// even when the window normally draws its own controls.
     pub(super) fn bar_height(&self) -> f32 {
-        if self.embedded { 0.0 } else { self.shared.bar_height() }
+        if self.embedded || self.slc_mode() { 0.0 } else { self.shared.bar_height() }
     }
 
     /// Whether a surface point falls in a rectangle of buffer pixels.

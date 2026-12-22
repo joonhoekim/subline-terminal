@@ -98,19 +98,16 @@ impl View {
         let dim = if self.styled() { ui.muted } else { p.mix(0.55) };
         let cw = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height)).0;
         let lead = (self.title_lead.unwrap_or(0.0) * self.shared.scale).round() as f32;
-        let workbench = self.slc_mode();
         let mut right = Vec::new();
-        if !workbench {
-            if self.panes.all.len() > 1 {
-                right.extend([TopButton::Fold, TopButton::Resize]);
-            }
-            right.extend([TopButton::Split, TopButton::History, TopButton::Find, TopButton::More]);
+        if self.panes.all.len() > 1 {
+            right.extend([TopButton::Fold, TopButton::Resize]);
         }
+        right.extend([TopButton::Split, TopButton::History, TopButton::Find, TopButton::More]);
         if self.shared.config.decorations == config::Decorations::Client {
             right.push(TopButton::Close);
         }
         let slc = self.offers_slc();
-        let icons = right.len() + if workbench { 0 } else { 2 };
+        let icons = right.len() + 2;
         let (step, slc_w) = button_widths((w - lead).max(0.0), icons, h, slc.then_some(5.0 * cw));
         let unit = ui.px(1.0);
         let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * cw;
@@ -132,8 +129,7 @@ impl View {
         };
         let button = |at: f32, which: TopButton| {
             let unfold = which == TopButton::Fold && self.others_folded();
-            let on = unfold || which == TopButton::Slc && workbench;
-            let selected = on || self.pointer.pressed.or(self.pointer.hover) == Some(Target::Top(which));
+            let selected = unfold || self.pointer.pressed.or(self.pointer.hover) == Some(Target::Top(which));
             let bg = if pocket && selected {
                 p.foreground
             } else if selected {
@@ -153,7 +149,7 @@ impl View {
             let rect = Rect::new(at, 0.0, width, h).inset(inset);
             let fg = if pocket && selected {
                 p.background
-            } else if self.styled() && (on || which == TopButton::Sidebar) {
+            } else if self.styled() && (unfold || which == TopButton::Sidebar) {
                 ui.accent
             } else {
                 p.foreground
@@ -163,11 +159,6 @@ impl View {
             (which, Label { lettering, text, rect, bg, fg, bold: true, alpha: 1.0 })
         };
         let right_buttons = right.iter().rev().enumerate().map(|(i, which)| button(w - step * (i + 1) as f32, *which));
-        if workbench {
-            let mut buttons = vec![button(lead, TopButton::Slc)];
-            buttons.extend(right_buttons);
-            return Some(Topbar { words: vec![Label::patch(Rect::new(0.0, 0.0, w, h), bg, 1.0)], buttons });
-        }
         let mut buttons = vec![button(lead, TopButton::Sidebar)];
         // Beside the list's button, which machine the window is on: the host in the accent on a
         // window on another machine (and that it connects again), an icon on this machine's.
@@ -364,8 +355,6 @@ impl View {
             }
         } else if which == TopButton::Reply {
             which.text()
-        } else if self.showing_slc() {
-            lang::t().slc_back.to_owned()
         } else {
             lang::t().slc_show.to_owned()
         };

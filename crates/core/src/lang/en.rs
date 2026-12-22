@@ -210,7 +210,6 @@ pub(crate) static EN: Words = Words {
     picture_fit: "Fit",
     slc_show: "Show slc in this window",
     slc_panes: "Return to the terminal to open a pane",
-    slc_back: "Back to the terminal",
     open_machine: |host| format!("Open a window on {host}"),
     open_local: "Open a local window",
     reaching: |host| format!("Connecting to {host}"),

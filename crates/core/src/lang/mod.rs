@@ -297,7 +297,6 @@ pub struct Words {
     pub(crate) picture_fit: &'static str,
     pub(crate) slc_show: &'static str,
     pub(crate) slc_panes: &'static str,
-    pub(crate) slc_back: &'static str,
     /// The palette's entry that opens a window on another machine's daemon.
     pub(crate) open_machine: fn(&str) -> String,
     pub(crate) open_local: &'static str,

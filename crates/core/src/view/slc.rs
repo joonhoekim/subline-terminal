@@ -71,7 +71,8 @@ impl Slc {
         self.program = program(get("SLC_BIN"), get("PATH"));
     }
 
-    pub(super) fn start(&mut self, sessions: &[proto::SessionInfo], conn: ConnId, size: Size) -> Request {
+    /// Enter workbench mode before measuring the grid for the new session.
+    pub(super) fn start(&mut self, sessions: &[proto::SessionInfo], conn: ConnId) -> (String, Vec<String>) {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let program = self.program.clone().expect("the button has a program");
         loop {
@@ -79,7 +80,7 @@ impl Slc {
             if !sessions.iter().any(|s| s.name == name) {
                 self.host = Some(Host { name: name.clone(), id: None });
                 self.opening = Some(conn);
-                return Request::New { name: Some(name), size, cwd: None, command: vec![program, "--window".into()] };
+                return (name, vec![program, "--window".into()]);
             }
         }
     }
@@ -146,17 +147,18 @@ impl View {
         self.slc.opening.is_some() || self.showing_slc()
     }
 
-    pub(super) fn toggle_slc(&mut self) {
-        if !self.offers_slc() || self.conns.reconnecting.is_some() || self.panes.all.values().any(|p| p.awaited != 0 || p.name.is_empty() || p.gone) {
+    pub(super) fn open_slc(&mut self) {
+        if !self.offers_slc()
+            || self.slc_mode()
+            || self.conns.reconnecting.is_some()
+            || self.panes.all.values().any(|p| p.awaited != 0 || p.name.is_empty() || p.gone)
+        {
             return;
         }
         self.page = None;
         self.palette = None;
         self.pane_mut().command_history = None;
         self.side_unfocus();
-        if self.showing_slc() {
-            return self.back_from_slc(true);
-        }
         if let Some(host) = &self.slc.host {
             if host.id.is_none() {
                 return;
@@ -164,31 +166,23 @@ impl View {
             let name = host.name.clone();
             let saved = self.views.iter().position(|v| v.layout.names().contains(&name.as_str())).map(|i| self.views.remove(i));
             self.leave_view();
+            self.slc.opening = Some(self.pane().conn.id());
             if !saved.is_some_and(|v| self.restore(v, false)) {
                 self.show_here(name);
-            }
-            if self.panes.all.len() == 1 {
-                self.slc.opening = Some(self.pane().conn.id());
-                self.sync_list();
             }
             return;
         }
         self.leave_view();
+        let (name, command) = self.slc.start(&self.sidebar.list.sessions, self.pane().conn.id());
         let size = self.grid_of(self.panes.focus);
-        let request = self.slc.start(&self.sidebar.list.sessions, self.pane().conn.id(), size);
-        self.show_session(request);
-        self.sync_list();
+        self.show_session(Request::New { name: Some(name), size, cwd: None, command });
     }
 
     /// The most recent layout still has its original focus even when slc was opened from a split.
-    pub(super) fn back_from_slc(&mut self, keep: bool) {
+    pub(super) fn back_from_slc(&mut self) {
+        self.slc.opening = None;
+        self.slc.host = None;
         let saved = (!self.views.is_empty()).then(|| self.views.remove(0));
-        if keep {
-            self.leave_view();
-        } else {
-            self.slc.opening = None;
-            self.slc.host = None;
-        }
         if let Some(saved) = saved
             && self.restore(saved, false)
         {

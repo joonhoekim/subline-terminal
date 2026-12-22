@@ -36,12 +36,6 @@ impl View {
     /// The list marks the sessions the panes show, the focused pane's strongest, and those that
     /// want looking at.
     pub(super) fn sync_list(&mut self) {
-        let in_slc = self.slc_mode();
-        if self.sidebar.in_slc != in_slc && !self.pane().name.is_empty() {
-            self.sidebar.in_slc = in_slc;
-            self.side_unfocus();
-            self.fit();
-        }
         let others: Vec<&Pane> = self.panes.tree.panes().iter().filter(|p| **p != self.panes.focus).filter_map(|p| self.panes.all.get(p)).collect();
         self.sidebar.list.shown = others.iter().map(|p| p.name.clone()).filter(|n| !n.is_empty()).collect();
         self.sidebar.list.alerted = others.iter().filter(|p| p.alerted).map(|p| p.name.clone()).collect();
@@ -114,7 +108,7 @@ impl View {
         }
         if let Some(id) = last {
             if was_slc {
-                return self.back_from_slc(false);
+                return self.back_from_slc();
             }
             match self.panes.all.get_mut(&id) {
                 Some(pane) if pane.ended.is_none() => pane.gone = true,
