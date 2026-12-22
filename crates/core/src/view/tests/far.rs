@@ -130,7 +130,7 @@ fn a_file_that_turns_out_to_be_of_another_kind_opens_by_a_press_and_by_no_key() 
             assert!(opened(&mut rig).is_empty());
         } else {
             rig.view.far_answered(true);
-            assert_eq!(opened(&mut rig), [copy.clone()]);
+            assert_eq!(opened(&mut rig), std::slice::from_ref(&copy));
         }
     }
 }

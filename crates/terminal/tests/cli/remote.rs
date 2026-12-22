@@ -33,7 +33,7 @@ impl Here {
         std::fs::create_dir_all(dir.join("work")).unwrap();
         let built = Path::new(env!("CARGO_BIN_EXE_subline-terminal")).parent().unwrap();
         let ssh = format!(
-            "#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -O) exit 0;; -o|-F) shift 2;; --) shift; break;; *) break;; esac; done\nshift\n{ssh_says}\nunset SUBLINE_TERMINAL_REMOTE SUBLINE_TERMINALD LOCAL_ONLY\nexport SUBLINE_TERMINAL_SOCKET='{}' PATH='{}':$PATH\nexec sh -c \"$*\"\n",
+            "#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -O) echo \"$2\" >> \"$XDG_CONFIG_HOME/ops\"; exit 0;; -o|-F) shift 2;; --) shift; break;; *) break;; esac; done\nshift\n{ssh_says}\nunset SUBLINE_TERMINAL_REMOTE SUBLINE_TERMINALD LOCAL_ONLY\nexport SUBLINE_TERMINAL_SOCKET='{}' PATH='{}':$PATH\nexec sh -c \"$*\"\n",
             there.socket().display(),
             built.display()
         );
@@ -198,4 +198,19 @@ fn a_port_there_is_open_here_until_it_is_stopped() {
     assert_eq!(ports()["forwards"], serde_json::json!([]));
     let again = output(&mut here.remote(&["--stop", "5173"]));
     assert!(!again.status.success() && text(&again.stderr).contains("not open here"), "{}", text(&again.stderr));
+}
+
+#[test]
+fn a_port_is_closed_also_while_nothing_tells_the_ports() {
+    let there = there("remote-untold");
+    let here = Here::new(&there, "case \"$*\" in *--ports) exit 1;; esac");
+    let mut forward = here.remote(&["--forward", "5173"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(forward.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    // The forward, last in the file, is not up: the connection may be there all the same.
+    wait("the port to be down", || std::fs::read(here.dir.join("remote").join(&here.host).join("ports")).ok().filter(|p| p.len() > 8 && p.last() == Some(&0)));
+    said(&mut here.remote(&["--stop", "5173"])).unwrap();
+    let ops = std::fs::read_to_string(here.dir.join("ops")).unwrap();
+    assert!(ops.lines().any(|op| op == "cancel"), "ssh is told: {ops}");
+    wait("the command to end", || forward.try_wait().unwrap());
 }
