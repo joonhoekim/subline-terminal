@@ -25,26 +25,39 @@ pub struct Origin {
 }
 
 impl Origin {
-    /// `http://` or `https://` and a host with or without a port, nothing after it.
+    /// `http://` or `https://` and a host with or without a port, nothing after it. Kept as a
+    /// browser writes it: without the port its scheme has anyway.
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.strip_suffix('/').unwrap_or(text).to_ascii_lowercase();
-        let host = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://"))?;
-        let uri: hyper::http::uri::Authority = host.parse().ok()?;
-        let whole = !uri.host().is_empty() && !host.contains('@') && uri.as_str() == host;
-        whole.then_some(Self { text })
+        let (scheme, authority) = text.split_once("://").filter(|(scheme, _)| matches!(*scheme, "http" | "https"))?;
+        let uri: hyper::http::uri::Authority = authority.parse().ok()?;
+        let host = uri.host();
+        let port = match authority.strip_prefix(host)? {
+            "" => None,
+            port => Some(port.strip_prefix(':').filter(|p| is_port(p))?.parse::<u16>().ok()?),
+        };
+        let port = port.filter(|p| *p != default_port(scheme)).map_or(String::new(), |p| format!(":{p}"));
+        (!host.is_empty()).then(|| Self { text: format!("{scheme}://{host}{port}") })
     }
 
     pub fn as_str(&self) -> &str {
         &self.text
     }
 
-    fn authority(&self) -> &str {
-        self.text.split_once("://").map_or("", |(_, host)| host)
+    /// Whether `host`, of a request, asks for this origin; what carries it here may name the
+    /// port a browser leaves out.
+    fn is_asked_for(&self, host: &str) -> bool {
+        let Some((scheme, authority)) = self.text.split_once("://") else { return false };
+        host == authority || host.strip_prefix(authority).and_then(|port| port.strip_prefix(':')) == Some(&default_port(scheme).to_string())
     }
 
     pub fn secure(&self) -> bool {
         self.text.starts_with("https://")
     }
+}
+
+fn default_port(scheme: &str) -> u16 {
+    if scheme == "https" { 443 } else { 80 }
 }
 
 fn header<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a str> {
@@ -82,7 +95,7 @@ fn origins(headers: &HeaderMap, local: IpAddr, given: &[Origin]) -> Option<Vec<S
         Ok(ip) => ip.to_canonical() == local.to_canonical() || (ip.is_loopback() && local.to_canonical().is_loopback()),
         Err(_) => named == "localhost" && local.to_canonical().is_loopback(),
     };
-    let of_given = given.iter().any(|o| o.authority() == host);
+    let of_given = given.iter().any(|o| o.is_asked_for(&host));
     if !here && !of_given {
         return None;
     }
@@ -216,9 +229,27 @@ mod tests {
     fn an_origin_is_a_scheme_and_a_host() {
         assert_eq!(Origin::parse("https://Box.example/").unwrap().as_str(), "https://box.example");
         assert!(Origin::parse("https://box.example:8443").unwrap().secure());
-        for text in ["box.example", "https://", "https://a/b", "ftp://a", "https://a@b", "https://a b"] {
+        for text in ["box.example", "https://", "https://a/b", "ftp://a", "https://a@b", "https://a b", "https://a:", "https://a:x", "https://a:99999"] {
             assert_eq!(Origin::parse(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn the_port_a_scheme_has_anyway_is_left_out_as_browsers_do() {
+        let as_kept = |text| Origin::parse(text).unwrap().as_str().to_owned();
+        for (given, kept) in [
+            ("https://box.example:443", "https://box.example"),
+            ("http://box.example:80/", "http://box.example"),
+            ("https://box.example:80", "https://box.example:80"),
+            ("http://box.example:443", "http://box.example:443"),
+            ("https://[fd00::1]:443", "https://[fd00::1]"),
+        ] {
+            assert_eq!(as_kept(given), kept);
+        }
+        let given = [Origin::parse("https://box.example:443").unwrap()];
+        let ours = |host| from_our_page(&headers(&[("host", host), ("origin", "https://box.example")]), LOOPBACK, &given, true);
+        assert!(ours("box.example") && ours("box.example:443"), "a proxy may name the port");
+        assert!(!ours("box.example:80") && !ours("box.example:4430") && !ours("box.example.evil:443"));
     }
 
     #[test]

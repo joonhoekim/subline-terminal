@@ -26,6 +26,7 @@ const SHOWN: &[&str] = &[
     "tail",
     "depth",
     "folded",
+    "permissions",
     "display_state",
     "display_inferred",
 ];
@@ -42,7 +43,7 @@ fn turns(c: char) -> bool {
 
 /// `text` with the token of a link that lets a device in covered: a device that only reads would
 /// let itself in again as one that types.
-fn covered(text: &str) -> String {
+pub fn covered(text: &str) -> String {
     let Some((before, after)) = text.split_once(IN_LINK) else { return text.to_owned() };
     let end = after.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or(after.len());
     format!("{before}{IN_LINK}{}{}", "•".repeat(end), covered(&after[end..]))
@@ -80,6 +81,12 @@ fn without_links(mut screen: Value) -> Value {
 
 fn shown(session: &Value) -> Value {
     let mut out: serde_json::Map<String, Value> = SHOWN.iter().map(|&key| (key.to_owned(), told(&session[key]))).collect();
+    // The page writes out what turns the text of a name: left out, a name would pass for another.
+    for name in ["name", "title"] {
+        if let Some(text) = session[name].as_str() {
+            out.insert(name.into(), covered(text).into());
+        }
+    }
     out.insert("active_ms".into(), (session["active_ms"].as_u64().unwrap_or(0) / ACTIVE_EACH_MS * ACTIVE_EACH_MS).into());
     out.into()
 }
@@ -246,7 +253,8 @@ mod tests {
         let s = json!({ "id": 1, "row": 0, "name": "\u{2067}a\u{2069}", "status": { "state": "waiting", "note": "rm \u{202e}txt.eliforp" }, "tail": ["\u{200f}한글 אב"] });
         let sent = Sessions::default().to(&json!([s])).unwrap();
         let s = &sent["changed"][0];
-        assert_eq!((&s["name"], &s["status"]["note"], &s["tail"]), (&json!("a"), &json!("rm txt.eliforp"), &json!(["한글 אב"])));
+        assert_eq!((&s["status"]["note"], &s["tail"]), (&json!("rm txt.eliforp"), &json!(["한글 אב"])));
+        assert_eq!(s["name"], "\u{2067}a\u{2069}", "the page writes it out");
     }
 
     #[test]
