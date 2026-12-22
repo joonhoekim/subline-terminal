@@ -239,3 +239,13 @@ fn a_session_that_waits_is_the_users_to_answer_when_the_settings_say_so() {
     daemon.run_in(member, &["status", "busy", "may I?"]).unwrap();
     daemon.run_in(lead, &send).expect("it waits no more");
 }
+
+#[test]
+fn send_with_a_mark_says_that_a_slash_command_may_not_be_confirmed() {
+    let daemon = start("send-slash");
+    daemon.run(&["new", "-d", "s"]).unwrap();
+    let said = |words: &[&str]| text(&output(&mut daemon.cli(words)).stderr);
+    assert!(said(&["send", "s", "/compact", "--enter", "--mark"]).contains("wait --taken may not see"));
+    assert!(!said(&["send", "s", "/compact", "--enter"]).contains("wait --taken"), "nobody is to wait");
+    assert!(!said(&["send", "s", "compact it", "--enter", "--mark"]).contains("wait --taken"));
+}

@@ -25,7 +25,7 @@ pub fn event(input: &Value, here: &Path) -> Hook {
         return Hook::default();
     }
     match name {
-        "start" => Hook { peers: None, ..Hook::starts() },
+        "start" => Hook { peers: None, ..Hook::starts(input) },
         "session.inbox.enqueued" => Hook { peers: None, ..Hook::prompted(input) },
         "session.execution.started" | "permission.replied" | "form.replied" | "form.cancelled" => Hook::at(Activity::Busy),
         "session.tool.success" => {
@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn a_turn_goes_from_its_prompt_through_a_permission_to_its_answer() {
-        assert_eq!(at(json!({ "hook_event_name": "start" })).status, Hook::starts().status);
+        assert_eq!(at(json!({ "hook_event_name": "start" })).status, Hook::starts(&Value::Null).status);
         assert_eq!(at(json!({ "hook_event_name": "session.inbox.enqueued", "prompt": "fix it" })).say.as_deref(), Some("› fix it\n"));
         let asks = json!({ "hook_event_name": "permission.asked", "tool_name": "shell", "tool_input": { "command": "touch x" } });
         assert_eq!(at(asks), Hook::at(Activity::Waiting).saying(Some("shell: touch x".into())));

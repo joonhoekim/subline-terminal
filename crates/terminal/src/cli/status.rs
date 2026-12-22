@@ -118,12 +118,14 @@ pub struct Beside {
     /// Its agent conversation: the transcript, the command that opens it again.
     pub transcript: Option<String>,
     pub resume: Option<String>,
+    /// It took what was typed.
+    pub taken: bool,
 }
 
 fn set_status(id: SessionId, status: Option<(Activity, String)>, by: Teller, beside: Beside) -> Result<()> {
-    let Beside { dir, transcript, resume } = beside;
+    let Beside { dir, transcript, resume, taken } = beside;
     let agent = (transcript.is_some() || resume.is_some()).then_some((transcript, resume));
-    let told = proto::Told { status, by, dir: dir.map(|d| d.to_string_lossy().into_owned()), agent };
+    let told = proto::Told { status, by, dir: dir.map(|d| d.to_string_lossy().into_owned()), agent, taken };
     super::acted(&mut super::connect()?, &Request::numbered(id, Act::SetStatus(told)))
 }
 
@@ -185,7 +187,8 @@ pub fn status_words(words: &[&str], here: &Path) -> std::result::Result<(Note, B
         let joined = here.join(p);
         std::fs::canonicalize(&joined).unwrap_or(joined)
     };
-    let beside = Beside { dir: dir.map(path), transcript: transcript.map(|t| path(t).to_string_lossy().into_owned()), resume: resume.map(str::to_owned) };
+    let beside =
+        Beside { dir: dir.map(path), transcript: transcript.map(|t| path(t).to_string_lossy().into_owned()), resume: resume.map(str::to_owned), taken: false };
     let note = match (edited, note.is_empty()) {
         (Some(file), true) => Note::Edited(vec![file.to_owned()], here.to_owned()),
         (Some(_), false) => return Err("--edited takes one file and no note".into()),

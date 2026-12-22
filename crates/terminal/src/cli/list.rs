@@ -77,6 +77,7 @@ pub fn to_json(s: &SessionInfo) -> Value {
         "agents": s.agents.iter().map(|a| json!({ "transcript": a.transcript, "resume": a.resume, "cwd": a.cwd, "at_ms": a.at_ms })).collect::<Vec<_>>(),
         "locks": super::lock::session_locks_json(&s.locks),
         "permissions": s.permissions,
+        "taken_ms": s.taken_ms,
     })
 }
 

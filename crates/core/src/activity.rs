@@ -213,6 +213,7 @@ mod tests {
             agents: Vec::new(),
             locks: Vec::new(),
             permissions: Vec::new(),
+            taken_ms: None,
         }
     }
 

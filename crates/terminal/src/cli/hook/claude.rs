@@ -72,7 +72,12 @@ pub fn event(input: &Value, here: &Path) -> Hook {
         "Notification" if matches!(status, Some(Some((Activity::Waiting, _)))) => text(input, "message"),
         _ => None,
     };
-    Hook { status, peers, say }
+    // /clear starts the conversation anew and fires no prompt event.
+    let taken = match input["hook_event_name"].as_str().unwrap_or_default() {
+        "SessionStart" => input["source"] == "clear",
+        name => name == "UserPromptSubmit",
+    };
+    Hook { status, peers, say, taken }
 }
 
 /// What it waits for, in a few lines: the questions, else what the tool is to do.
@@ -171,13 +176,15 @@ mod tests {
         let status = |state, note| Some(Some((state, note)));
         assert_eq!(
             event(json!({ "hook_event_name": "SessionStart" })),
-            Hook { status: status(Activity::Idle, Note::Set(String::new())), peers: Some(false), say: Some(String::new()) }
+            Hook { status: status(Activity::Idle, Note::Set(String::new())), peers: Some(false), say: Some(String::new()), taken: false }
         );
         assert_eq!(
             event(json!({ "hook_event_name": "UserPromptSubmit", "prompt": "x" })),
-            Hook { status: status(Activity::Busy, Note::Set(String::new())), peers: Some(true), say: Some("› x\n".into()) }
+            Hook { status: status(Activity::Busy, Note::Set(String::new())), peers: Some(true), say: Some("› x\n".into()), taken: true }
         );
-        assert_eq!(event(json!({ "hook_event_name": "Stop" })), Hook { status: status(Activity::Done, Note::Keep), peers: None, say: None });
+        assert!(event(json!({ "hook_event_name": "SessionStart", "source": "clear" })).taken);
+        assert!(!event(json!({ "hook_event_name": "SessionStart", "source": "compact" })).taken, "it compacts by itself too");
+        assert_eq!(event(json!({ "hook_event_name": "Stop" })), Hook { status: status(Activity::Done, Note::Keep), ..Hook::default() });
         let stopped = event(json!({ "hook_event_name": "Stop", "last_assistant_message": "Done.\n\n- a\n- b\n" }));
         assert_eq!(stopped.say.as_deref().map(last_lines), Some(vec!["Done.".to_owned(), "- a".into(), "- b".into()]), "what it answered");
         let asks = event(json!({ "hook_event_name": "Notification", "notification_type": "permission_prompt", "message": "Claude needs your permission" }));
@@ -187,7 +194,7 @@ mod tests {
         assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "idle_prompt" })).status, status(Activity::Idle, Note::Keep));
         assert_eq!(event(json!({ "hook_event_name": "Notification", "notification_type": "auth_success" })).status, None);
         assert_eq!(event(json!({ "hook_event_name": "SessionEnd" })).status, Some(None));
-        assert_eq!(event(json!({})), Hook { status: None, peers: None, say: None });
+        assert_eq!(event(json!({})), Hook::default());
         let edit = json!({ "hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": { "file_path": "/r/a.rs" } });
         assert_eq!(event(edit).status, status(Activity::Busy, Note::Edited(vec!["/r/a.rs".into()], here.into())));
         let read = json!({ "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": { "file_path": "/r/a.rs" } });
@@ -217,7 +224,7 @@ mod tests {
         let input =
             json!({ "hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": { "command": "make" }, "permission_suggestions": suggestions });
         let told = event(&input, Path::new("/r"));
-        assert_eq!(told, Hook { status: Some(Some((Activity::Waiting, Note::Keep))), peers: None, say: Some("Bash: make".into()) });
+        assert_eq!(told, Hook { status: Some(Some((Activity::Waiting, Note::Keep))), say: Some("Bash: make".into()), ..Hook::default() });
         let asks = asks(&input).unwrap();
         assert_eq!((asks.tool.as_str(), asks.input.as_str()), ("Bash", r#"{"command":"make"}"#));
         let words = ["always allow Bash(make:*), Read (kept in localSettings)", "allow the folders /x (kept in session)"];
@@ -258,7 +265,10 @@ mod tests {
     #[test]
     fn a_hook_event_tells_the_folder_the_transcript_and_how_to_resume() {
         let beside = tells_beside(&json!({ "cwd": "/r/wt", "transcript_path": "/t/a.jsonl", "session_id": "abc", "hook_event_name": "Stop" }));
-        assert_eq!(beside, Beside { dir: Some("/r/wt".into()), transcript: Some("/t/a.jsonl".into()), resume: Some("claude --resume abc".into()) });
+        assert_eq!(
+            beside,
+            Beside { dir: Some("/r/wt".into()), transcript: Some("/t/a.jsonl".into()), resume: Some("claude --resume abc".into()), taken: false }
+        );
         assert_eq!(tells_beside(&json!({ "hook_event_name": "Stop", "session_id": "" })), Beside::default());
     }
 

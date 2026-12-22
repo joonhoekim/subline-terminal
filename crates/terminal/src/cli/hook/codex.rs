@@ -28,7 +28,7 @@ pub fn event(input: &Value, here: &Path) -> Hook {
     match name {
         // Compacted in the middle of its work: what it is told of the others was lost with the rest.
         "SessionStart" if input["source"] == "compact" => Hook { peers: Some(false), ..Hook::default() },
-        "SessionStart" => Hook::starts(),
+        "SessionStart" => Hook::starts(input),
         "UserPromptSubmit" => Hook::prompted(input),
         "PermissionRequest" => Hook::at(Activity::Waiting).saying(Some(does(input["tool_name"].as_str().unwrap_or("a tool"), &input["tool_input"]))),
         "PostToolUse" if input["tool_name"] == "apply_patch" => Hook::wrote(patched(&input["tool_input"]), here),
@@ -109,9 +109,13 @@ mod tests {
 
     #[test]
     fn a_turn_goes_from_its_prompt_through_a_permission_to_its_answer() {
-        assert_eq!(at(json!({ "hook_event_name": "SessionStart", "source": "startup" })), Hook::starts());
+        assert_eq!(at(json!({ "hook_event_name": "SessionStart", "source": "startup" })), Hook::starts(&Value::Null));
+        assert!(at(json!({ "hook_event_name": "SessionStart", "source": "clear" })).taken, "/clear fires no prompt event");
         let prompted = at(json!({ "hook_event_name": "UserPromptSubmit", "prompt": "fix it", "turn_id": "t" }));
-        assert_eq!((prompted.status, prompted.say.as_deref()), (Some(Some((Activity::Busy, Note::Set(String::new())))), Some("› fix it\n")));
+        assert_eq!(
+            (prompted.status, prompted.say.as_deref(), prompted.taken),
+            (Some(Some((Activity::Busy, Note::Set(String::new())))), Some("› fix it\n"), true)
+        );
         let asks = at(json!({ "hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": { "command": "touch /x", "description": "why" } }));
         assert_eq!(asks, Hook::at(Activity::Waiting).saying(Some("Bash: touch /x".into())));
         assert_eq!(at(json!({ "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": { "command": "x" } })), Hook::at(Activity::Busy));

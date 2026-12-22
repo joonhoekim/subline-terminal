@@ -63,6 +63,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 다른 세션의 상태가 왜 그런지 (알린 길, 짐작의 규칙, MARK 뒤의 것인지) | `subline-terminal status --of NAME... --why [--since MARK]` |
 | 같은 git 작업 트리에서 일하는 다른 세션 | `subline-terminal peers [--json]` |
 | 세션들 가운데 하나가(`--all`이면 모두가) 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m] [--exit-code]` |
+| 보낸 글을 프로그램이 받을 때까지 기다리기 (에이전트의 hook이 있어야 한다) | `subline-terminal wait NAME --taken --since MARK [--timeout 1m]` |
 | 세션이 생기고 끝나고 상태가 바뀌고 세션 사이에 메시지가 오갈 때마다 JSON 한 줄씩 | `subline-terminal events` |
 | 세션 끝내기 | `subline-terminal kill NAME` |
 | 한 git 작업 트리의 세션을 모두 끝내기 (세션의 폴더나 알린 일하는 폴더가 PATH가 든 작업 트리 안인 것, 끝낸 이름을 찍는다) | `subline-terminal kill --tree PATH` |
@@ -542,6 +543,7 @@ subline-terminal say                               # 다시 화면의 끝을 보
 - `dir`은 프로그램이 `status --dir`(Claude Code hook은 hook의 `cwd`)로 알린 일하는 폴더다. 세션의 폴더 `cwd`와 따로이고, 알린 상태와 함께 지워진다.
 - `agents`는 프로그램이 `status --transcript PATH --resume CMD`(Claude Code hook은 transcript와 `claude --resume <session_id>`)로 알린 에이전트 대화다: 서로 다른 것 최근 5개, 새 것부터 `[{ transcript, resume, cwd, at_ms }]`. 프로그램을 바꿔도, 핫 리스타트를 해도 남는다. 끝난 세션의 대화를 다른 곳에서 다시 열 때 쓴다.
 - `hook_ms`는 hook이 마지막으로 상태를 알린 시각이다(없으면 `null`).
+- `taken_ms`는 hook이 마지막으로 프롬프트를 받았다고 알린 시각이다. 아직 받은 것이 없으면 0, 앞의 프로그램에 대해 hook이 알린 적이 없으면 `null`이다.
 - `permissions`는 그 세션의 에이전트가 답을 기다리며 맡겨 둔 요청의 번호다([권한 요청에 밖에서 답하기](#권한-요청에-밖에서-답하기)).
 - `progress`는 앞의 프로그램이 알린 진행률(OSC 9;4: `cargo`, `systemd` 등)이다: `{"state": "normal"|"error"|"indeterminate"|"paused", "percent": 0~100}`, 알리지 않으면 `null`. 창에서는 상단바 아래 가장자리의 막대와 사이드바의 `40%`로 보인다.
 - `program`은 앞에 있는 프로그램의 이름이다(셸이 앞에 있으면 `null`). `run`으로 프로그램을 띄운 세션에서는 그 프로그램이다. 사이드바와 상단바에도 보인다. 세션에 출력이 올 때마다 다시 읽으므로, 프로그램이 `exec`로 다른 프로그램이 되면 이름도 따라 바뀐다.
@@ -558,6 +560,7 @@ subline-terminal say                               # 다시 화면의 끝을 보
 - `wait NAME... --all`은 모두 done이나 idle(`--for`가 있으면 그 상태들)이 되거나, 하나라도 waiting, error, ended가 되면 끝난다. 이름을 준 세션마다 지금의 상태로 한 행을 찍고, 시간이 다 되었을 때도 찍는다.
 - 상태를 알리지 않는 세션은 `wait`가 출력으로 짐작한다: 3초 안에 출력이 있었으면 busy, 없었으면 idle이다. 셸이 앞에 있어도 같다. 그래서 막 띄운 셸이나 방금 출력한 셸의 세션은 `status --of`가 idle이라고 해도 `wait --for idle`이 출력이 멎을 때까지 기다린다. `run`으로 프로그램을 띄운 세션은 둘이 같다.
 - `wait --since MARK`는 MARK 뒤에 이른 상태만 센다. MARK는 `send --mark`가 찍은 것이다. 알린 상태는 MARK 이후에 알린 것만, 짐작한 상태는 MARK 이후에 출력이 있었던 것만 센다(`ended`는 늘 센다). 일을 보낸 세션이 그 일을 끝내기를 기다릴 때 쓴다. 보낼 때 그 세션은 쉬고 있어야 한다.
+- `wait NAME --taken --since MARK`는 프로그램이 MARK 뒤에 프롬프트를 받을 때까지 기다린다. 에이전트의 hook이 알리는 것만 믿으므로, hook이 없는 프로그램이면 `cannot be confirmed`로 끝난다. `/compact` 같은 슬래시 명령은 hook이 오지 않아 확인되지 않는다([보낸 글을 프로그램이 받았는지](design/status.ko.md#보낸-글을-프로그램이-받았는지)).
 
   ```sh
   mark=$(subline-terminal send agent 'review the changes in src/auth' --enter --mark)

@@ -41,6 +41,7 @@ fn session(name: &str, attached: u32, ended: Option<Exit>) -> SessionInfo {
         agents: Vec::new(),
         locks: Vec::new(),
         permissions: Vec::new(),
+        taken_ms: None,
     }
 }
 

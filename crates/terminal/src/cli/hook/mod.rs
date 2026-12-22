@@ -126,6 +126,8 @@ pub struct Hook {
     pub status: Option<Option<(Activity, Note)>>,
     pub peers: Option<bool>,
     pub say: Option<String>,
+    /// The agent took what was typed: a prompt, or the command that clears the conversation.
+    pub taken: bool,
 }
 
 impl Hook {
@@ -135,13 +137,14 @@ impl Hook {
     }
 
     /// The conversation begins: at rest, nothing noted, the other sessions told.
-    fn starts() -> Self {
-        Self { status: Some(Some((Activity::Idle, Note::Set(String::new())))), peers: Some(false), say: Some(String::new()) }
+    fn starts(input: &Value) -> Self {
+        let taken = input["source"] == "clear";
+        Self { status: Some(Some((Activity::Idle, Note::Set(String::new())))), peers: Some(false), say: Some(String::new()), taken }
     }
 
     /// A prompt was taken: at work on something new.
     fn prompted(input: &Value) -> Self {
-        Self { status: Some(Some((Activity::Busy, Note::Set(String::new())))), peers: Some(true), say: asked(input) }
+        Self { status: Some(Some((Activity::Busy, Note::Set(String::new())))), peers: Some(true), say: asked(input), taken: true }
     }
 
     /// A tool wrote `files`, or none.
@@ -152,7 +155,7 @@ impl Hook {
 
     /// The agent ends.
     fn ends() -> Self {
-        Self { status: Some(None), peers: None, say: Some(String::new()) }
+        Self { status: Some(None), say: Some(String::new()), ..Self::default() }
     }
 
     fn saying(self, say: Option<String>) -> Self {
@@ -203,6 +206,7 @@ fn beside(input: &Value, resume: &str) -> Beside {
         dir: text(input, "cwd").map(PathBuf::from),
         transcript: text(input, "transcript_path"),
         resume: text(input, "session_id").map(|id| format!("{resume} {id}")),
+        taken: false,
     }
 }
 
@@ -225,7 +229,7 @@ pub fn run(agent: Agent) {
     let here = input["cwd"].as_str().map(PathBuf::from).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
     let hook = agent.event(&input, &here);
     if let Some(status) = hook.status {
-        let _ = set_own(&list, status, Teller::Hook, agent.beside(&input));
+        let _ = set_own(&list, status, Teller::Hook, Beside { taken: hook.taken, ..agent.beside(&input) });
     }
     if let (Some(said), Some(id)) = (&hook.say, own_in(&list)) {
         let _ = set_said(id, said);

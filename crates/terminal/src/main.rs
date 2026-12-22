@@ -78,6 +78,9 @@ Sessions
                                               wait, fail or end; prints every one, also when
                                               the time runs out (then it ends with 124);
                                               --exit-code ends as the first ended program did
+  wait NAME --taken --since MARK [--timeout 1m]
+                                              waits until its program took the text sent at MARK;
+                                              an error when no hook tells what it takes
   events                                      a line of JSON for each session made, renamed,
                                               respawned, ended or gone, each change of status
                                               and each message between sessions, until stopped
@@ -576,6 +579,7 @@ mod tests {
         assert_eq!(fault(&["hook", "claude", "--check"]), None);
         assert_eq!(fault(&["hook", "aider"]).as_deref(), Some("hook has no aider"));
         assert_eq!(fault(&["wait", "a", "b", "--for", "done", "--since", "$mark"]), None);
+        assert_eq!(fault(&["wait", "a", "--taken", "--since", "$mark"]), None);
         assert_eq!(fault(&["wait", "a", "b", "--all", "--timeout", "60m"]), None);
         assert_eq!(fault(&["send", "worker", "text", "--enter", "--mark"]), None);
 

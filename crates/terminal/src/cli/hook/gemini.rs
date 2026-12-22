@@ -18,7 +18,7 @@ const NO_ANSWER: &str = "[no response text]";
 
 pub fn event(input: &Value, here: &Path) -> Hook {
     match input["hook_event_name"].as_str().unwrap_or_default() {
-        "SessionStart" => Hook::starts(),
+        "SessionStart" => Hook::starts(input),
         "BeforeAgent" => Hook::prompted(input),
         "Notification" if input["notification_type"] == "ToolPermission" => {
             let details = &input["details"];
@@ -49,9 +49,10 @@ mod tests {
 
     #[test]
     fn a_turn_goes_from_its_prompt_through_a_permission_to_its_answer() {
-        assert_eq!(at(json!({ "hook_event_name": "SessionStart", "source": "startup" })), Hook::starts());
+        assert_eq!(at(json!({ "hook_event_name": "SessionStart", "source": "startup" })), Hook::starts(&Value::Null));
+        assert!(at(json!({ "hook_event_name": "SessionStart", "source": "clear" })).taken, "/clear fires no prompt event");
         let prompted = at(json!({ "hook_event_name": "BeforeAgent", "prompt": "fix it" }));
-        assert_eq!((prompted.peers, prompted.say.as_deref()), (Some(true), Some("› fix it\n")));
+        assert_eq!((prompted.peers, prompted.say.as_deref(), prompted.taken), (Some(true), Some("› fix it\n"), true));
         let details = json!({ "type": "exec", "title": "Confirm Shell Command", "command": "touch x", "rootCommand": "touch" });
         let asks =
             json!({ "hook_event_name": "Notification", "notification_type": "ToolPermission", "message": "Tool requires execution", "details": details });

@@ -241,3 +241,20 @@ fn opencodes_plugin_is_written_by_the_script_config_prints() {
     assert!(output(std::process::Command::new("sh").arg(&script).env("XDG_CONFIG_HOME", home.join("config"))).status.success());
     assert_eq!(check(), Some(0));
 }
+
+#[test]
+fn a_wait_sees_the_prompt_the_hook_told_of_since_the_mark() {
+    let t = Tree::start("hook-taken");
+    let taken = |mark: &str, time: &str| output(&mut t.daemon.cli(&["wait", "b", "--taken", "--since", mark, "--timeout", time]));
+    t.hook(Some(t.b), "SessionStart");
+    assert_eq!(taken("1", "0s").status.code(), Some(124), "it began, and took nothing");
+    t.hook(Some(t.b), "UserPromptSubmit");
+    let at = listed(&t.daemon, "b")["taken_ms"].as_u64().unwrap();
+    let seen = taken(&at.to_string(), "10s");
+    assert_eq!((text(&seen.stdout).as_str(), seen.status.code()), ("b\ttaken\t\n", Some(0)));
+    t.hook(Some(t.b), "Stop");
+    assert_eq!(taken(&(at + 1).to_string(), "0s").status.code(), Some(124), "what else the hook tells is no prompt");
+    let none = output(&mut t.daemon.cli(&["wait", "a", "--taken", "--since", "1", "--timeout", "0s"]));
+    assert_eq!(none.status.code(), Some(1));
+    assert!(text(&none.stderr).contains("cannot be confirmed"), "{none:?}");
+}

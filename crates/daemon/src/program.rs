@@ -105,6 +105,9 @@ pub(crate) struct Program {
     pub(crate) status: Option<(Status, i32)>,
     /// What told the status, and when its state became what it is.
     pub(crate) told_by: (proto::Teller, u64),
+    /// When a hook last told that it took a prompt (0: a hook told of it, and of no prompt
+    /// yet), and the process group in front then.
+    pub(crate) taken: Option<(u64, i32)>,
     /// Its own last report (OSC 7501) was that it waits, whatever a hook told since.
     pub(crate) reports_waiting: bool,
     /// The folder it said it works in, and the process group in front when it said it.
@@ -232,6 +235,7 @@ impl Program {
             front: Front::default(),
             status: None,
             told_by: (proto::Teller::Command, 0),
+            taken: None,
             reports_waiting: false,
             dir: None,
             notes: Notes::default(),
@@ -447,6 +451,7 @@ impl Program {
                 self.draft = Draft::default();
             }
             self.reports_waiting = false;
+            self.taken = self.taken.filter(|(_, g)| *g == group);
             let status_gone = self.status.take_if(|(_, g)| *g != group).is_some();
             if self.status.is_none() {
                 self.notes = Notes::default();
@@ -471,6 +476,13 @@ impl Program {
             self.dir = Some((dir, self.front.group));
         }
         self.set_status(status, by);
+    }
+
+    /// A hook told of it, just after [`Program::tell`]: that it took a prompt, or of another
+    /// thing.
+    pub(crate) fn hook_told(&mut self, taken: bool) {
+        let before = self.taken.map_or(0, |(ms, _)| ms);
+        self.taken = Some((if taken { now_ms() } else { before }, self.front.group));
     }
 
     /// What it reports by itself that it is doing (OSC 7501); `None` clears it.

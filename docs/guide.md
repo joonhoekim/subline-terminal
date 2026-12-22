@@ -63,6 +63,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Why the status of other sessions is so (what told it, the guessing rule, whether it is after MARK) | `subline-terminal status --of NAME... --why [--since MARK]` |
 | The other sessions working in the same git work tree | `subline-terminal peers [--json]` |
 | Waiting for one of several sessions (with `--all`, all of them) to come to a status | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m] [--exit-code]` |
+| Waiting until the program took the text sent (needs the agent's hook) | `subline-terminal wait NAME --taken --since MARK [--timeout 1m]` |
 | A line of JSON each time a session is made or ends, a status changes or a message passes between sessions | `subline-terminal events` |
 | Ending a session | `subline-terminal kill NAME` |
 | Ending every session of a git work tree (those whose folder or folder told to work in is in the one PATH is in; prints the names ended) | `subline-terminal kill --tree PATH` |
@@ -542,6 +543,7 @@ subline-terminal say                               # shows the end of the screen
 - `dir` is the folder the program told it works in with `status --dir` (the Claude Code hook: the hook's `cwd`). It is apart from the session's folder `cwd`, and is cleared with the told status.
 - `agents` are the agent conversations the program told with `status --transcript PATH --resume CMD` (the Claude Code hook: the transcript and `claude --resume <session_id>`): the last 5 distinct ones, the newest first, `[{ transcript, resume, cwd, at_ms }]`. They stay when the program is changed and through a hot restart. Use them to open an ended session's conversation again elsewhere.
 - `hook_ms` is the last time a hook told the status (`null` when never).
+- `taken_ms` is when a hook last told that a prompt was taken: 0 when none was yet, `null` when no hook has told of the program in front.
 - `permissions` has the numbers of the requests its agent holds for an answer ([below](#answering-a-permission-request-from-elsewhere)).
 - `progress` is the progress the program in front told (OSC 9;4: `cargo`, `systemd` and others): `{"state": "normal"|"error"|"indeterminate"|"paused", "percent": 0–100}`, or `null` when it tells none. In a window it shows as the bar at the topbar's bottom edge and as `40%` in the sidebar.
 - `program` is the name of the program in front (`null` when the shell is in front). In a session whose program was started with `run`, it is that program. It shows in the sidebar and the topbar too. It is read again every time output comes to the session, so when a program becomes another program with `exec`, the name follows.
@@ -558,6 +560,7 @@ subline-terminal say                               # shows the end of the screen
 - `wait NAME... --all` ends when all are done or idle (with `--for`, at its statuses), or when any is waiting, error or ended. It prints a line for every session named with its status now, also when the time runs out.
 - `wait` guesses a session that tells no status from its output: busy when there was output within 3 seconds, and idle otherwise. It is the same when the shell is in front. So for a shell that has just started, or the session of a shell that has just written, `wait --for idle` waits until the output stops, though `status --of` has it as idle. For a session whose program was started with `run`, the two are the same.
 - `wait --since MARK` counts only a status reached after MARK. MARK is what `send --mark` printed. A told status counts when it was told at MARK or later, a guessed one when there was output at MARK or later (`ended` always counts). Use it to wait for a session to finish the work sent to it. The session has to be at rest when the work is sent.
+- `wait NAME --taken --since MARK` waits until the program takes a prompt after MARK. It goes only by what the agent's hook tells, so for a program without one it ends with `cannot be confirmed`. Slash commands such as `/compact` fire no hook and are not confirmed ([Whether the program took what was sent](design/status.md#whether-the-program-took-what-was-sent)).
 
   ```sh
   mark=$(subline-terminal send agent 'review the changes in src/auth' --enter --mark)

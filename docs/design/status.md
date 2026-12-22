@@ -213,6 +213,26 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 - When an agent that has a hook (`claude`, `codex`, `gemini`, `opencode`) is in front, no status is told and no hook has ever told one, it says to try that agent's `hook NAME --check`.
 - What told it, the group and the time the state became what it is come from the daemon with the list of sessions (`SessionInfo::told`). The time the state changed also decides whether [the last lines](#telling-the-last-lines) are drawn faint.
 
+## Whether the program took what was sent
+
+That `send` ended with 0 says the text was typed, not that the program took it. `wait NAME --taken --since MARK [--timeout 1m]` waits until the program takes a prompt after MARK.
+
+- It goes by the agent's hook. The session keeps the time of the event for a prompt taken (UserPromptSubmit of Claude Code and Codex, BeforeAgent of Gemini CLI, `session.inbox.enqueued` of OpenCode) or for a conversation started anew (SessionStart with `clear`). It is `taken_ms` in `ls --json`.
+- Once taken, it prints `NAME<tab>taken<tab>` and ends with 0; with 124 when the time runs out. When the session ends before that, it ends with 1.
+- **When no hook has told of the program in front, it says `cannot be confirmed` and ends with 1.** It does not guess from the status or the output. `taken_ms` is `null` then, and 0 when a hook has told but nothing was taken yet. It is `null` again once another program is in front.
+- Some agents' hooks first tell at the first prompt, so it waits 5 seconds (or `--timeout`, when that is shorter) before it ends because nothing has told.
+- It cannot know that what was taken is the text sent. A prompt the user typed meanwhile counts too.
+- **Slash commands mostly cannot be confirmed.** What Claude Code 2.1.355 did when run:
+
+  | Command | UserPromptSubmit |
+  | --- | --- |
+  | A command of the user's own (`/hello`), `/goal TEXT` | Comes |
+  | `/clear` | Does not come. SessionStart (`clear`) confirms it |
+  | `/compact`, `/cost`, `/goal clear` | Does not come. A compaction also happens by itself, so its event is not taken as proof |
+
+  In Codex 0.179.0 it comes for `/init` and not for `/compact` and `/new`. In Gemini CLI 0.47.0 it does not come for `/stats`, `/clear` and `/compress` (SessionStart confirms `/clear`). So `send --enter --mark` says this on stderr when the text begins with `/`.
+- Text sent to a busy Claude Code counts as taken when it goes into the queue. A `wait --since MARK` after it may first end at the done of the turn that was running. When `send` said `typed-busy`, check that the done is of the work sent.
+
 ## Claude Code hook
 
 `subline-terminal hook claude` takes a hook event of Claude Code on standard input and turns it into what `status`, `say` and `peers` do. How to set it up is in the [Guide](../guide.md).

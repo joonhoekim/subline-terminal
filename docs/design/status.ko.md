@@ -213,6 +213,26 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 - hook이 있는 에이전트(`claude`, `codex`, `gemini`, `opencode`)가 앞에 있는데 알린 상태가 없고 hook이 한 번도 알리지 않았으면, 그 에이전트의 `hook NAME --check`를 해 보라고 찍는다.
 - 알린 길, 그룹, 상태가 지금 것이 된 시각은 데몬이 세션의 목록에 함께 보낸다(`SessionInfo::told`). 상태가 바뀐 시각은 [마지막 줄들](#마지막-줄들을-알리기)을 흐리게 그릴지 정하는 데에도 쓴다.
 
+## 보낸 글을 프로그램이 받았는지
+
+`send`가 0으로 끝난 것은 글을 쳤다는 뜻이고, 프로그램이 받았다는 뜻은 아니다. `wait NAME --taken --since MARK [--timeout 1m]`은 프로그램이 MARK 뒤에 프롬프트를 받을 때까지 기다린다.
+
+- 근거는 에이전트의 hook이다. 프롬프트를 받았다는 이벤트(Claude Code와 Codex의 UserPromptSubmit, Gemini CLI의 BeforeAgent, OpenCode의 `session.inbox.enqueued`)와, 대화를 새로 시작했다는 이벤트(SessionStart의 `clear`)가 온 시각을 세션에 둔다. `ls --json`의 `taken_ms`다.
+- 받았으면 `NAME<탭>taken<탭>`을 찍고 0으로, 시간이 지나면 124로 끝난다. 그 전에 세션이 끝나면 1이다.
+- **앞에 있는 프로그램에 대해 hook이 알린 적이 없으면 `cannot be confirmed`라고 적고 1로 끝난다.** 상태나 출력으로 짐작하지 않는다. `taken_ms`는 이때 `null`이고, hook이 알렸지만 아직 받은 것이 없으면 0이다. 다른 프로그램이 앞에 오면 다시 `null`이 된다.
+- hook이 첫 프롬프트에서야 처음 알리는 에이전트가 있어서, 알린 적이 없다고 끝내기 전에 5초(`--timeout`이 더 짧으면 그만큼) 기다린다.
+- 받은 것이 보낸 그 글인지는 알 수 없다. 그 사이에 사용자가 친 프롬프트도 받은 것으로 센다.
+- **슬래시 명령은 대개 확인되지 않는다.** Claude Code 2.1.355에서 직접 돌려 본 것:
+
+  | 명령 | UserPromptSubmit |
+  | --- | --- |
+  | 사용자가 만든 명령(`/hello`), `/goal TEXT` | 온다 |
+  | `/clear` | 오지 않는다. SessionStart(`clear`)로 확인된다 |
+  | `/compact`, `/cost`, `/goal clear` | 오지 않는다. 압축은 저절로도 일어나므로 그 이벤트를 근거로 쓰지 않는다 |
+
+  Codex 0.179.0은 `/init`에 오고 `/compact`, `/new`에 오지 않는다. Gemini CLI 0.47.0은 `/stats`, `/clear`, `/compress`에 오지 않는다(`/clear`는 SessionStart로 확인된다). 그래서 `send --enter --mark`는 `/`로 시작하는 글을 보낼 때 이것을 stderr에 알린다.
+- 바쁜 Claude Code에 보낸 글은 대기열에 들어갈 때 받은 것으로 센다. 그 뒤의 `wait --since MARK`는 하던 턴의 done에 먼저 끝날 수 있다. `send`가 `typed-busy`를 알렸으면 받은 done이 보낸 일의 것인지 확인한다.
+
 ## Claude Code hook
 
 `subline-terminal hook claude`는 Claude Code의 hook 이벤트를 표준 입력으로 받아 `status`, `say`, `peers`가 하는 일로 옮긴다. 설정하는 방법은 [사용 안내](../guide.ko.md)에 있다.
