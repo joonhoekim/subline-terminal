@@ -159,7 +159,7 @@ What is protected is the text of the sessions (source code, output with secrets 
 
 **A stolen phone that may start work** can, until it is revoked:
 
-- have the agent of an allowed project do anything it does without asking. An agent that was set up to ask for nothing runs commands as the user, so allow for a phone only what you would leave alone on this machine;
+- have the agent of an allowed project do anything it does without asking. `slc` never starts it in a mode that asks for nothing. But what the agent's own settings files allow without asking still holds, and where they allow everything this is the same as running commands as the user. So allow for a phone only what you would leave alone on this machine;
 - start as many as it likes, one after another, and leave branches and worktrees;
 - not choose another folder or agent, nor give options or commands. With `--answer` as well it can allow what its own agents ask.
 
