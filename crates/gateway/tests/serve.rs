@@ -182,6 +182,11 @@ impl Served {
         (out.status.success(), String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned())
     }
 
+    /// `-STOP`: a command that asks the daemon waits until `-CONT`.
+    fn signal_daemon(&self, signal: &str) {
+        assert!(Command::new("kill").args([signal, &self.daemon.child.id().to_string()]).status().unwrap().success());
+    }
+
     fn session(&self, name: &str) -> u64 {
         self.listed(name)["id"].as_u64().unwrap()
     }
@@ -425,6 +430,8 @@ fn what_is_sent_goes_in_whole_though_the_phone_is_gone() {
     s.shows("silent", "ready");
     let body = json!({ "session": s.session("silent"), "text": "whole", "enter": true }).to_string();
     let head = format!("POST /api/input HTTP/1.1\r\nHost: 127.0.0.1:{0}\r\nOrigin: http://127.0.0.1:{0}\r\nContent-Type: application/json\r\n", s.port);
+    // Until the daemon goes on, the command is there to be found, however long that takes.
+    s.signal_daemon("-STOP");
     let gone = s.send(&format!("{head}Cookie: {}\r\nX-Subline-Key: {}\r\nContent-Length: {}\r\n\r\n{body}", d.cookie, d.key, body.len()));
     let socket = s.daemon.socket().to_owned();
     wait("the command that types it", || {
@@ -433,6 +440,7 @@ fn what_is_sent_goes_in_whole_though_the_phone_is_gone() {
         (!cfg!(target_os = "linux") || all.iter().any(sends)).then_some(())
     });
     drop(gone);
+    s.signal_daemon("-CONT");
     s.shows("silent", "got whole");
 }
 
