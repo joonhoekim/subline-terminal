@@ -21,9 +21,15 @@ fn the_windows_are_listed_with_what_they_show_and_one_is_brought_to_the_front() 
     let json: serde_json::Value = serde_json::from_str(&daemon.run(&["windows", "--json"]).unwrap()).unwrap();
     assert_eq!((&json[1]["number"], &json[1]["focused"], &json[1]["sessions"][0]), (&2.into(), &true.into(), &"right".into()));
 
-    let raised = output(daemon.cli(&["windows", "front", "1"]).env("XDG_ACTIVATION_TOKEN", "leave"));
-    assert!(raised.status.success(), "{raised:?}");
+    let refused = daemon.run(&["windows", "front", "1"]).unwrap_err();
+    assert!(refused.contains("has not given it the keys"), "{refused}");
+    left.until("the raise", |n| matches!(n, Notice::Raise { token: None }).then_some(()));
+    let mut asking = daemon.cli(&["windows", "front", "1"]);
+    let asking = std::thread::spawn(move || output(asking.env("XDG_ACTIVATION_TOKEN", "leave")));
     left.until("the raise", |n| matches!(n, Notice::Raise { token: Some(t) } if t == "leave").then_some(()));
+    left.send(Request::Focus(true));
+    let raised = asking.join().unwrap();
+    assert!(raised.status.success(), "{raised:?}");
     assert!(daemon.run(&["windows", "front", "9"]).unwrap_err().contains("no window 9"));
     assert_eq!(output(&mut daemon.cli(&["windows", "front", "left"])).status.code(), Some(2), "a window goes by number");
 }

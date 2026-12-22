@@ -36,7 +36,8 @@ Windows
   restore LAYOUT...                           a window on panes as the app wrote them
   windows [--json]                            the windows open on these sessions: the number of
                                               each, whether it has the keys, the sessions it shows
-  windows front NUMBER                        brings one to the front, where the desktop lets it
+  windows front NUMBER                        brings one to the front; fails when the desktop
+                                              does not give it the keys within a second
 
 Sessions
   new -d [--parent NAME] [NAME]               a new session without a window; prints its name
