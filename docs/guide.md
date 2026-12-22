@@ -804,7 +804,7 @@ subline-terminal skill update                      # brings what is installed to
 
 - `skill install` installs it in the folders the agents found read (`~/.claude/skills` for Claude Code, `~/.freehand/skills` for FreeHand, `~/.agents/skills` for the rest).
 - `skill install DIR` writes `DIR/subline-terminal/SKILL.md`, makes the folders that are missing and prints the path it wrote.
-- A copy of this skill that is there is replaced. The install scripts run `skill update` when a new version is installed. After the setup on Windows, and for a copy in a repository, do it yourself.
+- A copy of this skill that is there is replaced. If you edited it, yours is kept beside it as `SKILL.md.before-subline-terminal` (then `-2` and so on). A copy that is a link stays as it is. The install scripts run `skill update` when a new version is installed. After the setup on Windows, and for a copy in a repository, do it yourself.
 - When `DIR/subline-terminal` holds something that is not this skill, it is left as it is and the command ends with an error.
 - DIR is a folder the agent reads skills from: one under the home folder serves every project, one in a repository serves that repository.
 
