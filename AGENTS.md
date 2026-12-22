@@ -35,7 +35,7 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 | The PTY, the loop that reads the PTY into `alacritty_terminal::Term` | `pty.rs`, on Windows `pty_windows.rs`, `event_loop.rs` |
 | Recognising in the output what the parser drops (notifications, status, prompts), the answers to queries, pictures | `output.rs`, `scan.rs`, `answers.rs`, `pictures/` |
 | Cutting the screen, reading lines as text (prompts, the command history, the last lines), a client attached by bytes | `screen.rs`, `text.rs`, `tap.rs` |
-| Clients and sessions, what requests and events do to them, starting beside and asking a window for its layout, the layouts of closed windows | `daemon/`, `server.rs`, `layouts.rs` |
+| Clients and sessions, what requests and events do to them, starting beside and asking a window for its layout, the layouts of closed windows, the locks and the permission requests clients hold | `daemon/`, `server.rs`, `layouts.rs`, `locks.rs`, `permissions.rs` |
 | Hot restart: the format of the state handed over and the exec, the bytes that draw a terminal again | `hot_restart/`, `daemon/hot_restart.rs`, `dump.rs` |
 | The daemon tests (one file for each topic, what they share in `helpers.rs`) | `tests/sessions/` |
 
@@ -57,7 +57,7 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 
 | What it does | Where |
 | --- | --- |
-| The commands that open no window: making, reading and ending sessions, status (`ls --json`, `status`, `say`, `peers`, `wait`), agent handover notes (`msg`), `hook claude`, `skill`, `config`, `prompt`, tmux compatibility, `attach --here`, starting beside, `layout`, `remote` (another machine's daemon through ssh) | `cli/` |
+| The commands that open no window: making, reading and ending sessions, status (`ls --json`, `status`, `say`, `peers`, `wait`), answering agents' permission requests (`permissions`, `answer`), agent handover notes (`msg`), `hook`, `skill`, `config`, `prompt`, tmux compatibility, `attach --here`, starting beside, `layout`, `remote` (another machine's daemon through ssh) | `cli/` |
 | The Wayland window (smithay-client-toolkit), GLES, text-input-v3, the clipboard, pointer shapes, the touchpad's pinch, fractional scale, opening a link in the desktop's app | `platform/linux/` |
 | The AppKit window (objc2, many windows in one process), Metal, the input method client, the menu bar, notifications | `platform/macos/` |
 | A terminal view in another macOS host and its local daemon connection | `lib.rs`, `platform/macos/{embedded,local}.rs` |

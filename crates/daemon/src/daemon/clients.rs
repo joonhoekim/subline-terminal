@@ -7,7 +7,7 @@ use std::sync::{
 };
 
 use alacritty_terminal::{Term, grid::Dimensions, term::TermMode};
-use subline_terminal_proto::{Notice, Size};
+use subline_terminal_proto::{Notice, Over, Size};
 
 use super::Daemon;
 use crate::{
@@ -92,7 +92,9 @@ pub(super) struct Client {
     pub(super) subscribed: bool,
     /// It is sent what passes between sessions ([`Notice::Passed`]).
     pub(super) events: bool,
-    /// Set once it asks for the events: its notices are not left to wait without end
+    /// It is told the permissions asked for and over ([`Notice::Asked`]).
+    pub(super) permissions: bool,
+    /// Set once it asks for the events or the permissions: its notices are not left to wait without end
     /// (`server::writer`).
     paced: Arc<AtomicBool>,
     /// Its window has the keys.
@@ -106,6 +108,12 @@ impl Client {
     /// It is sent the sessions and what passes between them, and is held to a pace.
     pub(super) fn take_events(&mut self) {
         (self.subscribed, self.events) = (true, true);
+        self.paced.store(true, Ordering::Relaxed);
+    }
+
+    /// It is told the permissions asked for and over, and is held to a pace.
+    pub(super) fn take_permissions(&mut self) {
+        self.permissions = true;
         self.paced.store(true, Ordering::Relaxed);
     }
 
@@ -132,6 +140,7 @@ impl Daemon {
             size: None,
             subscribed: false,
             events: false,
+            permissions: false,
             paced,
             focused: false,
             feed: Feed::Screens,
@@ -148,6 +157,7 @@ impl Daemon {
         self.leave(client);
         self.clients.remove(&client);
         self.locks_of_client_gone(client);
+        self.permissions_over(Over::Elsewhere, |p| p.client == client);
         self.list_changed();
     }
 

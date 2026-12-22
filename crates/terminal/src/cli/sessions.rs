@@ -314,6 +314,9 @@ pub fn send(word: &str, words: &[&str]) -> Result<i32> {
             eprintln!("subline-terminal: {name} showed this text in its input already, typed and not sent");
         }
     }
+    if mark && enter && text.starts_with('/') {
+        eprintln!("subline-terminal: a slash command may run without telling the hook: wait --taken may not see that {name} took it");
+    }
     if mark {
         println!("{since}");
     }

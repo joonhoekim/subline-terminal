@@ -266,15 +266,15 @@ fn what_a_program_told_of_itself_goes_over_a_hot_restart() {
     let mut a = attached(&daemon, "s");
     let id = info_of(&a.sessions(), "s").id;
     let agent = Some((Some("/t.jsonl".to_owned()), Some("claude --resume a".to_owned())));
-    let told = proto::Told { status: Some((proto::Activity::Busy, "x".into())), by: proto::Teller::Hook, dir: Some("/r/wt".into()), agent };
+    let told = proto::Told { status: Some((proto::Activity::Busy, "x".into())), by: proto::Teller::Hook, dir: Some("/r/wt".into()), agent, taken: true };
     a.send(Request::numbered(id, Act::SetStatus(told)));
     a.send(Request::numbered(id, Act::Say(vec!["said".into()])));
     let before = info_of(&a.sessions(), "s");
-    assert!(before.told.is_some() && before.said_ms.is_some());
+    assert!(before.told.is_some() && before.said_ms.is_some() && before.taken_ms.is_some_and(|ms| ms > 0));
     hot_restart(&daemon, &mut a);
     let after = info_of(&daemon.client().sessions(), "s");
     assert_eq!((after.status, after.told, after.dir), (before.status, before.told, before.dir));
-    assert_eq!((after.said_ms, after.hook_ms, after.agents), (before.said_ms, before.hook_ms, before.agents));
+    assert_eq!((after.said_ms, after.hook_ms, after.agents, after.taken_ms), (before.said_ms, before.hook_ms, before.agents, before.taken_ms));
 }
 
 #[test]

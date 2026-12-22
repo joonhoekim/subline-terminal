@@ -5,7 +5,7 @@ use std::{fmt, path::PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Colors, SavedLayout, SessionId, Size, Ticket, Told,
+    Colors, Decision, Permission, SavedLayout, SessionId, Size, Ticket, Told,
     layout::{Place, WindowLayout},
 };
 #[cfg(doc)]
@@ -115,6 +115,21 @@ pub enum Request {
     Lock { name: String, token: u64, session: Option<SessionId>, pid: u32, command: String },
     /// The locks held, answered with [`Notice::Locks`].
     Locks,
+    /// An agent waits for this to be allowed or answered. The connection holds the request
+    /// until it closes, at most `for_ms` ([`PERMISSION_MS`] at the longest). Answered at once
+    /// with [`Notice::AskHeld`] (or refused: too large, too many), and once more with
+    /// [`Notice::Decided`]. `again` is the number it had before a hot restart.
+    Permission { asked: Permission, for_ms: u64, again: Option<u64> },
+    /// The requests held, answered with [`Notice::Permissions`]; with `watch` each one that
+    /// comes and goes after it is told too, to a client held to a pace as with
+    /// [`Request::Events`].
+    Permissions { watch: bool },
+    /// Request `id` answered, by a program in session `from` when it says so: a session cannot
+    /// answer its own. [`Notice::Error`] when it is gone or cannot be answered so.
+    Answer { id: u64, decision: Decision, from: Option<SessionId> },
+    /// The agent of `session` went on: its requests are over, or with `only` those for this
+    /// tool with this input.
+    PermissionsOver { session: SessionId, only: Option<(String, String)> },
 }
 
 impl Request {

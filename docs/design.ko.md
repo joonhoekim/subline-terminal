@@ -69,6 +69,7 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다: 세션이 
 - [데몬과 터미널 사이](design/protocol.ko.md): 해석한 상태를 넘기는 통로, 버전, 화면 보내기, 붙지 않고 읽기
 - [passthrough attach](design/attach-here.ko.md): 다른 터미널 안에서 붙기(`attach --here`)
 - [공유 자원의 잠금](design/locks.ko.md): `lock`과 `locks`, 쥔 쪽과 기다리는 쪽, 잠금이 놓이는 때, 핫 리스타트를 지나며
+- [에이전트의 권한 요청에 밖에서 답하기](design/permissions.ko.md): `permissions`와 `answer`, 요청을 맡기는 에이전트, 요청이 닫힐 때, 누가 답할 수 있나
 
 **창**
 
@@ -93,7 +94,7 @@ tmux에서 필요했던 것은 `new -s`, `ls`, `attach -t` 셋이다: 세션이 
 
 - [프로그램이 기대하는 것과 묻는 것](design/programs.ko.md): kitty 키보드, 색, 클립보드, 알림, 질의, 진행률
 - [셸 연동](design/shell-integration.ko.md): 프롬프트 표시, 명령의 결과, 내장 프롬프트, 끝난 명령 알림, 원격 셸
-- [세션의 상태](design/status.ko.md): 알린 상태와 짐작한 상태, OSC 7501, `status`·`peers`·`wait`·`say`, Claude Code hook
+- [세션의 상태](design/status.ko.md): 알린 상태와 짐작한 상태, OSC 7501, `status`·`peers`·`wait`·`say`, Claude Code·Codex·Gemini CLI·OpenCode의 hook
 - [에이전트에게 제공하는 것](design/agents.ko.md): 에이전트에게 명령을 가르치는 skill, 설치하는 방법, 한 에이전트만을 위한 것
 - [Orca와 함께 쓰기](design/orca.ko.md): Orca와의 역할 분담, Orca 에이전트가 띄우는 세션, Orca를 보는 방법, 하네스와 오케스트레이션, 제안과 열린 질문
 - [휴대폰 브라우저의 페이지](design/web.ko.md): `serve`의 페이지, 세션에 닿는 방법, 기기 들이기와 권한, 요청의 검사와 한도, 위협 모델
