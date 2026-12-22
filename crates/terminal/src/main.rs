@@ -66,8 +66,8 @@ Sessions
                                               session; --enter types Enter after it and tells on
                                               stderr what it found, --mark prints the time for
                                               wait --since, --now does not heed what the user is
-                                              typing, --no-wait ends with 3 at once when that is
-                                              in the way
+                                              typing. With that in the way for a minute it types
+                                              nothing and ends with 3, with --no-wait at once
   send NAME --key KEY                         a key: enter, esc, tab, shift-tab, up, down, left,
                                               right or ctrl-c
   capture NAME [-n LINES] [--rows]            a session's text by lines, or by the screen's rows
