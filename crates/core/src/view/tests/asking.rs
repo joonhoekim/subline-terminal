@@ -1,0 +1,131 @@
+//! What ssh asks as a machine is reached: shown and answered in the window, one at a time.
+
+use super::*;
+
+const UNKNOWN: &str = "The authenticity of host 'box (10.0.0.2)' can't be established.\nED25519 key fingerprint is SHA256:abc+/.\nThis key is not known by any other names.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ";
+
+/// What the window hears of the machine being reached, on the way to it.
+struct Reaching {
+    id: ConnId,
+    hears: std::sync::mpsc::Receiver<Option<Notice>>,
+}
+
+/// `box` chosen in the remote dialog, its ssh asking `asks`.
+fn reach(asks: &[(&'static str, &'static str)]) -> (Rig, Reaching) {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.far.borrow_mut().asks = asks.to_vec();
+    rig.view.open_remote();
+    rig.view.palette.as_mut().unwrap().typed("box");
+    rig.view.effects();
+    press_key(&mut rig, Keysym::Return);
+    let (id, stream) = rig.view.effects().into_iter().find_map(|e| if let Effect::Listen(id, s) = e { Some((id, s)) } else { None }).unwrap();
+    let (sender, hears) = std::sync::mpsc::channel();
+    crate::window::listen(id, stream, move |_, event| drop(sender.send(event)));
+    (rig, Reaching { id, hears })
+}
+
+impl Reaching {
+    /// Heard until `done`.
+    fn until(&self, rig: &mut Rig, done: impl Fn(&Rig) -> bool) {
+        while !done(rig) {
+            let notice = self.hears.recv_timeout(Duration::from_secs(10)).expect("more to hear");
+            rig.view.heard(self.id, notice);
+        }
+    }
+}
+
+fn type_keys(rig: &mut Rig, text: &str) {
+    for c in text.chars() {
+        rig.key(&key(c));
+    }
+}
+
+fn said(rig: &Rig) -> String {
+    rig.view.asked_rows().iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n")
+}
+
+fn answers(rig: &Rig) -> Vec<String> {
+    rig.far.borrow().answered.lock().unwrap().clone()
+}
+
+#[test]
+fn a_password_is_asked_and_its_letters_are_shown_nowhere() {
+    let (mut rig, reaching) = reach(&[("", "me@box's password: ")]);
+    reaching.until(&mut rig, |rig| rig.view.asked());
+    assert!(said(&rig).contains("box") && said(&rig).contains("me@box's password:"), "{}", said(&rig));
+    type_keys(&mut rig, "geheimX");
+    press_key(&mut rig, Keysym::BackSpace);
+    rig.view.paste("-1\n".into());
+    let line = rig.view.probe_state().context.unwrap().0;
+    assert_eq!(line, "box › ••••••••▏");
+    assert!(rig.inputs().is_empty(), "nothing goes to the session");
+    press_key(&mut rig, Keysym::Return);
+    reaching.until(&mut rig, |rig| rig.view.reaching.is_none());
+    assert_eq!(answers(&rig), ["geheim-1"]);
+    assert!(!rig.view.asked());
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::OpenMachine(Some(host)) if host == "box")));
+}
+
+#[test]
+fn a_key_never_seen_is_accepted_by_yes_or_its_fingerprint_and_by_no_enter_alone() {
+    for answer in ["yes", "SHA256:abc+/"] {
+        let (mut rig, reaching) = reach(&[("", UNKNOWN)]);
+        reaching.until(&mut rig, |rig| rig.view.asked());
+        assert!(said(&rig).contains("SHA256:abc+/"), "{}", said(&rig));
+        press_key(&mut rig, Keysym::Return);
+        type_keys(&mut rig, "SHA256:other");
+        press_key(&mut rig, Keysym::Return);
+        assert!(rig.view.asked() && answers(&rig).is_empty());
+        type_keys(&mut rig, answer);
+        assert!(rig.view.probe_state().context.unwrap().0.contains(answer), "not a secret");
+        press_key(&mut rig, Keysym::Return);
+        reaching.until(&mut rig, |rig| rig.view.reaching.is_none());
+        assert_eq!(answers(&rig), [answer]);
+    }
+}
+
+#[test]
+fn a_password_not_taken_is_asked_again_and_said_so_and_a_code_after_it_is_another_question() {
+    let (mut rig, reaching) = reach(&[("", "Password: "), ("", "Password: "), ("", "Verification code: ")]);
+    let again = (lang::t().ask_again)("box");
+    for (i, (words, repeated)) in [("Password:", false), ("Password:", true), ("Verification code:", false)].into_iter().enumerate() {
+        reaching.until(&mut rig, |rig| rig.view.asked());
+        assert!(said(&rig).contains(words), "{}", said(&rig));
+        assert_eq!(said(&rig).contains(&again), repeated);
+        type_keys(&mut rig, &i.to_string());
+        press_key(&mut rig, Keysym::Return);
+    }
+    reaching.until(&mut rig, |rig| rig.view.reaching.is_none());
+    assert_eq!(answers(&rig), ["0", "1", "2"]);
+}
+
+#[test]
+fn esc_gives_the_machine_up_and_the_keys_go_back() {
+    let (mut rig, reaching) = reach(&[("", "Password: ")]);
+    reaching.until(&mut rig, |rig| rig.view.asked());
+    type_keys(&mut rig, "ge");
+    press_key(&mut rig, Keysym::Escape);
+    assert!(!rig.view.asked() && rig.view.reaching.is_none());
+    assert_eq!(rig.view.palette.as_ref().unwrap().reach, None, "the dialog is as before");
+    // Its end, heard late, opens nothing.
+    while let Ok(Some(notice)) = reaching.hears.recv_timeout(Duration::from_secs(10)) {
+        rig.view.heard(reaching.id, Some(notice));
+    }
+    rig.view.heard(reaching.id, None);
+    assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::OpenMachine(_))));
+    assert!(answers(&rig).is_empty());
+}
+
+#[test]
+fn a_press_elsewhere_leaves_the_question_and_a_small_window_shows_the_question_itself() {
+    let (mut rig, reaching) = reach(&[("", UNKNOWN)]);
+    reaching.until(&mut rig, |rig| rig.view.asked());
+    left_press(&mut rig, (60.0, 60.0));
+    left_release(&mut rig, (60.0, 60.0));
+    assert!(rig.view.asked() && rig.view.palette.is_some());
+    rig.view.set_size((240, 120));
+    let rows = rig.view.asked_rows();
+    assert!(rows.last().unwrap().text.contains("?"), "{:?}", said(&rig));
+    assert!(rows.iter().all(|l| l.rect.y >= 0.0), "within the window");
+}

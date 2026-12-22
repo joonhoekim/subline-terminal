@@ -12,6 +12,7 @@ use subline_terminal_proto::{
     env::SessionEnv,
     remote::{
         Again, Refusal, Signs,
+        ask::Talk,
         upload::{Content, Progress, Trouble},
     },
 };
@@ -19,6 +20,7 @@ use subline_terminal_proto::{
 use super::{context::Line, *};
 use crate::tui::Canvas;
 
+mod asking;
 mod clipboard;
 mod connections;
 mod dragging;
@@ -80,6 +82,9 @@ struct Far {
     /// Each try, whether the user asked for it.
     tries: Vec<bool>,
     signs: Signs,
+    /// What ssh asks as the next machine is reached: `SSH_ASKPASS_PROMPT` and what it says.
+    asks: Vec<(&'static str, &'static str)>,
+    answered: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     /// What the next copies come to, in order.
     copies: std::collections::VecDeque<Result<Vec<String>, Trouble>>,
     /// The names of the files of each copy, and the largest size it takes.
@@ -122,8 +127,23 @@ impl Connector for Pairs {
         vec!["box".into(), "me@lab".into()]
     }
 
-    /// A machine named `unreached` is not reached, saying so; any other is.
-    fn reacher(&self, host: &str) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
+    /// A machine named `unreached` is not reached, saying so; any other is, once what its ssh
+    /// asks is answered.
+    fn reacher(&self, host: &str, talk: Talk) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
+        let mut far = self.far.borrow_mut();
+        let (asks, answers) = (std::mem::take(&mut far.asks), far.answered.clone());
+        if !asks.is_empty() {
+            return Box::new(move || {
+                for (hint, said) in asks {
+                    let (program, window) = proto::Stream::pair().unwrap();
+                    let program = std::thread::spawn(move || proto::remote::ask::ask(program, hint, said));
+                    talk.hear(window).unwrap();
+                    let answer = program.join().unwrap().map_err(|_| "no answer".to_owned())?;
+                    answers.lock().unwrap().push(String::from_utf8(answer).unwrap());
+                }
+                Ok(())
+            });
+        }
         let answer = if host.contains("unreached") { Err(format!("ssh could not reach {host}")) } else { Ok(()) };
         Box::new(move || answer)
     }
@@ -132,9 +152,9 @@ impl Connector for Pairs {
         self.let_go.borrow_mut().push(host.to_owned());
     }
 
-    fn attacher(&self, host: &str, count: usize, asked: bool) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
+    fn attacher(&self, host: &str, count: usize, talk: Option<Talk>) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
         let mut far = self.far.borrow_mut();
-        far.tries.push(asked);
+        far.tries.push(talk.is_some());
         let answer = far.answers.pop_front().unwrap_or_else(|| Err(Refusal::Unreached(format!("no route to {host}"))));
         let again = answer.map(|up| {
             let (streams, theirs): (Vec<_>, Vec<_>) = (0..count).map(|_| proto::Stream::pair().unwrap()).unzip();

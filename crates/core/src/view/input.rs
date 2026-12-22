@@ -5,6 +5,8 @@ use super::*;
 /// What takes a key: the first of these that is up, in this order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum KeysTo {
+    /// What ssh asks, before anything else.
+    Ask,
     /// The focused pane's paste asked about: Enter pastes it, another key lets it go.
     PendingPaste,
     /// The focused pane's hints.
@@ -50,13 +52,16 @@ impl View {
         if self.resize.ended_by.take_if(|k| *k == event.keysym).is_some() {
             return;
         }
-        if !matches!(self.keys_to(), KeysTo::Page | KeysTo::Resize) {
+        if !matches!(self.keys_to(), KeysTo::Ask | KeysTo::Page | KeysTo::Resize) {
             self.key_as(event, keys::Kind::Release);
         }
     }
 
     /// What a key goes to now.
     pub(super) fn keys_to(&self) -> KeysTo {
+        if self.asked() {
+            return KeysTo::Ask;
+        }
         let pane = self.pane();
         if pane.pending_paste.is_some() {
             KeysTo::PendingPaste
@@ -114,6 +119,7 @@ impl View {
         }
         let action = self.action(event.keysym);
         match to {
+            KeysTo::Ask => self.asked_key(event, action),
             KeysTo::PendingPaste => self.paste_answered(event),
             KeysTo::Hints => self.hints_key(event),
             KeysTo::Select => match action {
@@ -367,6 +373,10 @@ impl View {
     /// command history takes the keys and no text.
     pub(super) fn typed_to(&mut self, id: PaneId, bytes: Vec<u8>) {
         self.blink_on = true;
+        if self.asked() {
+            self.asked_text(&String::from_utf8_lossy(&bytes));
+            return self.changed();
+        }
         if let Some(pane) = self.panes.all.get_mut(&id) {
             pane.selection = None;
         }
@@ -443,7 +453,7 @@ impl View {
 
     pub(super) fn pastes_to_session(&self, id: PaneId) -> bool {
         let taken = self.panes.all.get(&id).is_some_and(|p| p.find.is_some() || p.command_history.is_some());
-        self.page.is_none() && !taken && self.palette.is_none() && !self.list_has_keys()
+        self.page.is_none() && !taken && !self.asked() && self.palette.is_none() && !self.list_has_keys()
     }
 
     /// Pasted text as the program expects it ([`keys::pasted`]), and inside brackets when it

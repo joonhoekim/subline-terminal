@@ -7,6 +7,8 @@ use super::*;
 /// over a pane's, the one first here shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Line {
+    /// What ssh asks (`View::asked_line`).
+    Ask,
     Paste,
     Select,
     Hints,
@@ -93,6 +95,9 @@ impl View {
     /// What the window's line is up for: the palette, the list while it has the keys, or what
     /// the window says for a while.
     pub(super) fn window_line(&self) -> Option<Line> {
+        if self.asked() {
+            return Some(Line::Ask);
+        }
         if self.page.is_some() {
             return None;
         }
@@ -166,6 +171,10 @@ impl View {
         let pane = &self.panes.all[&id];
         let plain = |words: String, right: String| Context { words, right, tone: Tone::Plain, caret: None };
         match line {
+            Line::Ask => {
+                let (words, right, caret) = self.asked_line();
+                Context { words, right, tone: Tone::Plain, caret }
+            }
             Line::Paste => {
                 let text = pane.pending_paste.as_deref().unwrap_or_default();
                 let first = text.split('\r').find(|line| !line.trim().is_empty()).unwrap_or("").trim();

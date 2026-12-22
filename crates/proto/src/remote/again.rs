@@ -11,7 +11,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{PROGRAM, dir, end_master, quiet_ssh, ssh};
+use super::{
+    PROGRAM,
+    ask::{Door, Talk},
+    dir, end_master, quiet_ssh, ssh,
+};
 use crate::Stream;
 
 /// How long a try waits for the machine: past ssh's `ConnectTimeout` and a slow login.
@@ -20,7 +24,7 @@ const WITHIN: Duration = Duration::from_secs(40);
 /// does not answer, and `ServerAliveInterval` ends it only after half a minute.
 const SHARED_WITHIN: Duration = Duration::from_secs(8);
 /// How long the user has to answer what ssh asks.
-const ANSWERED_WITHIN: Duration = Duration::from_secs(300);
+pub(super) const ANSWERED_WITHIN: Duration = Duration::from_secs(300);
 /// How long the daemon has to say hello once the machine was reached.
 const HELLO_WITHIN: Duration = Duration::from_secs(20);
 
@@ -61,24 +65,24 @@ pub struct Again {
     pub up: Option<Duration>,
 }
 
-/// `count` connections to `host`'s daemon. ssh asks the user nothing, unless `asked` (the user
-/// asked for this try) and it cannot go on without.
-pub fn attach(host: &str, count: usize, asked: bool) -> Result<Again, Refusal> {
-    let up = reach(host, asked)?;
+/// `count` connections to `host`'s daemon. ssh asks the user nothing, unless there is a `talk`
+/// to ask through (the user asked for this try) and it cannot go on without.
+pub fn attach(host: &str, count: usize, talk: Option<&Talk>) -> Result<Again, Refusal> {
+    let up = reach(host, talk)?;
     let streams = (0..count).map(|_| crate::client::attach_remote(host, Some(HELLO_WITHIN))).collect::<Result<_, _>>()?;
     Ok(Again { streams, up })
 }
 
 /// Has the ssh connection to `host` up for the relay's ssh to share, and asks how long the
 /// machine has been up.
-fn reach(host: &str, asked: bool) -> Result<Option<Duration>, Refusal> {
+fn reach(host: &str, talk: Option<&Talk>) -> Result<Option<Duration>, Refusal> {
     let path = dir(&crate::paths::local_socket_path(), host).join("sock");
     let dir = crate::paths::made(&path).map_err(|e| Refusal::Failed(e.to_string()))?;
     // The time of the shared connection's socket: whether it is still the same one.
     let socket = || dir.join("ssh").symlink_metadata().and_then(|m| m.modified()).ok();
     let was = socket();
     let shared = was.is_some();
-    let quiet = |within| check(&dir, host, true, within);
+    let quiet = |within| check(&dir, host, None, within);
     let mut found = quiet(if shared { SHARED_WITHIN } else { WITHIN });
     // Another window may have put a working one in its place meanwhile.
     if shared && socket() == was && matches!(found, Err(Refusal::Unreached(_))) {
@@ -88,23 +92,21 @@ fn reach(host: &str, asked: bool) -> Result<Option<Duration>, Refusal> {
     if shared && matches!(found, Err(Refusal::Unreached(_))) {
         found = quiet(WITHIN);
     }
-    match found {
-        Err(Refusal::Asks(_)) if asked => check(&dir, host, false, ANSWERED_WITHIN),
-        found => found,
+    match (found, talk) {
+        (Err(Refusal::Asks(_)), Some(talk)) if !talk.cancelled() => check(&dir, host, Some(talk), ANSWERED_WITHIN),
+        (found, _) => found,
     }
 }
 
-fn check(dir: &Path, host: &str, quiet: bool, within: Duration) -> Result<Option<Duration>, Refusal> {
-    let mut command = if quiet { quiet_ssh(dir, host) } else { ssh(dir, host) };
+fn check(dir: &Path, host: &str, talk: Option<&Talk>, within: Duration) -> Result<Option<Duration>, Refusal> {
+    let mut command = if talk.is_none() { quiet_ssh(dir, host) } else { ssh(dir, host) };
     command.arg(format!("{PROGRAM} proxy --check"));
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    // A group of its own, ended whole: ssh killed alone leaves its ProxyCommand running. One that
-    // may ask the user stays in the group that may read from the terminal.
-    #[cfg(unix)]
-    if quiet {
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    }
-    let Some((status, out, err)) = run(&mut command, within, quiet).map_err(|e| Refusal::Failed(format!("ssh: {e}")))? else {
+    let ran = match talk {
+        Some(talk) => run_asking(&mut command, talk),
+        None => run_apart(&mut command, within, &|| false),
+    };
+    let Some((status, out, err)) = ran.map_err(|e| Refusal::Failed(format!("ssh: {e}")))? else {
         return Err(Refusal::Unreached(format!("{host} did not answer in {} seconds", within.as_secs())));
     };
     match status.code() {
@@ -124,21 +126,50 @@ pub(super) fn last_line(said: &str) -> Option<String> {
 
 /// What ssh said as it gave up: whether the user has to do something about it.
 fn refused(host: &str, said: &str) -> Refusal {
+    if let Some(why) = changed_key(host, said) {
+        return Refusal::Asks(why);
+    }
     let last = last_line(said).unwrap_or_else(|| format!("ssh could not reach {host}"));
     let asks = ["Permission denied", "Host key verification failed", "Too many authentication failures", "No more authentication methods"];
     if said.lines().any(|l| asks.iter().any(|a| l.contains(a))) { Refusal::Asks(last) } else { Refusal::Unreached(last) }
 }
 
-/// `command` run to its end, what it wrote and what it said; none when it took longer than
-/// `within`, and it is ended, with its process group when it leads one (`grouped`).
-fn run(command: &mut Command, within: Duration, grouped: bool) -> io::Result<Option<(ExitStatus, String, String)>> {
+/// Why ssh went no further, when what it `said` is that a host key is not the one known. Only
+/// the user can tell whether that is right, and not from a window.
+pub(super) fn changed_key(host: &str, said: &str) -> Option<String> {
+    let changed = ["REMOTE HOST IDENTIFICATION HAS CHANGED", "differs from the key for the IP address"];
+    changed.iter().any(|c| said.contains(c)).then(|| format!("the host key on the way to {host} has changed, which may be an attack: `ssh {host}` says which"))
+}
+
+/// An ssh that may ask the user, through `talk`, run to its end; none when it took longer than
+/// the user has, or was given up.
+pub(super) fn run_asking(ssh: &mut Command, talk: &Talk) -> io::Result<Ran> {
+    let door = Door::open(talk)?;
+    door.tell(ssh)?;
+    run_apart(ssh, ANSWERED_WITHIN, &|| talk.cancelled())
+}
+
+/// As [`run`], in a group of its own, ended whole: ssh killed alone leaves its ProxyCommand and
+/// its askpass program running.
+fn run_apart(command: &mut Command, within: Duration, given_up: &dyn Fn() -> bool) -> io::Result<Ran> {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+    run(command, within, true, given_up)
+}
+
+/// How a program ended, what it wrote and what it said; none for one that was ended.
+type Ran = Option<(ExitStatus, String, String)>;
+
+/// `command` run to its end; one that takes longer than `within`, or that is `given_up`, is
+/// ended, with its process group when it leads one (`grouped`).
+fn run(command: &mut Command, within: Duration, grouped: bool, given_up: &dyn Fn() -> bool) -> io::Result<Ran> {
     let mut child = command.spawn()?;
     let (out, err) = (read_apart(child.stdout.take()), read_apart(child.stderr.take()));
     let until = Instant::now() + within;
     let status = loop {
         match child.try_wait()? {
             Some(status) => break status,
-            None if Instant::now() >= until => {
+            None if Instant::now() >= until || given_up() => {
                 #[cfg(unix)]
                 if grouped {
                     // Safety: the group is the child's, which has not been waited for yet.
@@ -265,6 +296,8 @@ mod tests {
         for said in asks {
             assert!(matches!(refused("box", said), Refusal::Asks(_)), "{said}");
         }
+        let changed = "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.\n";
+        assert!(refused("box", changed).why().contains("has changed"), "told apart from a key never seen");
         assert_eq!(refused("box", "a\n\nb \r\n\n").why(), "b", "the last line said");
         assert_eq!(refused("box", "").why(), "ssh could not reach box");
     }
@@ -292,8 +325,8 @@ mod tests {
             command.args(["-c", line]).stdout(Stdio::piped()).stderr(Stdio::piped());
             command
         };
-        assert!(run(&mut sh("exec sleep 30"), Duration::from_millis(50), false).unwrap().is_none());
-        let (status, out, err) = run(&mut sh("echo up 5; echo no >&2; exit 3"), Duration::from_secs(10), false).unwrap().unwrap();
+        assert!(run(&mut sh("exec sleep 30"), Duration::from_millis(50), false, &|| false).unwrap().is_none());
+        let (status, out, err) = run(&mut sh("echo up 5; echo no >&2; exit 3"), Duration::from_secs(10), false, &|| false).unwrap().unwrap();
         assert_eq!((status.code(), out.as_str(), err.as_str()), (Some(3), "up 5\n", "no\n"));
     }
 
@@ -305,7 +338,7 @@ mod tests {
         let mut command = Command::new("sh");
         command.args(["-c", "sleep 60 & echo $! > \"$0\"; wait"]).arg(&file);
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
-        assert!(run(&mut command, Duration::from_secs(3), true).unwrap().is_none());
+        assert!(run(&mut command, Duration::from_secs(3), true, &|| false).unwrap().is_none());
         let pid: libc::pid_t = std::fs::read_to_string(&file).unwrap().trim().parse().unwrap();
         // Safety: signal 0 sends nothing.
         subline_terminal_testkit::wait("its child to end", || (unsafe { libc::kill(pid, 0) } != 0).then_some(()));

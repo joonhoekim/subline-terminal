@@ -30,6 +30,7 @@ use crate::{
 mod actions;
 mod appearance;
 mod arrange;
+mod asking;
 mod attachments;
 mod conn;
 mod context;
@@ -266,8 +267,10 @@ pub struct View {
     machine: Option<String>,
     /// How the window stands with that machine.
     link: lost::Link,
-    /// A machine being reached to open a window on: the connection its answer comes on.
-    reaching: Option<(ConnId, String)>,
+    /// A machine being reached to open a window on.
+    reaching: Option<(conn::Apart<Result<(), String>>, String)>,
+    /// What ssh asks, the first shown.
+    asking: std::collections::VecDeque<asking::Asked>,
     shown: Shown,
     /// Frames drawn.
     frames: u64,
@@ -364,6 +367,7 @@ impl View {
             machine,
             link: lost::Link::default(),
             reaching: None,
+            asking: Default::default(),
             frames: 0,
             size,
             focused: false,

@@ -6,8 +6,9 @@ use std::{path::PathBuf, process::Child};
 use super::rig::{Rig, Win, key, wait};
 
 /// The stand-in for ssh. In the rig's folder, `cut` ends every connection and refuses new ones,
-/// `ask` has it want a password, and `stale` stands for a shared connection that is up and does
-/// not answer; while `hold` is there no file is received. Each run is written down in `ssh.log`.
+/// `ask` has it ask for the password `geheim`, and `stale` stands for a shared connection that
+/// is up and does not answer; while `hold` is there no file is received. Each run is written
+/// down in `ssh.log`.
 const SSH: &str = r#"#!/bin/bash
 r=$XDG_RUNTIME_DIR batch= control= exit=
 while [ $# -gt 0 ]; do case $1 in
@@ -24,7 +25,11 @@ echo "${batch:+batch }$*" >> "$r/ssh.log"
 [ -e "$r/cut" ] && { echo "ssh: connect to host box port 22: No route to host" >&2; exit 255; }
 if [ -e "$r/ask" ]; then
     [ -n "$batch" ] && { echo "me@box: Permission denied (publickey,password)." >&2; exit 255; }
-    rm "$r/ask"
+    for i in 1 2 3; do
+        [ "$("$SSH_ASKPASS" "me@box's password: ")" = geheim ] && { rm "$r/ask"; break; }
+        echo "Permission denied, please try again." >&2
+    done
+    [ -e "$r/ask" ] && { echo "me@box: Permission denied (publickey,password)." >&2; exit 255; }
 fi
 case $* in *--receive) while [ -e "$r/hold" ]; do sleep 0.05; done;; esac
 unset SUBLINE_TERMINAL_REMOTE
@@ -153,8 +158,21 @@ fn an_ssh_that_wants_a_password_waits_for_the_user() {
     let log = std::fs::read_to_string(far.file("ssh.log")).unwrap();
     assert!(log.lines().filter(|l| l.ends_with("--check")).all(|l| l.starts_with("batch ")), "nothing is asked: {log}");
     far.enter();
+    far.says("box › ");
+    far.rig.type_text("wrong");
+    far.says("box › •••••▏");
+    far.enter();
+    far.says("box › ▏");
+    far.rig.shot("asked-again");
+    far.rig.type_text("geheim");
+    far.says("box › ••••••▏");
+    far.rig.shot("asked");
+    far.enter();
     far.win.until("attached again", |s| s["context"].is_null());
     assert!(!far.file("ask").exists(), "ssh asked once the user wanted it to");
+    let said = std::fs::read_to_string(far.file("ssh.log")).unwrap();
+    assert!(!said.contains("geheim"));
+    assert!(!Win::lines(&far.win.state().unwrap()).concat().contains("geheim"), "none of it went to the session");
 }
 
 #[test]

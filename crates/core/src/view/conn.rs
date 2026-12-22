@@ -14,6 +14,7 @@ use subline_terminal_proto::{
     env::SessionEnv,
     remote::{
         Again, Refusal, Signs,
+        ask::Talk,
         upload::{self, Content, Progress, Trouble},
     },
 };
@@ -55,16 +56,17 @@ pub trait Connector {
     /// The machines a window may be opened on, not the window's own.
     fn machines(&self) -> Vec<String>;
 
-    /// What reaches `host` with ssh, run on a thread of its own: why it could not.
-    fn reacher(&self, host: &str) -> Box<dyn FnOnce() -> Result<(), String> + Send>;
+    /// What reaches `host` with ssh, which asks through `talk`, run on a thread of its own: why
+    /// it could not.
+    fn reacher(&self, host: &str, talk: Talk) -> Box<dyn FnOnce() -> Result<(), String> + Send>;
 
     /// The connection to `host` let go: it ends once nothing uses it ([`proto::remote::let_go`]).
     fn let_go(&self, host: &str);
 
     /// What opens `count` connections to `host`'s daemon again after they were lost, run on a
-    /// thread of its own; `asked`, when the user asked for it, who then may be asked in turn.
+    /// thread of its own; with `talk` when the user asked for it, who then may be asked in turn.
     /// One that knows this machine alone refuses.
-    fn attacher(&self, host: &str, _count: usize, _asked: bool) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
+    fn attacher(&self, host: &str, _count: usize, _talk: Option<Talk>) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
         let refusal = Refusal::Failed(format!("{host} is not attached to from here"));
         Box::new(move || Err(refusal))
     }
@@ -105,9 +107,9 @@ impl Connector for Daemon {
         crate::machines::known(proto::remote::host().as_deref())
     }
 
-    fn reacher(&self, host: &str) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
+    fn reacher(&self, host: &str, talk: Talk) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
         let host = host.to_owned();
-        Box::new(move || proto::remote::reach_quietly(&host))
+        Box::new(move || proto::remote::reach_from_window(&host, &talk))
     }
 
     fn let_go(&self, host: &str) {
@@ -116,9 +118,9 @@ impl Connector for Daemon {
         }
     }
 
-    fn attacher(&self, host: &str, count: usize, asked: bool) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
+    fn attacher(&self, host: &str, count: usize, talk: Option<Talk>) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
         let host = host.to_owned();
-        Box::new(move || proto::remote::attach(&host, count, asked))
+        Box::new(move || proto::remote::attach(&host, count, talk.as_ref()))
     }
 
     fn signs(&self, host: &str) -> Signs {
@@ -197,8 +199,7 @@ impl Conns {
     }
 
     pub(super) fn attach_again(&mut self, host: &str, panes: usize, asked: bool, out: &mut Vec<Effect>) -> io::Result<Apart<Result<Again, Refusal>>> {
-        let work = self.opener.connector.attacher(host, panes + 1, asked);
-        self.apart(work, out)
+        self.apart(|connector, talk| connector.attacher(host, panes + 1, asked.then_some(talk)), out)
     }
 
     pub(super) fn send_files(
@@ -209,23 +210,35 @@ impl Conns {
         progress: Arc<Progress>,
         out: &mut Vec<Effect>,
     ) -> io::Result<Apart<Result<Vec<String>, Trouble>>> {
-        let work = self.opener.connector.sender(host, files, limit, progress);
-        self.apart(work, out)
+        self.apart(|connector, _| connector.sender(host, files, limit, progress), out)
     }
 
-    /// `work` done on a thread of its own. The window hears its end as a connection's
-    /// (`Effect::Listen`), and what it came to is there then.
-    fn apart<T: Send + 'static>(&mut self, work: Box<dyn FnOnce() -> T + Send>, out: &mut Vec<Effect>) -> io::Result<Apart<T>> {
+    /// The work `of` gives, done on a thread of its own. The window hears its end as a
+    /// connection's (`Effect::Listen`), and what it came to is there then; a `Notice::Bell`
+    /// before it is a question of ssh's come or gone ([`Apart::talk`]).
+    pub(super) fn apart<T: Send + 'static>(
+        &mut self,
+        of: impl FnOnce(&dyn Connector, Talk) -> Box<dyn FnOnce() -> T + Send>,
+        out: &mut Vec<Effect>,
+    ) -> io::Result<Apart<T>> {
         let (ours, theirs) = proto::Stream::pair()?;
+        let bell = std::sync::Mutex::new(theirs.try_clone()?);
+        let talk = Talk::new(move || {
+            if let Ok(mut bell) = bell.lock() {
+                let _ = proto::write(&mut *bell, &proto::Notice::Bell);
+            }
+        });
+        let work = of(&*self.opener.connector, talk.clone());
         let (gives, comes) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = gives.send(work());
-            drop(theirs);
+            // Not dropped alone: the bell holds it too.
+            let _ = theirs.shutdown(std::net::Shutdown::Both);
         });
         self.opener.made += 1;
         let id = ConnId(self.opener.made);
         out.push(Effect::Listen(id, ours));
-        Ok(Apart { id, comes })
+        Ok(Apart { id, comes, talk })
     }
 
     /// The window's connection opened again and `panes` more, their sessions started in `env`:
@@ -265,21 +278,9 @@ impl Conns {
         self.opener.connector.let_go(host);
     }
 
-    /// `host` reached with ssh on a thread of its own, what it comes to read as a connection's
-    /// (`Effect::Listen`): `Notice::Error` with why it could not, then the end; the end alone
-    /// when it was reached.
-    pub(super) fn reach(&mut self, host: &str, out: &mut Vec<Effect>) -> io::Result<ConnId> {
-        let (ours, mut theirs) = proto::Stream::pair()?;
-        let reach = self.opener.connector.reacher(host);
-        std::thread::spawn(move || {
-            if let Err(why) = reach() {
-                let _ = proto::write(&mut theirs, &proto::Notice::Error(why));
-            }
-        });
-        self.opener.made += 1;
-        let id = ConnId(self.opener.made);
-        out.push(Effect::Listen(id, ours));
-        Ok(id)
+    /// `host` reached with ssh on a thread of its own: why it could not be.
+    pub(super) fn reach(&mut self, host: &str, out: &mut Vec<Effect>) -> io::Result<Apart<Result<(), String>>> {
+        self.apart(|connector, talk| connector.reacher(host, talk), out)
     }
 }
 
@@ -287,6 +288,8 @@ impl Conns {
 pub(super) struct Apart<T> {
     pub(super) id: ConnId,
     comes: mpsc::Receiver<T>,
+    /// What its ssh asks.
+    pub(super) talk: Talk,
 }
 
 impl<T> Apart<T> {

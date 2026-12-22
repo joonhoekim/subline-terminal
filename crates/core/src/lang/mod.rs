@@ -303,6 +303,11 @@ pub struct Words {
     /// There while the window is not attached to the machine and waits to try again.
     pub(crate) remote_lost: &'static str,
     /// The palette's entry that tries the machine again, and what Enter does on the line.
+    pub(crate) ask_title: fn(&str) -> String,
+    pub(crate) ask_again: fn(&str) -> String,
+    pub(crate) ask_elsewhere: fn(&str) -> String,
+    pub(crate) ask_yes: &'static str,
+    pub(crate) send_answer: &'static str,
     pub(crate) reconnect_now: &'static str,
     pub(crate) reconnect: &'static str,
     /// The window's line while the machine is not attached to; the seconds until it is tried

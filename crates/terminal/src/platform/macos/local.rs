@@ -7,7 +7,7 @@ use std::{
 };
 
 use subline_terminal_core::view::{ConnKind, Connector};
-use subline_terminal_proto::{self as proto, Notice, Request, SessionId, Stream, env::SessionEnv};
+use subline_terminal_proto::{self as proto, Notice, Request, SessionId, Stream, env::SessionEnv, remote::ask::Talk};
 
 const WAIT: Duration = Duration::from_secs(2);
 
@@ -97,7 +97,7 @@ impl Connector for Local {
         Vec::new()
     }
 
-    fn reacher(&self, _: &str) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
+    fn reacher(&self, _: &str, _: Talk) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
         Box::new(|| Err("embedded views use only the local daemon".into()))
     }
 

@@ -5,6 +5,8 @@ use super::*;
 /// What a press at a surface point goes to: the first of these that is there.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum PressTo {
+    /// What ssh asks is up: a press answers nothing and puts nothing away.
+    Asked,
     /// The menu up: an item of it, or beside it to put it away.
     Menu,
     /// The topbar: its buttons, or moving the window.
@@ -45,7 +47,9 @@ impl View {
     /// edge, the borders and the context lines do not take.
     pub(super) fn press_to(&self, at: (f64, f64), by: By, left: bool) -> PressTo {
         let page = self.page.is_some();
-        if self.pointer.menu.is_some() {
+        if self.asked() && !(left && self.on_topbar(at)) {
+            PressTo::Asked
+        } else if self.pointer.menu.is_some() {
             PressTo::Menu
         } else if left && self.on_topbar(at) {
             PressTo::TopBar
@@ -137,7 +141,7 @@ impl View {
                     && !self.modifiers.logo
                     && (self.open_picture_at(position) || self.open_web_at(position)) => {}
             PressTo::Program => self.program_press(b, position),
-            PressTo::Palette | PressTo::History | PressTo::Badge(_) | PressTo::Page | PressTo::Nothing => {}
+            PressTo::Asked | PressTo::Palette | PressTo::History | PressTo::Badge(_) | PressTo::Page | PressTo::Nothing => {}
         }
     }
 
@@ -257,8 +261,15 @@ impl View {
                 }
             }
             // Taken as the finger went down; what came up since takes nothing.
-            PressTo::Menu | PressTo::TopBar | PressTo::Palette | PressTo::History | PressTo::ScrollBar | PressTo::Edge | PressTo::Border | PressTo::Nothing => {
-            }
+            PressTo::Asked
+            | PressTo::Menu
+            | PressTo::TopBar
+            | PressTo::Palette
+            | PressTo::History
+            | PressTo::ScrollBar
+            | PressTo::Edge
+            | PressTo::Border
+            | PressTo::Nothing => {}
         }
     }
 
