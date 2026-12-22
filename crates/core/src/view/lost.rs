@@ -345,7 +345,7 @@ impl View {
             if let Some(now) = names.get(&pane.name) {
                 pane.name.clone_from(now);
             } else if !pane.name.is_empty() && (gone.contains(&pane.name) || !sessions.iter().any(|s| s.name == pane.name)) {
-                (pane.conn, pane.awaited) = (conn, 0);
+                (pane.conn, pane.awaited, pane.told_visible) = (conn, 0, true);
                 pane.ended.get_or_insert(proto::Exit { code: None });
                 continue;
             }

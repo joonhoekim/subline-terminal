@@ -335,6 +335,7 @@ impl WindowHandler for App {
                 }
             }
         }
+        self.view.visible(!configure.state.contains(smithay_client_toolkit::reexports::csd_frame::WindowState::SUSPENDED));
         self.view.set_size((w, h));
         self.apply();
         // A configured window draws at once, even with a frame pending.

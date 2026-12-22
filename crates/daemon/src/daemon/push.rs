@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use subline_terminal_proto::{Notice, Pushed, SessionId, settings};
+use subline_terminal_proto::{Notice, Presence, Pushed, SessionId, settings};
 
 use super::Daemon;
 use crate::{
@@ -86,12 +86,18 @@ impl Daemon {
     /// Whether somebody is at a window at `now`, and until when at most where that is known: a
     /// terminal the session's bytes are drawn in tells its focus and what is typed alone.
     fn here_until(&mut self, now: u64) -> Option<Option<u64>> {
-        if self.clients.values().any(|c| c.present) {
+        if self.clients.values().any(|c| c.present == Presence::Here) {
             return Some(None);
         }
         let away_after = self.settings.now().push.away_after_ms;
         let terminals = self.clients.values().filter(|c| c.focused && c.draws_bytes());
         terminals.map(|c| c.used_ms.saturating_add(away_after)).filter(|until| now < *until).max().map(Some)
+    }
+
+    /// Whether the user went away from a window that kept the focus, and is at no other. With the
+    /// focus elsewhere it is not known, and they are taken to be there.
+    pub(super) fn left_alone(&mut self) -> bool {
+        self.clients.values().any(|c| c.present == Presence::Unused) && self.here_until(now_ms()).is_none()
     }
 
     /// Somebody may have left with what changed: what was kept for that is seen to.
@@ -102,11 +108,12 @@ impl Daemon {
     }
 
     /// A window tells whether somebody is at it.
-    pub(super) fn present(&mut self, client: ClientId, here: bool) {
+    pub(super) fn present(&mut self, client: ClientId, presence: Presence) {
         self.away();
         if let Some(c) = self.clients.get_mut(&client) {
-            c.present = here;
+            c.present = presence;
         }
+        self.watch_all();
         self.may_be_away();
     }
 
