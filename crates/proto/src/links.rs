@@ -221,7 +221,7 @@ fn quoted_in(text: &[char], at: usize, ground: &Ground, exists: &dyn Fn(&Path) -
     ['`', '"', '\''].into_iter().find_map(|quote| {
         // Quotes pair up from the line's start, so what is between two quoted names is neither.
         let marks: Vec<usize> = (0..text.len()).filter(|&i| text[i] == quote).collect();
-        let pair = marks.chunks_exact(2).find(|pair| (pair[0] + 1..pair[1]).contains(&at))?;
+        let pair = marks.as_chunks::<2>().0.iter().find(|[from, to]| (from + 1..*to).contains(&at))?;
         let span = pair[0] + 1..pair[1];
         if !text[span.clone()].contains(&' ') {
             return None;
@@ -279,10 +279,10 @@ pub fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, exists: 
     if let Some((target, span)) = in_text(&line.chars, at) {
         return Some(Link { target, place: None, cells: line.cells[span].to_vec() });
     }
-    let spaced = |look: fn(&[char], usize, &Ground, &dyn Fn(&Path) -> bool) -> Option<(PathBuf, Option<Place>, Range<usize>)>| {
-        ground.spaced.then(|| look(&line.chars, at, ground, exists)).flatten()
-    };
-    let (file, place, span) = spaced(quoted_in).or_else(|| path_in(&line.chars, at, ground, exists)).or_else(|| spaced(words_in))?;
+    let text = &line.chars;
+    let quoted = if ground.spaced { quoted_in(text, at, ground, exists) } else { None };
+    let words = || if ground.spaced { words_in(text, at, ground, exists) } else { None };
+    let (file, place, span) = quoted.or_else(|| path_in(text, at, ground, exists)).or_else(words)?;
     Some(Link { target: file.to_string_lossy().into_owned(), place, cells: line.cells[span].to_vec() })
 }
 
