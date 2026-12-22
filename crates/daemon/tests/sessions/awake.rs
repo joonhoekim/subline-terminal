@@ -16,6 +16,17 @@ fn daemon(name: &str, settings: &str, holds: &str) -> Daemon {
     start_with_program(name, settings, HOLDS, holds)
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn only_the_machines_own_going_to_sleep_is_held_and_not_the_users() {
+    let daemon = daemon("awake-what", "power.keep_awake = true\n", "echo \"$@\" >> \"$HOME/said\"; cat");
+    let mut c = attached(&daemon, "a");
+    let id = session(&mut c, "a");
+    tell(&mut c, id, Activity::Busy);
+    let words = wait("held", || said(&daemon.dir).first().cloned());
+    assert!(words.split(' ').any(|w| w == "--what=idle") && !words.contains("sleep "), "{words}");
+}
+
 /// Says when it holds and when it let go, and holds as the real one does.
 const REAL: &str = "echo held >> \"$HOME/said\"; cat; echo free >> \"$HOME/said\"";
 

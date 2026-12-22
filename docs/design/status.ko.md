@@ -246,7 +246,7 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 
   | 플랫폼 | 방법 |
   | --- | --- |
-  | Linux | `systemd-inhibit --what=sleep --mode=block`. 화면을 끄는 것까지 막는 `idle`은 쓰지 않는다. 막는 동안은 사용자가 직접 시킨 절전도 logind가 거절할 수 있다. 덮개를 닫을 때의 동작은 logind의 설정(`LidSwitchIgnoreInhibited`)을 따른다 |
+  | Linux | `systemd-inhibit --what=idle --mode=block`. 스스로 잠드는 것만 막는다. 덮개를 닫거나 절전 키를 누르거나 절전을 고르면 그대로 잠든다. `sleep`은 쓰지 않는다. 사용자가 직접 시킨 절전까지 logind가 거절하기 때문이다. logind의 `IdleAction`과, logind의 `idle` 잠금을 따르는 데스크톱이 이 방법으로 막힌다. 그 가운데에는 화면도 켜 두는 것이 있다. 따르지 않는 데스크톱은 자기 설정대로 잠든다 |
   | macOS | `caffeinate -i` |
   | Windows | 전용 스레드의 `SetThreadExecutionState(ES_CONTINUOUS \| ES_SYSTEM_REQUIRED)` |
 

@@ -246,7 +246,7 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 
   | Platform | How |
   | --- | --- |
-  | Linux | `systemd-inhibit --what=sleep --mode=block`. `idle`, which would keep the screen on too, is not used. While it is held, logind may refuse a sleep the user asks for as well. What closing the lid does follows logind's setting (`LidSwitchIgnoreInhibited`) |
+  | Linux | `systemd-inhibit --what=idle --mode=block`. Only going to sleep by itself is held: closing the lid, the sleep key and choosing sleep work as ever. `sleep` is not used, because logind then refuses a sleep the user asks for as well. It holds logind's `IdleAction` and the desktops that heed logind's `idle` lock, some of which keep the screen on too. A desktop that does not heed it still goes to sleep by its own setting |
   | macOS | `caffeinate -i` |
   | Windows | `SetThreadExecutionState(ES_CONTINUOUS \| ES_SYSTEM_REQUIRED)` in a thread of its own |
 

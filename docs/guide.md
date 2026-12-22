@@ -315,7 +315,7 @@ Telling of sessions' states: when a session comes to wait for you, finishes or s
 - `notify.done_after`: work that took less than this is not told when it finishes (seconds, default 30, 0 tells of all). An error is always told.
 - `notify.workers`: the states of sessions that another session started are told too (default `false`). Off, only the session that started them knows.
 
-Staying awake: with `power.keep_awake = true` the computer does not go to sleep by itself while an agent works (default `false`). Every window may be closed, and the screen may turn off. It ends 30 seconds after the last session finished. A session with no output and nothing told for 10 minutes does not count as at work. Linux uses `systemd-inhibit` and macOS `caffeinate`, and when that cannot be done a window's line says why. The setting is that of the computer the sessions run on.
+Staying awake: with `power.keep_awake = true` the computer does not go to sleep by itself while an agent works (default `false`). Every window may be closed, and the screen may turn off. It ends 30 seconds after the last session finished. A session with no output and nothing told for 10 minutes does not count as at work. Closing the lid or choosing sleep still puts it to sleep. Linux uses `systemd-inhibit` (its `idle` lock, which a desktop has to heed: one that does not still sleeps by its own setting) and macOS `caffeinate`, and when that cannot be done a window's line says why. The setting is that of the computer the sessions run on.
 
 ### Telling your phone
 

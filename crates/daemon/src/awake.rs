@@ -80,11 +80,13 @@ type LetsGo = std::process::ChildStdin;
 #[cfg(windows)]
 type LetsGo = mpsc::Sender<()>;
 
-/// The program that keeps the machine awake for as long as the `cat` it runs does.
+/// The program that keeps the machine awake for as long as the `cat` it runs does. `idle` is
+/// the machine's going to sleep by itself: `sleep` would refuse the user's own too, and with it
+/// the lid and the keys of a desktop that asks logind to sleep.
 #[cfg(target_os = "macos")]
 const HOLDS: &[&str] = &["caffeinate", "-i", "cat"];
 #[cfg(all(unix, not(target_os = "macos")))]
-const HOLDS: &[&str] = &["systemd-inhibit", "--what=sleep", "--mode=block", "--who=subline-terminal", "--why=An agent is working in a terminal session", "cat"];
+const HOLDS: &[&str] = &["systemd-inhibit", "--what=idle", "--mode=block", "--who=subline-terminal", "--why=An agent is working in a terminal session", "cat"];
 
 /// Holds the machine awake until the first is dropped; `ended` is told why it ended.
 #[cfg(unix)]
