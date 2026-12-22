@@ -233,7 +233,7 @@ impl View {
     /// Text an input method made, or pasted.
     pub(super) fn asked_text(&mut self, text: &str) {
         let typed = match self.asking.front_mut() {
-            Some(asked) => Some(&mut asked.typed).filter(|_| !asked.over),
+            Some(asked) => (!asked.over).then_some(&mut asked.typed),
             None => self.answered.last_mut().filter(|a| !a.over).map(|a| &mut a.typed),
         };
         if let Some(typed) = typed {

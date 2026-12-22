@@ -6,6 +6,7 @@ use subline_terminal_proto::{self as proto, SessionInfo, Size};
 
 use crate::{
     attention::Attention,
+    draft::Typed,
     ids::{ClientId, SessionId},
     program::{Program, scrolled},
     pty,
@@ -14,7 +15,7 @@ use crate::{
 };
 #[cfg(unix)]
 use crate::{
-    draft::{Draft, Typed},
+    draft::Draft,
     hot_restart::{SavedSession, SavedTold},
     ids::Source,
     program::Events,
