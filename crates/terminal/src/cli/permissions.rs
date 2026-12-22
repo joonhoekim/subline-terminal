@@ -170,9 +170,13 @@ fn shown(p: &Pending, now: u64) -> String {
 }
 
 /// `text` with what a terminal would act on or hide written out: control characters, and those
-/// that turn the direction of the text or take no room.
+/// that turn the direction of the text, take no room or look like a space.
 fn visible(text: &str) -> String {
-    let hidden = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{ad}' | '\u{61c}')
+            || matches!(c, '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{3164}' | '\u{ffa0}' | '\u{e0000}'..='\u{e0fff}')
+    };
     text.chars().fold(String::with_capacity(text.len()), |mut out, c| {
         if hidden(c) {
             out.extend(c.escape_unicode());
@@ -243,8 +247,14 @@ mod tests {
         assert!(out.starts_with("7  worker  claude asks for Bash (4s ago)\n"), "{out}");
         assert!(out.contains(r"make \u001b[2K\u{9b}1m\u{202e} x"), "{out}");
         assert!(out.ends_with("  always 1: always allow make\n"));
-        let question =
-            Question { text: "Which?".into(), header: String::new(), options: vec![Choice { label: "Red".into(), description: String::new() }], several: true };
+        assert_eq!(visible("a\u{61c}\u{ad}\u{3164}\u{e0041} 한글 é"), r"a\u{61c}\u{ad}\u{3164}\u{e0041} 한글 é");
+        let question = Question {
+            text: "Which?".into(),
+            header: String::new(),
+            options: vec![Choice { label: "Red".into(), description: String::new() }],
+            several: true,
+            other: true,
+        };
         let mut asks = pending(8, "{}");
         asks.asked.questions = vec![question];
         assert!(shown(&asks, 0).ends_with("  question 1 (several): Which?\n    - Red\n"));

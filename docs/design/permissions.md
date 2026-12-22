@@ -8,7 +8,7 @@ It is off by default. It takes the setting `agents.hold_permissions = true`, and
 
 ## While a request is held
 
-- `permissions [--json]` shows the requests held: the number, the session, the agent, the tool, all of the tool's input, the "always" choices the agent gives, the questions and their options. In the output for people, control characters and those that turn the direction of the text are written as `\u{…}`, so that what is shown does not differ from what runs.
+- `permissions [--json]` shows the requests held: the number, the session, the agent, the tool, all of the tool's input, the "always" choices the agent gives, the questions and their options. In the output for people, control characters, those that turn the direction of the text and those that cannot be seen are written as `\u{…}`, so that what is shown does not differ from what runs.
 - `answer ID …` answers by the number.
 
   | Answer | Meaning |
