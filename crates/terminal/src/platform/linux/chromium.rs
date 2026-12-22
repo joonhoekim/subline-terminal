@@ -34,7 +34,7 @@ pub type Request = (&'static str, Value, Option<u32>);
 pub struct Browser {
     pipe: UnixStream,
     input: mpsc::SyncSender<Option<Request>>,
-    asks: mpsc::Sender<Ask>,
+    asks: mpsc::Sender<Option<Ask>>,
     viewport: Arc<Mutex<(u32, u32)>>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -50,6 +50,7 @@ impl Browser {
         let (pipe, child) = UnixStream::pair()?;
         let (input, commands) = mpsc::sync_channel(256);
         let (asks, asked) = mpsc::channel();
+        let ends = asks.clone();
         let socket = pipe.try_clone()?;
         let events = input.clone();
         let viewport = Arc::new(Mutex::new(size));
@@ -84,6 +85,7 @@ impl Browser {
             if let Err(error) = run(&socket, page, requested, commands, events, updates, asked) {
                 eprintln!("Web viewer: {error}");
             }
+            let _ = ends.send(None);
             let _ = socket.shutdown(Shutdown::Both);
             for _ in 0..20 {
                 if matches!(browser.try_wait(), Ok(Some(_))) {
@@ -111,7 +113,7 @@ impl Browser {
 
     /// Asks for the element at a point. The answer is an [`Update::Found`].
     pub fn ask(&self, ask: Ask) {
-        let _ = self.asks.send(ask);
+        let _ = self.asks.send(Some(ask));
     }
 
     /// The writer checks the latest size on every wake, even when input fills the queue.
@@ -194,7 +196,7 @@ fn run(
     commands: mpsc::Receiver<Option<Request>>,
     events: mpsc::SyncSender<Option<Request>>,
     updates: channel::SyncSender<Update>,
-    asks: mpsc::Receiver<Ask>,
+    asks: mpsc::Receiver<Option<Ask>>,
 ) -> io::Result<()> {
     let mut reader = BufReader::new(socket);
     send(socket, 1, None, "Target.createTarget", json!({"url":"about:blank"}))?;

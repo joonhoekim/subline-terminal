@@ -37,12 +37,15 @@ pub struct Picker {
 }
 
 impl Picker {
-    pub fn serve(mut self, asks: mpsc::Receiver<Ask>, updates: channel::SyncSender<Update>) {
-        while let Ok(mut ask) = asks.recv() {
+    /// Until None is asked: the browser is gone, and the window hears of it only once nothing
+    /// holds `updates` any more.
+    pub fn serve(mut self, asks: mpsc::Receiver<Option<Ask>>, updates: channel::SyncSender<Update>) {
+        while let Ok(Some(mut ask)) = asks.recv() {
             // Only the pointer's latest place matters, but no pick is passed over.
             while matches!(ask, Ask::Aim(..))
                 && let Ok(next) = asks.try_recv()
             {
+                let Some(next) = next else { return };
                 ask = next;
             }
             let found = match ask {
@@ -215,15 +218,18 @@ mod tests {
             thread::spawn(move || {
                 for stream in server.incoming() {
                     let Ok(mut stream) = stream else { return };
-                    let mut asked = String::new();
-                    let _ = BufReader::new(&stream).read_line(&mut asked);
-                    let path = asked.split(' ').nth(1).unwrap_or("/").split('?').next().unwrap_or("/");
-                    let body = pages.iter().find(|(name, _)| *name == path).map_or("", |(_, body)| body);
-                    let _ = write!(
-                        stream,
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: {POLICY}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
-                    );
+                    // A browser also opens connections it asks nothing on yet.
+                    thread::spawn(move || {
+                        let mut asked = String::new();
+                        let _ = BufReader::new(&stream).read_line(&mut asked);
+                        let path = asked.split(' ').nth(1).unwrap_or("/").split('?').next().unwrap_or("/");
+                        let body = pages.iter().find(|(name, _)| *name == path).map_or("", |(_, body)| body);
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: {POLICY}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                    });
                 }
             });
             let (sender, updates) = channel::sync_channel(1);
@@ -352,6 +358,60 @@ Object.defineProperty(trap,'__reactFiber$x',{enumerable:true,get(){document.titl
         has(&rig.pick((10., 50.)), &["<b id=\"new\">", "source: src/Card.tsx:20:11 (line of the served module)\n"]);
         let trap = rig.pick((10., 90.));
         assert!(trap.contains("<b id=\"trap\">") && !trap.contains("source:") && !trap.contains("ran"), "{trap}");
+        rig.end();
+    }
+
+    #[test]
+    #[ignore = "requires Chromium or Google Chrome on PATH"]
+    fn browser_pick_goes_on_after_the_page_moves_to_another_site() {
+        const PAGE: &str = r#"<!doctype html><style>body{margin:0}</style><b id="first" style="display:block;height:40px">a</b>
+<script nonce="a">setTimeout(()=>{location.href=location.href.replace('127.0.0.1','localhost').replace(/\?.*/,'')+'next'},1500)</script>"#;
+        const NEXT: &str = r#"<!doctype html><style>body{margin:0}</style><b id="second" style="display:block;height:40px">b</b>"#;
+        let rig = Rig::open(&[("/", PAGE), ("/next", NEXT)]);
+        rig.aim((10., 10.), "b#first");
+        rig.aim((10., 10.), "b#second");
+        has(&rig.pick((10., 10.)), &["page: http://localhost:", "/next\n", "<b id=\"second\""]);
+        rig.end();
+    }
+
+    #[test]
+    #[ignore = "requires Chromium or Google Chrome on PATH"]
+    fn browser_pick_runs_no_trap_and_no_accessor_of_the_page() {
+        const PAGE: &str = r#"<!doctype html><title>quiet</title><style>body{margin:0}b{display:block;height:40px}</style><b id="a">a</b><b id="b">b</b><b id="c">c</b>
+<iframe name="CSS" hidden></iframe><img name="title"><form name="querySelectorAll"></form>
+<script nonce="a">
+const ran=()=>{document.title='ran'};
+const trap=new Proxy({},{get:ran,ownKeys(){ran();return []},getOwnPropertyDescriptor:ran,getPrototypeOf(){ran();return null}});
+document.getElementById('a').__reactFiber$x=trap;
+const e=new Error('x');Object.defineProperty(e,'stack',{get(){ran();return 'Error\n    at A (http://localhost/src/A.tsx:1:1)'}});
+document.getElementById('b').__reactFiber$x={_debugStack:e};
+document.getElementById('c').__reactFiber$x={_debugStack:new Proxy(e,{get:ran})};
+for(const type of [Element,Node,Document])for(const name of Object.getOwnPropertyNames(type.prototype)){const d=Object.getOwnPropertyDescriptor(type.prototype,name);if(d.configurable&&name!=='constructor'&&name!=='title'&&d.get)Object.defineProperty(type.prototype,name,{get(){ran();return d.get.call(this)}})}
+for(const kind of ['resize','visibilitychange','blur','focus','pointermove','mousemove','mouseout','pointerdown','click','scroll','selectionchange','keydown'])for(const at of [window,document])at.addEventListener(kind,ran,true);
+new MutationObserver(ran).observe(document.body,{subtree:true,childList:true,attributes:true});
+document.title='quiet';
+</script>"#;
+        let rig = Rig::open(&[("/", PAGE)]);
+        for (y, id) in [(10., "a"), (50., "b"), (90., "c")] {
+            rig.aim((10., y), &format!("b#{id}"));
+            let text = rig.pick((10., y));
+            assert!(text.contains("(quiet)"), "{text}");
+            assert!(!rig.pick((10., y)).contains("(ran)"), "{id} ran");
+        }
+        rig.end();
+    }
+
+    #[test]
+    #[ignore = "requires Chromium or Google Chrome on PATH"]
+    fn browser_that_dies_is_told_to_the_window() {
+        let rig = Rig::open(&[("/", "<!doctype html><b id=\"a\">a</b>")]);
+        rig.aim((12., 12.), "b#a");
+        rig.browser.send("Browser.close", json!({}));
+        let start = Instant::now();
+        while !matches!(rig.updates.try_recv(), Err(mpsc::TryRecvError::Disconnected)) {
+            assert!(start.elapsed() < Duration::from_secs(10), "the window still waits");
+            thread::sleep(Duration::from_millis(5));
+        }
         rig.end();
     }
 }
