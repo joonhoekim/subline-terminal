@@ -418,18 +418,27 @@ impl Outside {
         (0..grid.screen_lines() as i32).map(|l| grid[Line(l)].into_iter().map(|c| c.c).collect::<String>().trim_end().to_owned()).collect()
     }
 
-    /// Draws what comes until its screen is the window's (`text`, trailing blank rows cut).
+    /// Draws what comes until its screen is the one `window` shows, and `shows` is so of it.
+    /// Both are read on: a screen of the window's from before the last output is one the
+    /// outside may never show. Trailing blank rows are cut, and pictures are blanks here.
     #[cfg(unix)]
-    pub fn until_like(&mut self, what: &str, text: &[String]) {
-        let trim = |t: &[String]| {
-            let n = t.iter().rposition(|l| !l.is_empty()).map_or(0, |i| i + 1);
-            t[..n].to_vec()
+    pub fn until_like(&mut self, what: &str, window: &mut Client, shows: impl Fn(&Screen) -> bool) {
+        let trim = |mut t: Vec<String>| {
+            t.truncate(t.iter().rposition(|l| !l.is_empty()).map_or(0, |i| i + 1));
+            t
         };
-        let want = trim(text);
+        let blanked = |l: &String| l.replace(proto::IMAGE_CELL, " ").replace(|c| proto::image::number(c).is_some(), "").trim_end().to_owned();
         let deadline = Instant::now() + Duration::from_secs(10);
-        while trim(&self.text()) != want {
-            assert!(Instant::now() < deadline, "{what}: the outside {:?} and not the window's {want:?}", self.text());
+        loop {
+            // Answered after the screens sent before.
+            window.sessions();
             self.take(Duration::from_millis(50));
+            let screen = window.screen.as_ref().expect("a window's screen");
+            let (outside, want) = (trim(self.text()), trim(screen.text().iter().map(blanked).collect()));
+            if outside == want && shows(screen) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{what}: the outside {outside:?}, the window {want:?}");
         }
     }
 
