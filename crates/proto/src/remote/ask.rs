@@ -45,7 +45,8 @@ fn kind(hint: &str, said: &str) -> Kind {
     match hint {
         "confirm" => Kind::Confirm,
         "none" => Kind::Notice,
-        _ if said.contains("(yes/no") && said.contains("The authenticity of host") => Kind::HostKey,
+        // What a machine asks begins with whose words they are: `(me@box) `.
+        _ if said.contains("(yes/no") && said.trim_start().starts_with("The authenticity of host") => Kind::HostKey,
         _ if said.contains("(yes/no") && said.contains("continue connecting") => Kind::ChangedKey,
         _ => Kind::Secret,
     }
@@ -304,6 +305,7 @@ mod tests {
         let unknown = "The authenticity of host 'box (10.0.0.2)' can't be established.\nED25519 key fingerprint is SHA256:abc.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ";
         assert_eq!(kind("", unknown), Kind::HostKey);
         assert_eq!(kind("", "Are you sure you want to continue connecting (yes/no)? "), Kind::ChangedKey);
+        assert_eq!(kind("", &format!("(me@box) {unknown}")), Kind::ChangedKey, "a machine's own words are no key to accept");
         assert_eq!(kind("", "me@box's password: "), Kind::Secret);
         assert_eq!(kind("confirm", "Allow use of key?"), Kind::Confirm);
         assert_eq!(kind("none", "Confirm user presence for key"), Kind::Notice);

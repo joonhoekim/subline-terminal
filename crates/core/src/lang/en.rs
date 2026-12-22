@@ -227,6 +227,7 @@ pub(crate) static EN: Words = Words {
     ask_title: |host| format!("ssh asks, to connect to {host}:"),
     ask_again: |host| format!("That was not accepted. ssh asks again, to connect to {host}:"),
     ask_elsewhere: |host| format!("{host} · waiting for you"),
+    ask_over: |host| format!("{host} · ssh waits for no answer any more; what you typed was not sent"),
     ask_yes: "type yes to accept",
     send_answer: "send",
     reconnect_now: "Reconnect to the remote machine now",

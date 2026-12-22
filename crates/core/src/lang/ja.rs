@@ -224,6 +224,7 @@ pub(crate) static JA: Words = Words {
     ask_title: |host| format!("{host} への接続のため ssh が尋ねています:"),
     ask_again: |host| format!("受け付けられませんでした。{host} への接続のため ssh がもう一度尋ねています:"),
     ask_elsewhere: |host| format!("{host} · 待機中"),
+    ask_over: |host| format!("{host} · ssh はもう答えを待っていない。入力したものは送られていない"),
     ask_yes: "受け入れるには yes と入力",
     send_answer: "送信",
     reconnect_now: "リモートのマシンに今すぐ再接続",

@@ -87,6 +87,8 @@ struct Far {
     /// What ssh asks as the next machine is reached: `SSH_ASKPASS_PROMPT` and what it says.
     asks: Vec<(&'static str, &'static str)>,
     answered: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// That ssh ends when this says so, answered or not.
+    ends: Option<std::sync::mpsc::Receiver<()>>,
     /// What the next copies come to, in order.
     copies: std::collections::VecDeque<Result<Vec<String>, Trouble>>,
     /// The names of the files of each copy, and the largest size it takes.
@@ -138,11 +140,20 @@ impl Connector for Pairs {
     /// asks is answered.
     fn reacher(&self, host: &str, talk: Talk) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
         let mut far = self.far.borrow_mut();
-        let (asks, answers) = (std::mem::take(&mut far.asks), far.answered.clone());
+        let (asks, answers, ends) = (std::mem::take(&mut far.asks), far.answered.clone(), far.ends.take());
         if !asks.is_empty() {
             return Box::new(move || {
                 for (hint, said) in asks {
                     let (program, window) = proto::Stream::pair().unwrap();
+                    if let Some(ends) = &ends {
+                        let mut program = program;
+                        for (tag, words) in [(0u8, hint), (0, said)] {
+                            std::io::Write::write_all(&mut program, &[&[tag][..], &(words.len() as u32).to_le_bytes(), words.as_bytes()].concat()).unwrap();
+                        }
+                        talk.hear(window).unwrap();
+                        let _ = ends.recv();
+                        return Err("ssh went".to_owned());
+                    }
                     let program = std::thread::spawn(move || proto::remote::ask::ask(program, hint, said));
                     talk.hear(window).unwrap();
                     let answer = program.join().unwrap().map_err(|_| "no answer".to_owned())?;

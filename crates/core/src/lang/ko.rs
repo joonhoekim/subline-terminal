@@ -224,6 +224,7 @@ pub(crate) static KO: Words = Words {
     ask_title: |host| format!("{host}에 연결하려고 ssh가 묻는다:"),
     ask_again: |host| format!("받아들여지지 않았다. {host}에 연결하려고 ssh가 다시 묻는다:"),
     ask_elsewhere: |host| format!("{host} · 기다리는 중"),
+    ask_over: |host| format!("{host} · ssh가 더는 답을 기다리지 않는다. 친 것은 보내지 않았다"),
     ask_yes: "받아들이려면 yes를 입력",
     send_answer: "보내기",
     reconnect_now: "원격 컴퓨터에 지금 다시 연결",

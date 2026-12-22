@@ -267,8 +267,8 @@ fn help_asked<'a>(words: &[&'a str]) -> Option<Option<&'a str>> {
 
 fn main() {
     // ssh starts its askpass program with the question alone.
-    if let (Some(window), Some(said), None) = (std::env::var_os(proto::remote::ask::VAR), std::env::args().nth(1), std::env::args_os().nth(2)) {
-        std::process::exit(proto::remote::ask::pass(&window, &said));
+    if let (Some(window), Some(said), None) = (std::env::var_os(proto::remote::ask::VAR), std::env::args_os().nth(1), std::env::args_os().nth(2)) {
+        std::process::exit(proto::remote::ask::pass(&window, &said.to_string_lossy()));
     }
     #[cfg(unix)]
     if cli::tmux::called_as_tmux(std::env::args_os().next().as_deref()) {

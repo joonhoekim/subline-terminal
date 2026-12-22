@@ -16,6 +16,9 @@ pub(super) struct Asked {
     talk: Talk,
     question: Question,
     typed: Secret,
+    /// ssh waits for it no more. The question stays until Enter or Esc: whoever was typing the
+    /// answer would type the rest of it into the session, or into the next machine's question.
+    over: bool,
 }
 
 impl Asked {
@@ -56,6 +59,19 @@ fn wrapped(text: &str, cols: usize) -> Vec<String> {
     rows
 }
 
+/// `rows` in no more than `most`. The question itself comes last. The first row stays as well:
+/// ssh says there whose words follow (`(me@box) `), which a machine could push out of sight with
+/// a long text to have its own words taken for ssh's.
+fn shortened(mut rows: Vec<String>, most: usize) -> Vec<String> {
+    let over = rows.len().saturating_sub(most);
+    if over > 0 && most >= 3 {
+        rows.splice(1..over + 2, ["…".to_owned()]);
+    } else {
+        rows.drain(..over);
+    }
+    rows
+}
+
 impl View {
     /// ssh, reaching a machine for the work `conn`, asked something, or waits no more for what
     /// it asked: false when the work is none that asks.
@@ -64,20 +80,40 @@ impl View {
         let Some((talk, host)) = reaching.or_else(|| self.try_talk(conn).zip(self.machine.clone())) else { return false };
         let before = self.asking.len();
         while let Some(question) = talk.take() {
-            self.asking.push_back(Asked { from: conn, host: host.clone(), talk: talk.clone(), question, typed: Secret::default() });
+            self.asking.push_back(Asked { from: conn, host: host.clone(), talk: talk.clone(), question, typed: Secret::default(), over: false });
         }
         if before == 0 && !self.asking.is_empty() {
             self.ime.preedit.clear();
             self.shared.out.push(Effect::DiscardComposing);
             self.pointer.menu = None;
         }
-        self.asking.retain(|a| !a.question.gone());
+        self.let_go_of(|a| a.question.gone());
         self.changed();
         true
     }
 
+    /// The questions `which` are over: the one shown stays, saying so, and the rest go.
+    fn let_go_of(&mut self, which: impl Fn(&Asked) -> bool) {
+        let mut shown = true;
+        self.asking.retain_mut(|a| {
+            let first = std::mem::take(&mut shown);
+            if a.over || !which(a) {
+                return true;
+            }
+            a.typed.clear();
+            a.over = true;
+            // Nothing is typed as an answer to a notice.
+            first && a.question.kind != Kind::Notice
+        });
+    }
+
     /// The work `conn` is over, and what its ssh asked with it.
     pub(super) fn asked_no_more(&mut self, conn: ConnId) {
+        self.let_go_of(|a| a.from == conn);
+    }
+
+    /// As [`Self::asked_no_more`] when the user gave the work up, who is not typing an answer.
+    pub(super) fn asked_given_up(&mut self, conn: ConnId) {
         self.asking.retain(|a| a.from != conn);
     }
 
@@ -94,11 +130,20 @@ impl View {
         }
         let Some(asked) = self.asking.front_mut() else { return };
         let ctrl = self.modifiers.ctrl;
+        if asked.over {
+            if matches!(event.keysym, Keysym::Escape | Keysym::Return | Keysym::KP_Enter) {
+                self.asking.pop_front();
+                self.changed();
+            }
+            return;
+        }
         match event.keysym {
             Keysym::Escape => return self.give_up_asked(),
             Keysym::Return | Keysym::KP_Enter if asked.answered() => {
                 if let Some(Asked { question, typed, .. }) = self.asking.pop_front() {
-                    question.answer(typed.text().trim_end_matches(['\r', '\n']));
+                    // ssh takes `yes ` for neither yes nor no.
+                    let secret = question.kind == Kind::Secret;
+                    question.answer(if secret { typed.text() } else { typed.text().trim() });
                 }
             }
             Keysym::Return | Keysym::KP_Enter => asked.typed.clear(),
@@ -115,7 +160,7 @@ impl View {
 
     /// Text an input method made, or pasted.
     pub(super) fn asked_text(&mut self, text: &str) {
-        if let Some(asked) = self.asking.front_mut() {
+        if let Some(asked) = self.asking.front_mut().filter(|a| !a.over) {
             asked.typed.push(text);
         }
     }
@@ -124,7 +169,7 @@ impl View {
     fn give_up_asked(&mut self) {
         let Some(asked) = self.asking.pop_front() else { return };
         asked.talk.cancel();
-        self.asked_no_more(asked.from);
+        self.asked_given_up(asked.from);
         if self.reaching.take_if(|(work, _)| work.id == asked.from).is_some() {
             self.shared.told = None;
             if let Some(dialog) = &mut self.palette {
@@ -141,6 +186,9 @@ impl View {
         let t = lang::t();
         let Some(asked) = self.asking.front() else { return Default::default() };
         let host = &asked.host;
+        if asked.over {
+            return ((t.ask_over)(host), lang::hints(&[(Some("Esc"), t.close)]), None);
+        }
         let said = match asked.question.kind {
             Kind::Notice => return ((t.ask_elsewhere)(host), lang::hints(&[(Some("Esc"), t.cancel)]), None),
             Kind::Secret => {
@@ -164,12 +212,10 @@ impl View {
         let fit = (((line.y - self.area().y - self.pad()) / h).floor().max(1.0) as usize).min(MOST_ROWS);
         let cols = ((line.w / cw) as usize).saturating_sub(2).max(1);
         let title = if asked.question.again { (t.ask_again)(&asked.host) } else { (t.ask_title)(&asked.host) };
-        let mut said = wrapped(&asked.question.said, cols);
-        // The question itself comes last.
-        said.drain(..said.len().saturating_sub(fit.saturating_sub(1).max(1)));
-        let titles = if fit > said.len() { wrapped(&title, cols) } else { Vec::new() };
+        let said = shortened(wrapped(&asked.question.said, cols), fit.saturating_sub(1).max(1));
         let room = fit - said.len();
-        let rows: Vec<(String, bool)> = titles.into_iter().take(room).map(|r| (r, true)).chain(said.into_iter().map(|r| (r, false))).collect();
+        let titles = wrapped(&title, cols).into_iter().take(room);
+        let rows: Vec<(String, bool)> = titles.map(|r| (r, true)).chain(said.into_iter().map(|r| (r, false))).collect();
         let p = &self.shared.palette;
         let (n, bg) = (rows.len(), p.mix(0.16));
         rows.into_iter()
@@ -185,7 +231,15 @@ impl View {
 
 #[cfg(test)]
 mod tests {
-    use super::wrapped;
+    use super::{shortened, wrapped};
+
+    #[test]
+    fn a_long_text_keeps_whose_it_is_and_the_question_itself() {
+        let rows = |n: usize| (0..n).map(|i| i.to_string()).collect::<Vec<_>>();
+        assert_eq!(shortened(rows(9), 4), ["0", "…", "7", "8"]);
+        assert_eq!(shortened(rows(4), 4), rows(4));
+        assert_eq!(shortened(rows(5), 2), ["3", "4"], "too few rows for both");
+    }
 
     #[test]
     fn what_ssh_says_is_broken_between_words_and_a_long_word_anywhere() {

@@ -427,7 +427,7 @@ impl View {
                 // One reached before for another window is let go.
                 if let Some((before, _)) = self.reaching.take() {
                     before.talk.cancel();
-                    self.asked_no_more(before.id);
+                    self.asked_given_up(before.id);
                 }
                 match self.remote_dialog() {
                     Some(dialog) => dialog.reach = Some(Reach::Going(host.clone())),

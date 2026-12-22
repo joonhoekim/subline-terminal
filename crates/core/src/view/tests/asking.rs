@@ -14,15 +14,20 @@ struct Reaching {
 fn reach(asks: &[(&'static str, &'static str)]) -> (Rig, Reaching) {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());
+    let reaching = reach_with(&mut rig, asks);
+    (rig, reaching)
+}
+
+fn reach_with(rig: &mut Rig, asks: &[(&'static str, &'static str)]) -> Reaching {
     rig.far.borrow_mut().asks = asks.to_vec();
     rig.view.open_remote();
     rig.view.palette.as_mut().unwrap().typed("box");
     rig.view.effects();
-    press_key(&mut rig, Keysym::Return);
+    press_key(rig, Keysym::Return);
     let (id, stream) = rig.view.effects().into_iter().find_map(|e| if let Effect::Listen(id, s) = e { Some((id, s)) } else { None }).unwrap();
     let (sender, hears) = std::sync::mpsc::channel();
     crate::window::listen(id, stream, move |_, event| drop(sender.send(event)));
-    (rig, Reaching { id, hears })
+    Reaching { id, hears }
 }
 
 impl Reaching {
@@ -128,4 +133,35 @@ fn a_press_elsewhere_leaves_the_question_and_a_small_window_shows_the_question_i
     let rows = rig.view.asked_rows();
     assert!(rows.last().unwrap().text.contains("?"), "{:?}", said(&rig));
     assert!(rows.iter().all(|l| l.rect.y >= 0.0), "within the window");
+}
+
+#[test]
+fn the_rest_of_an_answer_ssh_waits_for_no_more_goes_nowhere() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    let (ends, ended) = std::sync::mpsc::channel();
+    rig.far.borrow_mut().ends = Some(ended);
+    let reaching = reach_with(&mut rig, &[("", "Password: ")]);
+    reaching.until(&mut rig, |rig| rig.view.asked());
+    rig.view.palette = None;
+    type_keys(&mut rig, "geh");
+    ends.send(()).unwrap();
+    reaching.until(&mut rig, |rig| rig.view.reaching.is_none());
+    type_keys(&mut rig, "eim");
+    rig.view.paste("geheim".into());
+    let line = rig.view.probe_state().context.unwrap().0;
+    assert_eq!(line, (lang::t().ask_over)("box"));
+    press_key(&mut rig, Keysym::Return);
+    assert!(!rig.view.asked() && rig.inputs().is_empty(), "neither the letters nor the Enter");
+    type_keys(&mut rig, "l");
+    assert_eq!(rig.inputs().len(), 1, "and then the keys are the session's");
+}
+
+#[test]
+fn a_long_text_of_the_machine_does_not_hide_whose_it_is() {
+    let words: &'static str = Box::leak(format!("(me@box) \n{}Enter passphrase for key '/home/me/.ssh/id': ", "x\n".repeat(50)).into_boxed_str());
+    let (mut rig, reaching) = reach(&[("", words)]);
+    reaching.until(&mut rig, |rig| rig.view.asked());
+    let said = said(&rig);
+    assert!(said.contains(&(lang::t().ask_title)("box")) && said.contains("(me@box)") && said.contains("passphrase"), "{said}");
 }
