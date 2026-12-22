@@ -216,17 +216,17 @@ pub fn watch(word: &str, target: &Target, rows: Option<usize>) -> Result<()> {
     Err("no daemon".into())
 }
 
-/// Whether what reads standard output closed it: a screen that does not change writes nothing
-/// that would tell.
+/// Whether what reads standard output closed it: a command that watches and has nothing new
+/// writes nothing that would tell.
 #[cfg(unix)]
-fn reader_gone() -> bool {
+pub(super) fn reader_gone() -> bool {
     let mut out = libc::pollfd { fd: libc::STDOUT_FILENO, events: 0, revents: 0 };
     // Safety: one pollfd, which lives through the call.
     unsafe { libc::poll(&mut out, 1, 0) > 0 && out.revents & (libc::POLLERR | libc::POLLHUP) != 0 }
 }
 
 #[cfg(not(unix))]
-fn reader_gone() -> bool {
+pub(super) fn reader_gone() -> bool {
     false
 }
 

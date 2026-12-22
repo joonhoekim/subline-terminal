@@ -170,7 +170,7 @@ impl View {
         if left
             && ctrl
             && self.pane().screen.as_ref().is_some_and(|s| s.modes.mouse)
-            && let Some(link) = self.link_at(self.panes.focus, position)
+            && let Some(link) = self.link_clicked(self.panes.focus, position)
         {
             return self.open_link(&link);
         }

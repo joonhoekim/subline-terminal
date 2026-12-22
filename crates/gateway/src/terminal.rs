@@ -20,6 +20,8 @@ use tokio::{
     time::{sleep, timeout},
 };
 
+use crate::asks::Held;
+
 /// How long a command that is to end may run.
 const ENDS_WITHIN: Duration = Duration::from_secs(20);
 /// The time between two starts of a command that watches.
@@ -28,18 +30,19 @@ const AGAIN: Duration = Duration::from_secs(1);
 pub struct Terminal {
     program: PathBuf,
     sessions: Mutex<Weak<Watched>>,
+    asks: Mutex<Weak<Watched<Held>>>,
 }
 
-/// What a command that watches printed last: none before it did, an error when it ended.
-pub type Latest = Option<Result<Arc<Value>, ()>>;
+/// What a command that watches says now: none before it said anything, an error when it ended.
+pub type Latest<T = Value> = Option<Result<Arc<T>, ()>>;
 
 /// A command that watches, run while this is held.
-pub struct Watched {
-    pub latest: watch::Receiver<Latest>,
+pub struct Watched<T = Value> {
+    pub latest: watch::Receiver<Latest<T>>,
     task: JoinHandle<()>,
 }
 
-impl Drop for Watched {
+impl<T> Drop for Watched<T> {
     fn drop(&mut self) {
         self.task.abort();
     }
@@ -58,7 +61,7 @@ impl Terminal {
     pub fn new() -> Self {
         let name = format!("subline-terminal{}", std::env::consts::EXE_SUFFIX);
         let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(&name))).filter(|p| p.is_file());
-        Self { program: beside.unwrap_or_else(|| name.into()), sessions: Mutex::default() }
+        Self { program: beside.unwrap_or_else(|| name.into()), sessions: Mutex::default(), asks: Mutex::default() }
     }
 
     /// A command of the user's, wherever this server was started: in a session it would be that
@@ -98,18 +101,28 @@ impl Terminal {
                 child.wait().await?;
                 return Ok(());
             }
-            each(serde_json::from_slice(&line)?);
+            // The lines after one that cannot be read are still told.
+            match serde_json::from_slice(&line) {
+                Ok(value) => each(value),
+                Err(e) => eprintln!("subline-terminal serve: subline-terminal {}: {e}", args.join(" ")),
+            }
         }
     }
 
-    /// `subline-terminal ARGS` run again whenever it ends, its latest line kept.
-    fn watch(self: &Arc<Self>, args: Vec<String>) -> Watched {
+    /// `subline-terminal ARGS` run again whenever it ends. What `run` gives, for each time, makes
+    /// what is kept of its lines.
+    fn watch<T, F>(self: &Arc<Self>, args: Vec<String>, run: impl Fn() -> F + Send + 'static) -> Watched<T>
+    where
+        T: Send + Sync + 'static,
+        F: FnMut(Value) -> T + Send,
+    {
         let (tx, latest) = watch::channel(None);
         let terminal = self.clone();
         let task = tokio::spawn(async move {
             loop {
                 let words: Vec<&str> = args.iter().map(String::as_str).collect();
-                if let Err(e) = terminal.each_line(&words, |line| drop(tx.send(Some(Ok(Arc::new(line)))))).await {
+                let mut kept = run();
+                if let Err(e) = terminal.each_line(&words, |line| drop(tx.send(Some(Ok(Arc::new(kept(line))))))).await {
                     eprintln!("subline-terminal serve: subline-terminal {}: {e}", args.join(" "));
                 }
                 let _ = tx.send(Some(Err(())));
@@ -121,18 +134,29 @@ impl Terminal {
 
     /// The sessions, watched by one command however many pages show them.
     pub fn sessions(self: &Arc<Self>) -> Arc<Watched> {
-        let mut shared = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(watched) = shared.upgrade() {
-            return watched;
-        }
-        let watched = Arc::new(self.watch(vec!["ls".into(), "--watch".into()]));
-        *shared = Arc::downgrade(&watched);
-        watched
+        shared(&self.sessions, || self.watch(vec!["ls".into(), "--watch".into()], || |line| line))
+    }
+
+    /// The requests agents wait for an answer to, watched by one command as the sessions are.
+    pub fn asks(self: &Arc<Self>) -> Arc<Watched<Held>> {
+        let run = || {
+            let mut held = Held::default();
+            move |line: Value| {
+                held.told(&line);
+                held.clone()
+            }
+        };
+        shared(&self.asks, || self.watch(vec!["permissions".into(), "--watch".into()], run))
     }
 
     /// The last `rows` rows of session `id`.
     pub fn screen(self: &Arc<Self>, id: u64, rows: usize) -> Watched {
-        self.watch(["capture", &format!("#{id}"), "--json", "--watch", "-n", &rows.to_string()].map(str::to_owned).into())
+        self.watch(["capture", &format!("#{id}"), "--json", "--watch", "-n", &rows.to_string()].map(str::to_owned).into(), || |line| line)
+    }
+
+    /// Whether the settings let agents' requests be held for an answer; so when it is not known.
+    pub async fn holds_requests(&self) -> bool {
+        self.run(&["config", "get", "agents.hold_permissions"], "").await.map_or(true, |ended| ended.out.trim() != "false")
     }
 
     /// The colours of the settings, as JSON; null when they cannot be had.
@@ -142,6 +166,17 @@ impl Terminal {
             Err(_) => Value::Null,
         }
     }
+}
+
+/// The one there is, else a new one.
+fn shared<T>(place: &Mutex<Weak<Watched<T>>>, new: impl FnOnce() -> Watched<T>) -> Arc<Watched<T>> {
+    let mut place = place.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(watched) = place.upgrade() {
+        return watched;
+    }
+    let watched = Arc::new(new());
+    *place = Arc::downgrade(&watched);
+    watched
 }
 
 /// More than the most rows asked for come to.
