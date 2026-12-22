@@ -13,7 +13,9 @@ fn send_waits_for_what_a_program_writes_to_settle() {
     }
     let daemon = start("send-wait");
     daemon.bash_session("s", None);
-    daemon.run(&["send", "s", "sh -c 'echo a; sleep 0.3; echo done-$((1+1))'\n", "--wait", "1s"]).unwrap();
+    // The shell pauses by itself: a program started for it would make the pause as long as a
+    // busy machine takes to start one.
+    daemon.run(&["send", "s", "echo a; read -t 0.3 x; echo done-$((1+1))\n", "--wait", "2s"]).unwrap();
     assert!(daemon.run(&["capture", "s"]).unwrap().contains("\ndone-2"), "all of it, the pause in it waited out");
 }
 

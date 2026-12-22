@@ -127,7 +127,7 @@ A session whose program ended by itself is removed from the list at once when th
 | A window shows it, and a program started with `run` ended with 0 | Is removed |
 | A window shows it, and a program started with `run` ended with another code | Stays as ended |
 | There is no exit code (killed by a signal, the PTY lost) | Stays as ended |
-| No window shows it | Stays as ended |
+| No window shows it (the command that starts it with `run -d` or `new -d` does not show it either) | Stays as ended |
 
 - A shell's exit code is its last command's and does not mean an error. So a shell's code is not looked at.
 - The sessions that stay are to be read later: the output of a program that ended with an error, the result of work run with `run -d` (`capture`, `wait --exit-code`).
@@ -190,6 +190,7 @@ Replacing the daemon with a new version would end the sessions it owns. So there
   | The told status and note, the told last lines ([Session status](status.md)) | The colours the window told |
   | The pictures, the layouts the windows kept, the sessions' parents and folding ([The sidebar's tree](sidebar.md#the-tree)), the number of the last `ticket` given ([Starting beside](beside.md)) | |
   | The order of the list, the number for the next session | |
+  | Whether there is text the user typed and did not send ([Text the user is typing](agents.md#text-the-user-is-typing)) | |
   | Whether another session started the session, whether its status is kept until nobody is there, the messages to the phone not sent yet ([Sending to a phone](status.md#sending-to-a-phone)) | How many messages were sent in the last minute |
 
 ### The format of the state handed over

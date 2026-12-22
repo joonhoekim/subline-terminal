@@ -1,8 +1,11 @@
 //! What the daemon's and the terminal's tests share: waiting for something to happen, a folder
 //! of their own, the programs they run, a daemon of their own with its clients ([`daemon`]), and
-//! one that only says hello, of whatever protocol ([`stub_daemon`]).
+//! one that only says hello, of whatever protocol ([`stub_daemon`]). What a test starts apart
+//! from itself ends with it (`fence`).
 
 pub mod daemon;
+#[cfg(target_os = "linux")]
+pub mod fence;
 pub mod stub_daemon;
 
 use std::{

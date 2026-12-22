@@ -17,6 +17,23 @@ fn the_probe_tells_the_one_pane_beside_the_list_as_its_flat_fields_do() {
     assert_eq!(layout, serde_json::json!({ "mode": "auto", "tree": 0, "borders": [] }));
 }
 
+#[test]
+fn a_cursor_that_stops_blinking_while_it_is_off_shows() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    rig.view.focus(true);
+    let with = |rig: &mut Rig, blinking| {
+        let mut screen = screen(&["$ "], Modes::default());
+        screen.cursor.blinking = blinking;
+        rig.notice(Notice::Screen(screen));
+        rig.view.probe_state().cursor_on
+    };
+    assert!(with(&mut rig, true));
+    rig.view.blink();
+    assert!(!rig.view.probe_state().cursor_on, "off for a moment");
+    assert!(with(&mut rig, false), "steady: nothing turns it on later");
+}
+
 /// One connection to the probe at `path`, which writes `line` when there is one, and the line
 /// it is answered with.
 fn probe_asked(path: &std::path::Path, line: Option<&str>) -> std::thread::JoinHandle<String> {

@@ -32,6 +32,21 @@ impl Daemon {
         self.start(client, name, size, cwd, (!command.is_empty()).then_some(&command), Feed::Screens);
     }
 
+    /// As [`Self::new_session`], and nobody shows it: a program that ends at once was not seen
+    /// to end by the client that had it started.
+    pub(super) fn make_session(&mut self, client: ClientId, name: Option<String>, size: Size, cwd: Option<PathBuf>, command: Vec<String>) {
+        let name = self.free_name(name.as_deref().or(named(&command).as_deref()));
+        let program = (!command.is_empty()).then_some(&command[..]);
+        let env = self.env_of(client);
+        match self.spawn(name.clone(), size, cwd, env.as_deref(), program) {
+            Ok(id) => {
+                self.reply(client, Notice::Made { id, name });
+                self.list_changed();
+            }
+            Err(err) => self.reply(client, Notice::Error(format!("could not start {}: {err}", what(program)))),
+        }
+    }
+
     /// The client shows session `name` as bytes; with a folder given, a session not there is
     /// made in it.
     pub(super) fn attach_bytes(&mut self, client: ClientId, name: String, size: Size, cwd: Option<PathBuf>) {

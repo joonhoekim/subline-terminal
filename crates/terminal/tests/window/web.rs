@@ -109,7 +109,7 @@ fn an_element_picked_is_pasted_with_its_note_and_not_sent() {
 fn a_program_without_bracketed_paste_is_sent_nothing_and_the_pick_is_copied() {
     let Some((rig, win)) = page("pickcopy", "", false) else { return };
     // The bar's button, left of the one that closes the page.
-    let s = win.state().unwrap();
+    let s = win.now();
     rig.click((f(&s["size"][0]) - 54.0, 18.0));
     says(&win, "요소를 클릭");
     rig.click((100.0, 36.0 + 40.0));
@@ -173,7 +173,7 @@ fn a_page_with_no_room_for_the_text_takes_the_window_to_be_picked_on() {
     // The terminal's own keys for copying copy here too, and do not throw the pick away.
     rig.chord(&[key::CTRL, key::SHIFT, key::C]);
     says(&win, "클립보드에 복사했다");
-    let copied = win.state().unwrap()["copied"].as_str().unwrap().to_owned();
+    let copied = win.now()["copied"].as_str().unwrap().to_owned();
     assert!(copied.contains("\nselector: #save\n"), "{copied}");
     std::fs::remove_file(copied.split("picture: ").nth(1).unwrap()).unwrap();
 }

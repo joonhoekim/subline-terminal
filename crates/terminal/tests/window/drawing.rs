@@ -67,5 +67,5 @@ fn the_background_is_seen_through_as_the_opacity_set() {
         rig.screenshot(&at);
         (pixel(&at, (x, y)) != [0x1e, 0x1e, 0x2e]).then_some(())
     });
-    assert_eq!(win.state().unwrap()["background"], "1e1e2e", "the colour itself as it was");
+    assert_eq!(win.now()["background"], "1e1e2e", "the colour itself as it was");
 }

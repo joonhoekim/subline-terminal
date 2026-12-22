@@ -67,7 +67,7 @@ fn two_fingers_on_the_touchpad_move_the_magnified_page() {
 
 /// Zoomed about twice by a pinch at the window's middle; the state once sharp.
 fn magnified(rig: &mut Rig, win: &Win) -> serde_json::Value {
-    let s = win.state().unwrap();
+    let s = win.now();
     let (x, y) = middle(&s);
     let a: Vec<(f64, f64)> = (0..=10).map(|i| (x - 50.0 - 5.0 * i as f64, y)).collect();
     let b: Vec<(f64, f64)> = (0..=10).map(|i| (x + 50.0 + 5.0 * i as f64, y)).collect();
@@ -110,7 +110,7 @@ fn a_magnified_page_pulled_past_its_edge_gives_and_springs_back() {
 /// once the page or the history went with it and is still again.
 fn drawn(rig: &mut Rig, win: &Win, from: (f64, f64), by: f64) {
     let at = |s: &serde_json::Value| (s["pan"].clone(), s["scroll_px"].clone());
-    let before = at(&win.state().unwrap());
+    let before = at(&win.now());
     let stroke: Vec<(f64, f64)> = (0..=20).map(|i| (from.0, from.1 + by * i as f64 / 20.0)).collect();
     rig.touch(&[&stroke], 40, true);
     win.until("moved and still", |s| at(s) != before && s["scrolling"] == false);
@@ -130,7 +130,7 @@ fn a_magnified_page_moved_past_its_top_scrolls_the_history() {
     let top = 300.0f64.max(40.0 - rig.origin().1);
     for _ in 0..5 {
         drawn(&mut rig, &win, (x, top), 400.0);
-        if win.state().unwrap()["offset"].as_u64() > Some(5) {
+        if win.now()["offset"].as_u64() > Some(5) {
             break;
         }
     }
@@ -140,7 +140,7 @@ fn a_magnified_page_moved_past_its_top_scrolls_the_history() {
     assert_eq!(f(&up["zoom"]), zoom, "still magnified");
     // Up again: the page to its bottom, then the history down to the live screen.
     for _ in 0..10 {
-        if win.state().unwrap()["offset"] == 0 {
+        if win.now()["offset"] == 0 {
             break;
         }
         drawn(&mut rig, &win, (x, bottom), -400.0);

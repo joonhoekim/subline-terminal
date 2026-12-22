@@ -21,16 +21,37 @@ fn ctrl_c_stops_a_flood_soon_on_a_big_display() {
     flood(&rig, &win);
 }
 
+/// How many times longer than on a machine with nothing else to do some work takes now: what a
+/// thread waits for a tenth of a second of its own CPU time, against that tenth.
+fn busy() -> f64 {
+    let ran = || {
+        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // Safety: the clock is written into a timespec of this function's.
+        assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) }, 0);
+        Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+    };
+    let work = Duration::from_millis(100);
+    let (since, before) = (Instant::now(), ran());
+    while ran() - before < work {
+        std::hint::spin_loop();
+    }
+    since.elapsed().div_duration_f64(work).max(1.0)
+}
+
+/// The flood may keep Ctrl+C waiting for a second at most, on a machine that is not busy with
+/// other things: on one that is, all that takes part waits for its turns as well.
 fn flood(rig: &Rig, win: &Win) {
     rig.type_text("yes\n");
     win.until("the flood", |s| Win::lines(s).iter().filter(|l| *l == "y").count() > 20);
     win.until("the flood going on", |s| s["history"].as_u64() >= Some(5000));
+    let before = busy();
     let t = Instant::now();
     rig.chord(&[key::CTRL, key::C]);
     win.until("the prompt", Win::at_prompt);
     let took = t.elapsed();
-    eprintln!("Ctrl+C to the prompt in a flood: {took:?}");
-    assert!(took < Duration::from_secs(1), "took {took:?}");
+    let busy = before.max(busy());
+    eprintln!("Ctrl+C to the prompt in a flood: {took:?}, the machine {busy:.1} times as slow as alone");
+    assert!(took < Duration::from_secs(1).mul_f64(busy), "took {took:?}, the machine {busy:.1} times as slow as alone");
 }
 
 #[test]
@@ -114,7 +135,7 @@ fn shows(s: &serde_json::Value, text: &str) -> bool {
 fn a_program_that_asks_for_the_mouse_hears_clicks_drags_and_the_wheel() {
     let Some((rig, win)) = shell("mouse") else { return };
     mouse_app(&rig, &win, "\\e[?1002h\\e[?1006h");
-    let s = win.state().unwrap();
+    let s = win.now();
     let row = Win::lines(&s).iter().position(|l| l == "ready").unwrap() + 2;
     rig.point(Win::cell(&s, row, 4));
     rig.button(true);
@@ -122,14 +143,14 @@ fn a_program_that_asks_for_the_mouse_hears_clicks_drags_and_the_wheel() {
     rig.button(false);
     rig.wheel(60.0);
     win.until("press, drag, release, wheel", |s| shows(s, &format!("^[[<0;5;{0}M^[[<32;7;{0}M^[[<0;7;{0}m^[[<65;7;{0}M", row + 1)));
-    assert!(win.state().unwrap()["selection"].is_null(), "the program's, not a selection");
+    assert!(win.now()["selection"].is_null(), "the program's, not a selection");
 }
 
 #[test]
 fn shift_wheel_reaches_a_workbench_started_through_a_launcher() {
     let Some((rig, win)) = shell("slc-view-mouse") else { return };
     mouse_app(&rig, &win, "\\e[?1002h\\e[?1006h");
-    let s = win.state().unwrap();
+    let s = win.now();
     rig.point(Win::cell(&s, 2, 4));
     rig.key(key::SHIFT, true);
     rig.wheel(60.0);
@@ -142,7 +163,7 @@ fn shift_wheel_reaches_a_workbench_started_through_a_launcher() {
 fn a_drag_with_shift_selects_where_a_program_asked_for_the_mouse() {
     let Some((rig, win)) = shell("mouse-shift") else { return };
     mouse_app(&rig, &win, "\\e[?1002h\\e[?1006h");
-    let s = win.state().unwrap();
+    let s = win.now();
     rig.key(key::SHIFT, true);
     rig.point(Win::cell(&s, 0, 2));
     rig.button(true);
@@ -156,7 +177,7 @@ fn a_drag_with_shift_selects_where_a_program_asked_for_the_mouse() {
 fn a_tap_on_a_program_that_asks_for_the_mouse_is_a_click() {
     let Some((mut rig, win)) = shell("mtouch") else { return };
     mouse_app(&rig, &win, "\\e[?1000h\\e[?1006h");
-    let s = win.state().unwrap();
+    let s = win.now();
     let row = Win::lines(&s).iter().position(|l| l == "ready").unwrap() + 4;
     rig.tap(Win::cell(&s, row, 2));
     win.until("a click", |s| shows(s, &format!("^[[<0;3;{0}M^[[<0;3;{0}m", row + 1)));
@@ -166,13 +187,13 @@ fn a_tap_on_a_program_that_asks_for_the_mouse_is_a_click() {
 fn a_finger_drawn_over_a_program_that_asks_for_the_mouse_is_the_wheel() {
     let Some((mut rig, win)) = shell("mtouch-wheel") else { return };
     mouse_app(&rig, &win, "\\e[?1000h\\e[?1006h");
-    let s = win.state().unwrap();
+    let s = win.now();
     let row = Win::lines(&s).iter().position(|l| l == "ready").unwrap() + 4;
     let (x, y) = Win::cell(&s, row, 10);
     let drag: Vec<(f64, f64)> = (0..=10).map(|i| (x, y - 6.0 * i as f64)).collect();
     rig.touch(&[&drag], 30, true);
     win.until("the wheel, down as the finger goes up", |s| shows(s, "^[[<65;11;"));
-    assert_eq!(win.state().unwrap()["offset"], 0, "no scrolling of its own");
+    assert_eq!(win.now()["offset"], 0, "no scrolling of its own");
 }
 
 #[test]
@@ -199,7 +220,7 @@ fn a_captured_image_command_offers_a_thumbnail_without_typing_or_drawing_in_the_
     assert!(subline_terminal_proto::paths::picture_child(&dir).is_none());
     marker.as_file().try_lock_shared().unwrap();
     offer(203, "two.webp");
-    let state = win.state().unwrap();
+    let state = win.now();
     assert_eq!(state["picture_cells"], 0);
     assert!(Win::at_prompt(&state));
     rig.shot("captured-image");
