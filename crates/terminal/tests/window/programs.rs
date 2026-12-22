@@ -21,16 +21,37 @@ fn ctrl_c_stops_a_flood_soon_on_a_big_display() {
     flood(&rig, &win);
 }
 
+/// How many times longer than on a machine with nothing else to do some work takes now: what a
+/// thread waits for a tenth of a second of its own CPU time, against that tenth.
+fn busy() -> f64 {
+    let ran = || {
+        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // Safety: the clock is written into a timespec of this function's.
+        assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) }, 0);
+        Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+    };
+    let work = Duration::from_millis(100);
+    let (since, before) = (Instant::now(), ran());
+    while ran() - before < work {
+        std::hint::spin_loop();
+    }
+    since.elapsed().div_duration_f64(work).max(1.0)
+}
+
+/// The flood may keep Ctrl+C waiting for a second at most, on a machine that is not busy with
+/// other things: on one that is, all that takes part waits for its turns as well.
 fn flood(rig: &Rig, win: &Win) {
     rig.type_text("yes\n");
     win.until("the flood", |s| Win::lines(s).iter().filter(|l| *l == "y").count() > 20);
     win.until("the flood going on", |s| s["history"].as_u64() >= Some(5000));
+    let before = busy();
     let t = Instant::now();
     rig.chord(&[key::CTRL, key::C]);
     win.until("the prompt", Win::at_prompt);
     let took = t.elapsed();
-    eprintln!("Ctrl+C to the prompt in a flood: {took:?}");
-    assert!(took < Duration::from_secs(1), "took {took:?}");
+    let busy = before.max(busy());
+    eprintln!("Ctrl+C to the prompt in a flood: {took:?}, the machine {busy:.1} times as slow as alone");
+    assert!(took < Duration::from_secs(1).mul_f64(busy), "took {took:?}, the machine {busy:.1} times as slow as alone");
 }
 
 #[test]

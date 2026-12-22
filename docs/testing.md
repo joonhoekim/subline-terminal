@@ -84,6 +84,7 @@ Without nextest they are run on NixOS with `nix develop -c cargo test`. The deve
 - A test runs beside others. Folders, sockets and names are each process's own, and no test depends on being quick.
 - Pixels are not compared. A screenshot is only checked for not being empty.
 - To end a test's process, find it by that process's environment (`XDG_RUNTIME_DIR`, `SUBLINE_TERMINAL_SOCKET`). Finding it by name and ending it (`pkill -f`) can end the calling shell or the daemon in use as well.
+- A time limit on what the program does is compared with what the same machine takes at that moment for the same work without the load tested, or is far above it.
 - A test skipped because its environment is missing prints to stderr why it is skipped (`skipped: no $OLD_BUILD` and the like). A skipped test counts as passed.
 - What the tests share (waiting, temporary folders, installing a new version, a daemon for each test and its client, a stub daemon that passes for a daemon of another protocol) is in `crates/testkit`, once only.
 
