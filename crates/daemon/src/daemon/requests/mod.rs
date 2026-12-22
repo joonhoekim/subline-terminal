@@ -21,7 +21,10 @@ impl Daemon {
             Request::HotRestart { program } => self.hot_restart_into(client, program),
 
             Request::Environment(vars) => self.environment(client, &vars),
-            Request::List => self.reply(client, Notice::Sessions(self.list())),
+            Request::List => {
+                self.look_at_agents();
+                self.reply(client, Notice::Sessions(self.list()));
+            }
             Request::Subscribe => self.subscribe(client),
             Request::Events => self.take_events(client),
             Request::RedrawPrompts => self.redraw_prompts(client),

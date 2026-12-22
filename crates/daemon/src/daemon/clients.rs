@@ -114,6 +114,8 @@ pub(super) struct Client {
     pub(super) feed: Feed,
     /// Milliseconds since the Unix epoch it last typed into its session or was given the keys.
     pub(super) used_ms: u64,
+    /// Its process, where the system tells.
+    pub(super) pid: Option<u32>,
 }
 
 impl Client {
@@ -142,9 +144,10 @@ impl Client {
 }
 
 impl Daemon {
-    /// A client connected, whose notices go to `out`, which is held to a pace once `paced`.
-    pub(crate) fn connect(&mut self, client: ClientId, out: mpsc::Sender<Notice>, paced: Arc<AtomicBool>) {
+    /// A client connected, process `pid`, whose notices go to `out`, which is held to a pace once `paced`.
+    pub(crate) fn connect(&mut self, client: ClientId, pid: Option<u32>, out: mpsc::Sender<Notice>, paced: Arc<AtomicBool>) {
         let c = Client {
+            pid,
             out,
             session: None,
             view: Viewport::default(),

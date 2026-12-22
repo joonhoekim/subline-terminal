@@ -125,13 +125,13 @@ impl Session {
         }
     }
 
-    /// What its program tells of itself ([`proto::Act::SetStatus`]).
-    pub(crate) fn told(&mut self, told: proto::Told) {
+    /// What its program tells of itself ([`proto::Act::SetStatus`]) through process `pid`.
+    pub(crate) fn told(&mut self, told: proto::Told, pid: Option<u32>) {
         let proto::Told { status, by, dir, agent, taken } = told;
         self.program.tell(status, by, dir);
         if by == proto::Teller::Hook {
             self.hook_ms = Some(now_ms());
-            self.program.hook_told(taken);
+            self.program.hook_told(taken, pid);
         }
         if let Some((transcript, resume)) = agent.filter(|(t, r)| t.is_some() || r.is_some()) {
             let cwd = self.program.dir.as_ref().map(|(d, _)| d.clone()).or_else(|| self.folder().map(|p| p.to_string_lossy().into_owned()));
@@ -325,6 +325,7 @@ impl Session {
             draft: self.program.draft.saved(self.program.front.group),
             muted: self.muted,
             out_of_memory: self.program.out_of_memory,
+            agent: self.program.agent.clone(),
             program: self.program.saved(),
         }
     }
@@ -353,6 +354,7 @@ impl Session {
             draft,
             muted,
             out_of_memory,
+            agent,
         } = saved;
         let SavedTold { dir, said_ms, by, hook_ms, agents } = told;
         let id = SessionId(id);
@@ -361,6 +363,7 @@ impl Session {
         (program.dir, program.said_ms, program.told_by) = (dir, said_ms, (teller, by.1));
         program.out_of_memory = out_of_memory;
         program.taken = taken;
+        (program.taken, program.agent) = (taken, agent);
         if let Some(draft) = draft {
             program.draft = Draft::taken_over(&draft);
             // Another program that came in front since does not have it.

@@ -294,3 +294,65 @@ fn a_wait_sees_the_prompt_the_hook_told_of_since_the_mark() {
     assert_eq!(none.status.code(), Some(1));
     assert!(text(&none.stderr).contains("cannot be confirmed"), "{none:?}");
 }
+
+/// A script that runs `subline-terminal lock`, which stands for an agent: a program that is no
+/// shell. It tells of itself through the hook, once by a program of the user's, and ends once
+/// there is the file `end`.
+#[cfg(unix)]
+fn agent(daemon: &Daemon) -> PathBuf {
+    let path = daemon.dir.join("agent.sh");
+    let (slt, event) = (env!("CARGO_BIN_EXE_subline-terminal"), r#"{"hook_event_name":"Stop"}"#);
+    let unset: String = AGENT_TOOL_VARS.iter().map(|v| format!("unset {v}; ")).collect();
+    let end = daemon.dir.join("end");
+    let script = format!(
+        "{unset}unset CLAUDE_CODE_ENTRYPOINT\n\
+         exec {slt} lock agent-$$ -- sh -c 'echo '\\''{event}'\\'' > event-$$; {slt} lock hook-$$ -- {slt} hook claude < event-$$; until [ -e {} ]; do sleep 0.05; done'",
+        end.display()
+    );
+    crate::helpers::program(&path, &script);
+    path
+}
+
+/// What the program of session `name` told, as `ls --json` has it.
+#[cfg(unix)]
+fn told(daemon: &Daemon, name: &str) -> Option<String> {
+    listed(daemon, name)["status"]["state"].as_str().map(str::to_owned)
+}
+
+#[cfg(unix)]
+#[test]
+fn what_an_agent_told_goes_with_it_when_its_wrapper_goes_on_in_front() {
+    use subline_terminal_testkit::wait;
+    let daemon = start("hook-wrapped");
+    let agent = agent(&daemon);
+    for (name, then) in [("shell", "exec sh -i"), ("script", "read -r answer")] {
+        let script = format!("cd {}; {}; echo over; {then}", daemon.dir.display(), agent.display());
+        said(&mut daemon.cli(&["run", "-d", "--name", name, "--", "sh", "-c", &script])).unwrap();
+        wait("the agent to tell", || told(&daemon, name).filter(|s| s == "done"));
+    }
+    // The hooks are over, and the agents go on through a hot restart.
+    crate::helpers::hot_restart(&daemon);
+    assert_eq!(["shell", "script"].map(|name| told(&daemon, name)), [Some("done".into()), Some("done".into())]);
+    std::fs::write(daemon.dir.join("end"), "").unwrap();
+    for name in ["shell", "script"] {
+        wait("what it told to go", || told(&daemon, name).is_none().then_some(()));
+        assert!(listed(&daemon, name)["ended"].is_null(), "its session goes on");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn what_an_agent_in_the_background_told_goes_with_it_though_nothing_is_written() {
+    use subline_terminal_testkit::wait;
+    let daemon = start("hook-background");
+    let agent = agent(&daemon);
+    said(&mut daemon.cli(&["new", "-d", "back"])).unwrap();
+    let line = format!("cd {}; {} & true", daemon.dir.display(), agent.display());
+    said(&mut daemon.cli(&["send", "back", &line, "--enter", "--now"])).unwrap();
+    wait("the agent to tell", || told(&daemon, "back").filter(|s| s == "done"));
+    said(&mut daemon.cli(&["send", "back", "echo at the pro''mpt", "--enter", "--now"])).unwrap();
+    crate::helpers::shows(&daemon, "back", "at the prompt");
+    assert_eq!(told(&daemon, "back").as_deref(), Some("done"), "it still runs");
+    std::fs::write(daemon.dir.join("end"), "").unwrap();
+    wait("what it told to go", || told(&daemon, "back").is_none().then_some(()));
+}

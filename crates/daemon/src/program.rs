@@ -25,7 +25,7 @@ use subline_terminal_proto::{self as proto, Size, Status, settings::HISTORY};
 #[cfg(unix)]
 use crate::hot_restart::{SavedLife, SavedPictures, SavedProgram};
 use crate::{
-    answers,
+    agent, answers,
     draft::Draft,
     dump,
     event_loop::{EventLoop, EventLoopSender, State as LoopState},
@@ -124,6 +124,8 @@ pub(crate) struct Program {
     pub(crate) status: Option<(Status, i32)>,
     /// What told the status, and when its state became what it is.
     pub(crate) told_by: (proto::Teller, u64),
+    /// The agent whose hook told of it last, as far as it is known ([`agent::above`]).
+    pub(crate) agent: Vec<agent::Process>,
     /// When a hook last told that it took a prompt (0: a hook told of it, and of no prompt
     /// yet), and the process group in front then.
     pub(crate) taken: Option<(u64, i32)>,
@@ -256,6 +258,7 @@ impl Program {
             front: Front::default(),
             status: None,
             told_by: (proto::Teller::Command, 0),
+            agent: Vec::new(),
             taken: None,
             reports_waiting: false,
             dir: None,
@@ -427,6 +430,7 @@ impl Program {
         self.life = Life::Ended(code);
         feed(&mut self.term.lock(), b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1004l\x1b[?2004l");
         (self.status, self.progress, self.notes, self.dir) = (None, None, Notes::default(), None);
+        self.agent.clear();
     }
 
     /// Ends it for good, its PTY hung up; the thread that waits the program out, when one does.
@@ -479,12 +483,28 @@ impl Program {
         bytes
     }
 
-    /// Looks at who is in front again: whether another program is.
+    /// Looks at who is in front again: whether another program is, or the agent that told of
+    /// itself ended.
     pub(crate) fn look_in_front(&mut self) -> bool {
-        match self.process() {
+        let ended = self.agent_ended();
+        let front = match self.process() {
             Some((pid, fd)) => self.in_front_now(pty::front_group(fd), pid),
             None => false,
+        };
+        front || ended
+    }
+
+    /// Whether the agent that told of itself has ended since. What was told while it ran goes
+    /// with it, also when its process group is still in front.
+    pub(crate) fn agent_ended(&mut self) -> bool {
+        if self.agent.is_empty() || agent::any_runs(&self.agent) {
+            return false;
         }
+        self.agent.clear();
+        self.reports_waiting = false;
+        self.notes = Notes::default();
+        (self.status, self.taken, self.dir, self.said, self.progress) = (None, None, None, None, None);
+        true
     }
 
     /// Process group `group` is in front now: whether another program is than was. What the
@@ -500,6 +520,7 @@ impl Program {
                 self.draft = Draft::default();
             }
             self.reports_waiting = false;
+            self.agent.clear();
             self.taken = self.taken.filter(|(_, g)| *g == group);
             let status_gone = self.status.take_if(|(_, g)| *g != group).is_some();
             if self.status.is_none() {
@@ -527,9 +548,10 @@ impl Program {
         self.set_status(status, by);
     }
 
-    /// A hook told of it, just after [`Program::tell`]: that it took a prompt, or of another
-    /// thing.
-    pub(crate) fn hook_told(&mut self, taken: bool) {
+    /// The hook `pid` told of it, just after [`Program::tell`]: that it took a prompt, or of
+    /// another thing.
+    pub(crate) fn hook_told(&mut self, taken: bool, pid: Option<u32>) {
+        self.agent = pid.zip(self.process()).map(|(pid, (own, _))| agent::above(pid, own)).unwrap_or_default();
         let before = self.taken.map_or(0, |(ms, _)| ms);
         self.taken = Some((if taken { now_ms() } else { before }, self.front.group));
     }

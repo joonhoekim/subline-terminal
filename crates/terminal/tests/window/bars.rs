@@ -63,7 +63,14 @@ fn a_theme_tapped_in_the_command_palette_is_written_to_the_settings() {
     rig.chord(&[key::CTRL, key::SHIFT, key::P]);
     win.until("the palette", |s| !s["palette"].is_null());
     rig.type_text("dracula");
-    let s = win.until("the theme found", |s| s["palette"][1].as_array().and_then(|r| r.last()).is_some_and(|w| w == "dracula"));
+    // All of the word is typed, and the rows are drawn where they stay: down to the line.
+    let s = win.until("the theme found", |s| {
+        let (at, rows) = (&s["palette"][3], s["palette"][1].as_array().map_or(0, Vec::len));
+        s["palette"][0] == "dracula"
+            && rows > 0
+            && s["palette"][1][rows - 1] == "dracula"
+            && (f(&at[1]) + f(&at[3]) * rows as f64 - f(&s["context"][1][1])).abs() < 0.5
+    });
     rig.shot("palette");
     let at = &s["palette"][3];
     let rows = s["palette"][1].as_array().unwrap().len() as f64;
