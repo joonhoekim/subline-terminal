@@ -126,13 +126,12 @@ fn a_client_attached_as_bytes_goes_on_with_the_respawned_program() {
     w.send(Request::Input(b"echo the-old-one\n".to_vec()));
     w.until_text("the-old-one");
     let mut out = Outside::attach(&daemon, "pane", SIZE, None);
-    out.until_like("the dump", &w.screen.clone().unwrap().text());
+    out.until_like("the dump", &mut w, |s| s.text().iter().any(|l| l == "the-old-one"));
     let mut cli = daemon.client();
     respawn(&mut cli, "pane", &["sh", "-c", "echo the-new-one; exec sh"]);
     w.until_text("the-new-one");
     w.send(Request::Input(b"echo typed-$((6*7))\n".to_vec()));
-    w.until_text("typed-42");
-    out.until_like("the new program's screen", &w.screen.clone().unwrap().text());
+    out.until_like("the new program's screen", &mut w, |s| s.text().iter().any(|l| l == "typed-42"));
     assert!(!out.text().iter().any(|l| l.contains("the-old-one")), "{:?}", out.text());
     assert_eq!(out.take(Duration::from_millis(100)), None, "the old program's end untold");
 }

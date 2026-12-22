@@ -31,6 +31,7 @@ impl Daemon {
             Request::Layout { ticket, result } => self.laid_out(client, ticket, result),
 
             Request::New { name, size, cwd, command } => self.new_session(client, name, size, cwd, command),
+            Request::Make { name, size, cwd, command } => self.make_session(client, name, size, cwd, command),
             Request::Attach { name, size } => match self.by_name(&name) {
                 Some(id) => self.attach(client, id, size, Feed::Screens),
                 None => self.no_session(client, &name),

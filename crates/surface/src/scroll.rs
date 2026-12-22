@@ -69,6 +69,9 @@ const SPRING: f64 = 16.0;
 const RESIST: f64 = 0.35;
 /// Below this speed (pixels a second) a slide stops.
 const REST: f64 = 12.0;
+/// The longest step the motion is worked out in, seconds. Worked out in steps longer than
+/// 1/(2·[`SPRING`]) the spring swings past its end instead of coming to rest there.
+const STEP: f64 = 0.008;
 
 /// A scroll offset with inertia and a spring at either end.
 #[derive(Debug)]
@@ -135,11 +138,25 @@ impl Scroller {
         *self = Self::default();
     }
 
-    /// Moves on to `now`; false once at rest.
+    /// Moves on to `now`; false once at rest. However far apart the frames are, it goes the
+    /// same way.
     pub fn step(&mut self, max: f64, now: Instant) -> bool {
         let Some(last) = self.moving else { return false };
-        let dt = now.duration_since(last).as_secs_f64().min(0.05);
+        let time = now.duration_since(last).as_secs_f64().min(0.05);
         self.moving = Some(now);
+        let steps = (time / STEP).ceil().max(1.0);
+        for _ in 0..steps as u32 {
+            if !self.advance(max, time / steps) {
+                self.velocity = 0.0;
+                self.moving = None;
+                break;
+            }
+        }
+        self.moving.is_some()
+    }
+
+    /// Moves on by `dt` seconds, at most [`STEP`]; false once at rest.
+    fn advance(&mut self, max: f64, dt: f64) -> bool {
         let bound = self.px.clamp(0.0, max);
         if self.px != bound {
             let x = self.px - bound;
@@ -148,18 +165,13 @@ impl Scroller {
             self.px += self.velocity * dt;
             if (self.px - bound).abs() < 0.5 && self.velocity.abs() < REST {
                 self.px = bound;
-                self.velocity = 0.0;
-                self.moving = None;
+                return false;
             }
-        } else {
-            self.velocity *= (-FRICTION * dt).exp();
-            self.px += self.velocity * dt;
-            if self.velocity.abs() < REST && self.px == self.px.clamp(0.0, max) {
-                self.velocity = 0.0;
-                self.moving = None;
-            }
+            return true;
         }
-        self.moving.is_some()
+        self.velocity *= (-FRICTION * dt).exp();
+        self.px += self.velocity * dt;
+        self.velocity.abs() >= REST || self.px != self.px.clamp(0.0, max)
     }
 }
 
@@ -297,6 +309,30 @@ mod tests {
         s.release(0.4, t + Duration::from_millis(400));
         run(&mut s, 500.0, t + Duration::from_millis(400));
         assert_eq!(s.px, 0.0);
+    }
+
+    #[test]
+    fn thrown_past_the_top_it_comes_to_rest_there_however_far_apart_the_frames_are() {
+        for apart in [4, 8, 16, 33, 50, 200] {
+            let mut s = Scroller::default();
+            let mut now = Instant::now();
+            for i in 1..=10 {
+                s.drag(40.0, 630.0, 0.008 * i as f64);
+            }
+            s.release(0.088, now);
+            let mut highest = s.px;
+            for _ in 0..4000 {
+                now += Duration::from_millis(apart);
+                let moving = s.step(630.0, now);
+                assert!(s.px >= highest.min(630.0), "{apart} ms: back from the top to {}", s.px);
+                highest = highest.max(s.px);
+                if !moving {
+                    break;
+                }
+            }
+            assert!(highest > 630.0, "{apart} ms: thrown past it");
+            assert_eq!((s.px, s.is_moving()), (630.0, false), "{apart} ms");
+        }
     }
 
     #[test]
