@@ -331,13 +331,21 @@ impl View {
         }
         let on = self.finger_pane(f);
         let hmax = self.max_hscroll_of(on);
+        let workbench = self.slc_pane(on) && self.panes.all[&on].screen.as_ref().is_some_and(|s| s.modes.mouse);
         let Some(f) = self.touch.finger.as_mut().filter(|f| f.moved) else { return };
         let (dx, dy) = (position.0 - f.last.0, position.1 - f.last.1);
         f.last = position;
         if self.panes.all[&on].magnified != 1.0 {
             return self.pan_drag(on, (dx, dy), time);
         }
-        let sideways = *f.sideways.get_or_insert_with(|| hmax > 0.0 && (position.0 - f.start.0).abs() > (position.1 - f.start.1).abs());
+        let sideways = *f.sideways.get_or_insert_with(|| (hmax > 0.0 || workbench) && (position.0 - f.start.0).abs() > (position.1 - f.start.1).abs());
+        if workbench && (sideways || self.modifiers.shift) {
+            // The trackpad sends deltas, so target the pane under the pointer at the start.
+            let start = f.start;
+            let lines = self.wheel_lines(if sideways { -dx } else { -dy }, 0);
+            self.slc_horizontal_wheel(on, start, lines);
+            return;
+        }
         let (s, t) = (self.shared.scale, time as f64 / 1000.0);
         if sideways {
             // Along the long lines, as the finger first went: following it, sliding on.

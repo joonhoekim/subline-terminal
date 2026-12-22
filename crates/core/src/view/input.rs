@@ -185,6 +185,9 @@ impl View {
     /// panes. Elsewhere a single pane needs direction keys only for the session list.
     pub(super) fn takes(&self, action: bindings::Action) -> bool {
         use bindings::Action;
+        if action == Action::ToggleWrap && self.slc_pane(self.panes.focus) {
+            return self.keys_to() == KeysTo::Session;
+        }
         if self.slc_mode() {
             return matches!(
                 action,

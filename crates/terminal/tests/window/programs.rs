@@ -114,6 +114,19 @@ fn a_program_that_asks_for_the_mouse_hears_clicks_drags_and_the_wheel() {
 }
 
 #[test]
+fn shift_wheel_reaches_a_workbench_started_through_a_launcher() {
+    let Some((rig, win)) = shell("slc-view-mouse") else { return };
+    mouse_app(&rig, &win, "\\e[?1002h\\e[?1006h");
+    let s = win.state().unwrap();
+    rig.point(Win::cell(&s, 2, 4));
+    rig.key(key::SHIFT, true);
+    rig.wheel(60.0);
+    rig.wheel(-60.0);
+    rig.key(key::SHIFT, false);
+    win.until("shift and both wheel directions", |s| shows(s, "^[[<69;5;3M") && shows(s, "^[[<68;5;3M"));
+}
+
+#[test]
 fn a_drag_with_shift_selects_where_a_program_asked_for_the_mouse() {
     let Some((rig, win)) = shell("mouse-shift") else { return };
     mouse_app(&rig, &win, "\\e[?1002h\\e[?1006h");

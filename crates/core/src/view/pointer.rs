@@ -593,6 +593,13 @@ impl View {
             return;
         }
         let id = self.pane_under(position).unwrap_or(self.panes.focus);
+        let sideways = horizontal.abs() > vertical.abs();
+        if (sideways || self.modifiers.shift) && self.slc_pane(id) {
+            let lines = if sideways { self.wheel_lines(horizontal, 0) } else { self.wheel_lines(vertical, discrete) };
+            if self.slc_horizontal_wheel(id, position, lines) {
+                return;
+            }
+        }
         let max = self.max_hscroll_of(id);
         if max > 0.0 && (horizontal != 0.0 || self.modifiers.shift) {
             // Sideways, or Shift and the wheel, along the long lines.
@@ -605,6 +612,23 @@ impl View {
         }
         let lines = self.wheel_lines(vertical, discrete);
         self.scroll(id, lines, position);
+    }
+
+    /// Both a sideways gesture and Shift with the wheel reach the workbench as Shift and a
+    /// wheel button. Keep partial steps separate so a change of axis cannot scroll the other way.
+    pub(super) fn slc_horizontal_wheel(&mut self, id: PaneId, at: (f64, f64), lines: f64) -> bool {
+        let Some(cell) = self.mouse_at(id, at) else { return false };
+        let Some(pane) = self.panes.all.get_mut(&id) else { return false };
+        let Some(modes) = pane.screen.as_ref().map(|s| s.modes).filter(|m| m.mouse) else { return false };
+        let mods = mouse::Mods { shift: true, alt: self.modifiers.alt, ctrl: self.modifiers.ctrl };
+        if let mouse::Wheel::Report(button, count) = mouse::wheel(&modes, false, &mut pane.horizontal_wheel, lines)
+            && let Some(bytes) = mouse::encode(button, mouse::Event::Press, cell, mods, &modes)
+        {
+            for _ in 0..count {
+                pane.send(Request::Input(bytes.clone()));
+            }
+        }
+        true
     }
 
     /// What the wheel moved, in lines: three a notch, else its pixels in rows.

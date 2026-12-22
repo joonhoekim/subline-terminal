@@ -317,6 +317,8 @@ Find looks row by row through the whole scrollback and screen. When the words to
 
 While long lines are unwrapped (Ctrl+Shift+G) scrolling goes sideways: a finger (the axis is fixed to the direction it first went), Shift+wheel, a horizontal wheel. While typing it follows the cursor, and while finding it follows the match. While moved sideways, a horizontal scrollbar shows at the bottom and can be dragged. With `wrap = false` a window opens unwrapped. Lines the program split itself and full-screen programs are not unwrapped, and a line longer than 2000 cells is cut.
 
+In slc the workbench receives Ctrl+Shift+G, Shift+wheel and horizontal wheel gestures. Use them to toggle word wrap and scroll sideways in a file preview.
+
 Ctrl+letter is the program's key, so the terminal's actions are on Ctrl+Shift. Only the text size's +, − and 0 also work with Ctrl alone.
 
 The terminal displays Kitty graphics, Sixel and iTerm2 inline files. Try `chafa -f kitty`, `chafa -f sixels` or `chafa -f iterm` with a picture. Animated files show their first frame.

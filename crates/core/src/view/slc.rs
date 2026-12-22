@@ -134,7 +134,11 @@ impl View {
     /// A workbench opened with the button or run as a program in a shell.
     pub(super) fn slc_pane(&self, id: PaneId) -> bool {
         let program = self.info_of(id).and_then(|s| s.program.as_deref());
-        self.showing_slc() || matches!(program.and_then(|p| p.rsplit(['/', '\\']).next()), Some("slc" | "subline-code" | "slc.exe" | "subline-code.exe"))
+        // A launcher such as env can remain the reported program after exec.
+        // Use the same reserved session prefix that slc uses to identify workbenches.
+        self.showing_slc()
+            || self.panes.all[&id].name.starts_with("slc-view-")
+            || matches!(program.and_then(|p| p.rsplit(['/', '\\']).next()), Some("slc" | "subline-code" | "slc.exe" | "subline-code.exe"))
     }
 
     /// The workbench owns the whole window, including while its attachment is pending.

@@ -113,6 +113,8 @@ pub(super) struct Pane {
     pub(super) panner: [scroll::Scroller; 2],
     /// The wheel's leftover on a full-screen program.
     pub(super) wheel: f64,
+    /// Partial steps along the workbench's horizontal axis.
+    pub(super) horizontal_wheel: f64,
     pub(super) selection: Option<selection::Selection>,
     /// Selecting with the keys: its cursor and where selecting began.
     pub(super) select: Option<select::Select>,
@@ -174,6 +176,7 @@ impl Pane {
             sharp: false,
             panner: Default::default(),
             wheel: 0.0,
+            horizontal_wheel: 0.0,
             selection: None,
             select: None,
             select_cut: None,

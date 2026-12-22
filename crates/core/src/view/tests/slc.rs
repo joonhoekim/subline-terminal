@@ -293,6 +293,59 @@ fn slc_refuses_a_request_to_add_a_terminal_pane_beside_it() {
 }
 
 #[test]
+fn the_wrap_key_reaches_the_workbench_without_changing_the_terminal() {
+    let mut rig = local();
+    let name = start(&mut rig);
+    rig.notice(Notice::Attached { name });
+    rig.notice(Notice::Screen(screen(&["workspace"], Modes::default())));
+    rig.drain();
+    assert!(rig.view.takes_key(Keysym::G, &ctrl_shift()));
+    rig.hold(ctrl_shift());
+    rig.key(&key('G'));
+    assert_eq!(rig.inputs(), [b"\x1b[103;6u".to_vec()]);
+    assert!(!rig.view.pane().unwrap);
+}
+
+#[test]
+fn a_shell_keeps_the_terminals_wrap_key_until_it_runs_slc() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["body"], Modes::default());
+    rig.hold(ctrl_shift());
+    rig.key(&key('G'));
+    assert!(rig.requests().contains(&Request::Unwrap(true)));
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { program: Some("/bin/slc".into()), ..info("s") }]));
+    rig.key(&key('G'));
+    assert_eq!(rig.inputs(), [b"\x1b[103;6u".to_vec()]);
+    assert!(rig.view.pane().unwrap);
+}
+
+#[test]
+fn sideways_gestures_and_shift_wheel_reach_the_workbench_on_their_own_axis() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["tabs", "body"], Modes { mouse: true, sgr_mouse: true, ..Modes::default() });
+    let at = (100.0, 28.0);
+    let left = Pointer::Axis { horizontal: 0.0, vertical: 0.0, discrete: -1 };
+    rig.hold(Modifiers { shift: true, ..Modifiers::default() });
+    rig.pointer(at, left);
+    assert!(rig.inputs().is_empty());
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { program: Some("subline-code".into()), ..info("s") }]));
+    rig.pointer(at, left);
+    let inputs = rig.inputs();
+    assert_eq!(inputs.len(), 3);
+    assert!(inputs.iter().all(|bytes| bytes.starts_with(b"\x1b[<68;")));
+    rig.hold(Modifiers::default());
+    let half = rig.view.shared.fonts.cell_height as f64 / rig.view.shared.scale / 2.0;
+    let right = Pointer::Axis { horizontal: half, vertical: 0.0, discrete: 0 };
+    rig.pointer(at, right);
+    rig.pointer(at, Pointer::Axis { horizontal: 0.0, vertical: half, discrete: 0 });
+    assert!(rig.inputs().is_empty());
+    rig.pointer(at, right);
+    assert!(rig.inputs()[0].starts_with(b"\x1b[<69;"));
+    rig.pointer(at, Pointer::Axis { horizontal: 0.0, vertical: half, discrete: 0 });
+    assert!(rig.inputs()[0].starts_with(b"\x1b[<65;"));
+}
+
+#[test]
 fn shift_click_reaches_only_the_workbench_tab_row() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["tabs", "body"], Modes { mouse: true, sgr_mouse: true, ..Modes::default() });
@@ -308,4 +361,24 @@ fn shift_click_reaches_only_the_workbench_tab_row() {
     let inputs = rig.inputs();
     assert_eq!(inputs.len(), 2);
     assert!(inputs.iter().all(|bytes| bytes.starts_with(b"\x1b[<4;")));
+}
+
+#[test]
+fn a_workbench_behind_a_launcher_keeps_shift_wheel_and_trackpad_input() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.attached(&["tabs", "body"], Modes { mouse: true, sgr_mouse: true, ..Modes::default() });
+    let name = "slc-view-reading";
+    rig.view.panes.all.get_mut(&rig.view.panes.focus).unwrap().name = name.into();
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { program: Some("env".into()), ..info(name) }]));
+    let at = (100.0, 28.0);
+    rig.hold(Modifiers { shift: true, ..Modifiers::default() });
+    rig.pointer(at, Pointer::Axis { horizontal: 0.0, vertical: 0.0, discrete: 1 });
+    let reports = rig.inputs();
+    assert_eq!(reports.len(), 3);
+    assert!(reports.iter().all(|b| b.starts_with(b"\x1b[<69;")));
+    rig.hold(Modifiers::default());
+    rig.view.pan_begin(at);
+    rig.view.pan_by((60.0, -1.0), 10);
+    rig.view.pan_end(20);
+    assert!(rig.inputs()[0].starts_with(b"\x1b[<68;"));
 }

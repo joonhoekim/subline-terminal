@@ -19,6 +19,8 @@ impl View {
             Action::SelectMode => self.toggle_select(),
             Action::Hints => self.show_hints(),
             Action::Find => self.toggle_find(),
+            // The workbench wraps its own text. CSI u distinguishes Ctrl+Shift+G from Ctrl+G.
+            Action::ToggleWrap if self.slc_pane(self.panes.focus) => self.typed(b"\x1b[103;6u".to_vec()),
             Action::ToggleWrap => self.set_unwrap(!self.pane().unwrap),
 
             Action::FontBigger => self.set_font_size(self.font_size + FONT_STEP),

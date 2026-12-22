@@ -38,6 +38,7 @@ A press of the pointer and a tap of a finger are taken by the first of the follo
 - A press, a drag, letting go and the wheel are sent to a program that wants the mouse (modes 1000, 1002 and 1003, SGR 1006 and the old format). Movement without a button is sent only to a program that turned 1003 on. Alt and Ctrl are sent along.
 - The position is sent in cells. When the program turned SGR pixels (1016) on, it is sent in pixels.
 - Shift+left click on the first row of slc goes to the workbench so it can select a range of tabs. On the other rows Shift still selects terminal text.
+- For mouse input and Ctrl+Shift+G, the window also recognises a workbench by its reserved `slc-view-` session prefix. A launcher such as `env` may still be the reported program. Shift+wheel and sideways trackpad gestures over the workbench send Shift with wheel buttons 4 and 5 at the pointer.
 - The old format cannot send a position past 223 cells. An event at such a position is not sent.
 - When the program does not want the mouse and is full screen (alt screen), the wheel goes as the up and down arrow keys. When the program neither wants the mouse nor is full screen, the wheel scrolls the scrollback.
 - The wheel goes to the pane under the pointer. One step is three rows.
