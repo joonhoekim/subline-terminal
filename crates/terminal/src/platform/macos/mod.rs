@@ -378,7 +378,7 @@ impl App {
         match there {
             Some(there) => {
                 if let Some(w) = self.windows.get_mut(&there) {
-                    w.view.notification_clicked(session.map(|(id, _)| id), None);
+                    w.view.notification_clicked(session, None);
                 }
                 self.apply(there);
             }

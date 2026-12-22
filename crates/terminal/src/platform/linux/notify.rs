@@ -30,14 +30,14 @@ const KEPT: usize = 256;
 
 /// A click on a notification.
 pub struct Click {
-    pub session: Option<SessionId>,
+    pub session: Option<(SessionId, String)>,
     pub token: Option<String>,
 }
 
 struct Post {
     title: String,
     body: String,
-    session: Option<SessionId>,
+    session: Option<(SessionId, String)>,
 }
 
 /// Puts the window's notifications up in a thread of its own, which starts at the first.
@@ -52,7 +52,7 @@ impl Notifier {
         Self { clicks, posts: None }
     }
 
-    pub fn post(&mut self, title: String, body: String, session: Option<SessionId>) {
+    pub fn post(&mut self, title: String, body: String, session: Option<(SessionId, String)>) {
         let posts = self.posts.get_or_insert_with(|| {
             let (posts, received) = channel();
             let clicks = self.clicks.clone();
@@ -76,6 +76,8 @@ fn put_up(posts: Receiver<Post>, clicks: &calloop::channel::Sender<Click>) {
                 eprintln!("subline-terminal: the notification service does not answer");
                 continue;
             }
+            // It refused this one (too many at once, for one): the connection is as good as before.
+            Some(Err(zbus::Error::MethodError(..))) => {}
             // Asked for anew at the next.
             Some(Err(_)) => service = None,
             None => {}
@@ -90,7 +92,7 @@ fn put_up(posts: Receiver<Post>, clicks: &calloop::channel::Sender<Click>) {
 /// A notification put up, by its id.
 #[derive(Default)]
 struct Shown {
-    session: Option<SessionId>,
+    session: Option<(SessionId, String)>,
     /// Told just before the click it is for.
     token: Option<String>,
 }
@@ -136,7 +138,7 @@ impl Service {
         let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
         let told = ("subline-terminal", 0u32, "", post.title.as_str(), body.as_str(), actions, hints, -1i32);
         let id: u32 = self.bus.call_method(Some(SERVICE), PATH, Some(SERVICE), "Notify", &told)?.body().deserialize()?;
-        shown.insert(id, Shown { session: post.session, token: None });
+        shown.insert(id, Shown { session: post.session.clone(), token: None });
         while shown.len() > KEPT {
             shown.pop_first();
         }
@@ -159,7 +161,7 @@ fn heard(signal: &zbus::Message, shown: &AllShown) -> Option<Click> {
         "ActionInvoked" => {
             let (id, action): (u32, String) = body.deserialize().ok()?;
             let one = shown.get_mut(&id).filter(|_| action == "default")?;
-            Some(Click { session: one.session, token: one.token.take() })
+            Some(Click { session: one.session.clone(), token: one.token.take() })
         }
         "NotificationClosed" => {
             let (id, _why): (u32, u32) = body.deserialize().ok()?;

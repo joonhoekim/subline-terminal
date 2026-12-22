@@ -6,8 +6,9 @@ impl View {
     /// A notification of session `session` was clicked, or one of no session: the window that
     /// shows the session comes to the front with its pane focused, and with none a new one opens
     /// on it. `token` is the desktop's leave to come to the front.
-    pub fn notification_clicked(&mut self, session: Option<proto::SessionId>, token: Option<String>) {
-        let known = session.and_then(|id| self.sidebar.list.sessions.iter().find(|s| s.id == id)).map(|s| (s.id, s.name.clone()));
+    pub fn notification_clicked(&mut self, session: Option<(proto::SessionId, String)>, token: Option<String>) {
+        // By its name as well: a daemon started anew gives the numbers of the one before again.
+        let known = session.and_then(|(_, name)| self.told_of(&name));
         // Of no session, or of one gone since: the window it came from.
         let Some((id, name)) = known else {
             return self.shared.out.push(Effect::Activate(token));

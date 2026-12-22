@@ -6,7 +6,11 @@ use std::{
     collections::HashMap,
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+        mpsc::{Receiver, Sender, channel},
+    },
 };
 
 use subline_terminal_testkit::WITHIN;
@@ -28,11 +32,14 @@ struct Put {
 struct Service {
     puts: Sender<Put>,
     last: u32,
+    /// How many times a window connected and asked what the service can do.
+    asked: Arc<AtomicUsize>,
 }
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Service {
     fn get_capabilities(&self) -> Vec<String> {
+        self.asked.fetch_add(1, Ordering::Relaxed);
         ["actions", "body", "body-markup"].map(str::to_owned).to_vec()
     }
 
@@ -47,10 +54,13 @@ impl Service {
         actions: Vec<String>,
         _hints: HashMap<String, OwnedValue>,
         _timeout: i32,
-    ) -> u32 {
+    ) -> zbus::fdo::Result<u32> {
+        if body.contains("too many") {
+            return Err(zbus::fdo::Error::LimitsExceeded("too many at once".into()));
+        }
         self.last += 1;
         self.puts.send(Put { id: self.last, title, body, actions }).unwrap();
-        self.last
+        Ok(self.last)
     }
 
     #[zbus(signal)]
@@ -66,6 +76,7 @@ struct Desktop {
     address: String,
     service: connection::Connection,
     puts: Receiver<Put>,
+    asked: Arc<AtomicUsize>,
 }
 
 impl Desktop {
@@ -82,13 +93,14 @@ impl Desktop {
         let bus = Command::new(daemon).arg("--nofork").arg(format!("--config-file={}", config.display())).stdin(Stdio::null()).spawn().unwrap();
         let address = format!("unix:path={}", socket.display());
         let (sent, puts) = channel();
+        let asked = Arc::new(AtomicUsize::new(0));
         wait("the bus", || socket.exists().then_some(()));
         let service = wait("the service on the bus", || {
-            let service = Service { puts: sent.clone(), last: 0 };
+            let service = Service { puts: sent.clone(), last: 0, asked: asked.clone() };
             let built = connection::Builder::address(address.as_str()).unwrap().serve_at(PATH, service).unwrap();
             built.name("org.freedesktop.Notifications").unwrap().build().ok()
         });
-        Some(Self { bus, address, service, puts })
+        Some(Self { bus, address, service, puts, asked })
     }
 
     fn put(&self) -> Put {
@@ -155,4 +167,20 @@ fn a_click_on_the_notification_of_a_session_no_window_shows_opens_one_on_it() {
     let token = token(&rig);
     desktop.click(&put, &token);
     wait("a window on it", || rig.cli(&["ls"]).lines().any(|l| l.contains("away") && l.contains("attached")).then_some(()));
+}
+
+#[test]
+fn a_notification_the_service_refuses_is_put_up_another_way_and_the_next_on_the_same_connection() {
+    let Some(mut rig) = Rig::start("refused") else { return };
+    let Some(desktop) = Desktop::start(&rig) else { return };
+    let win = open(&mut rig, &desktop, "first");
+    rig.cli(&["new", "-d", "away"]);
+    for i in 0..3 {
+        rig.cli(&["send", "away", &format!("printf '\\033]9;too many {i}\\007'\r")]);
+        wait("put up with notify-send", || std::fs::read_to_string(rig.dir.join("notified")).ok().filter(|n| n.contains(&format!("too many {i}"))));
+    }
+    rig.cli(&["send", "away", "printf '\\033]9;taken\\007'\r"]);
+    assert_eq!(desktop.put().body, "taken");
+    assert_eq!(desktop.asked.load(Ordering::Relaxed), 1, "connected once");
+    drop(win);
 }

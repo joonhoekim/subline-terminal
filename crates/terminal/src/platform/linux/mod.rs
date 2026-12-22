@@ -173,7 +173,7 @@ impl App {
             },
             Effect::Open(target) => open::open(target),
             Effect::Run { setting, words } => open_with(&mut self.view, setting, &words),
-            Effect::Notify { title, body, session } => self.notifier.post(title, body, session.map(|(id, _)| id)),
+            Effect::Notify { title, body, session } => self.notifier.post(title, body, session),
             Effect::Activate(token) => {
                 if let (Some(activation), Some(token)) = (&self.activation, token) {
                     activation.activate::<App>(self.window.wl_surface(), token);
