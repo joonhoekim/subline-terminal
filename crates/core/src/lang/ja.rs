@@ -258,6 +258,7 @@ pub(crate) static JA: Words = Words {
         "notify.states" => "セッションの状態を通知",
         "notify.done_after" => "これより長い作業だけ通知",
         "notify.workers" => "ワーカーも通知",
+        "power.keep_awake" => "エージェントの作業中はスリープしない",
         "shell_integration.ssh" => "ssh にシェル統合",
         "agents.answers" => "待つエージェントに答える",
         "agents.drafts" => "送っていない文を守る",

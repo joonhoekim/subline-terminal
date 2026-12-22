@@ -1,4 +1,18 @@
-//! Values of the settings that the window and the daemon both read.
+//! The settings file, and values of the settings, that the window and the daemon both read.
+
+use std::path::PathBuf;
+
+/// The settings file: `subline-terminal/config.toml` in `$XDG_CONFIG_HOME`, else in `~/.config`.
+pub fn path() -> PathBuf {
+    // Windows has no HOME but in Git Bash: the window opened from the Start menu reads the same
+    // file through the profile's folder.
+    let home = std::env::var_os("HOME").or_else(|| if cfg!(windows) { std::env::var_os("USERPROFILE") } else { None });
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(home.unwrap_or_default()).join(".config"));
+    config.join("subline-terminal").join("config.toml")
+}
 
 /// Which of the states a session comes to the user is told of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

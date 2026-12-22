@@ -314,6 +314,8 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 - `notify.done_after`: 이보다 짧게 걸린 일은 마쳐도 알리지 않는다(초, 기본 30, 0이면 모두). 오류는 언제나 알린다.
 - `notify.workers`: 다른 세션이 띄운 세션의 상태도 알린다(기본 `false`). 끄면 그 세션을 띄운 쪽만 안다.
 
+잠들지 않기: `power.keep_awake = true`로 두면 에이전트가 일하는 동안 컴퓨터가 스스로 잠들지 않는다(기본 `false`). 창을 모두 닫아도 되고, 화면은 꺼질 수 있다. 마지막 세션이 일을 마치고 30초가 지나면 풀린다. 10분 동안 아무 출력도 알림도 없는 세션은 일하는 것으로 세지 않는다. Linux는 `systemd-inhibit`, macOS는 `caffeinate`를 쓰고, 하지 못하면 창의 줄에 까닭을 알린다. 설정은 세션이 도는 컴퓨터의 것을 따른다.
+
 bracketed paste를 켠 셸이나 대화 프로그램의 입력란에서 Shift+Enter를 누르면 줄바꿈 하나를 붙여넣는다. Enter는 그대로 입력을 전송한다. slc 안에서도 같다. 대체 화면에서는 터미널이 대화 프로그램으로 인식할 때만 붙여넣는다. kitty 키보드 프로토콜을 쓰는 프로그램은 Shift+Enter를 직접 처리한다. bracketed paste가 꺼져 있으면 Shift+Enter도 Enter처럼 동작할 수 있다. 이 단축키를 끄려면 `input.shift_enter_newline = false`로 설정한다.
 
 붙여넣기: 여러 행의 글을 bracketed paste를 켜지 않은 프로그램에 붙이면(행마다 실행될 수 있다) 문맥 줄에 몇 행인지와 첫 행을 보이고 묻는다. Enter는 붙이고 다른 키는 그만둔다. `paste.confirm`으로 바꾼다: `unbracketed`(기본), `multiline`(늘 묻는다), `never`. 탭과 줄바꿈 말고의 제어 문자는 붙이지 않는다. 가운데 클릭은 묻지 않는다.
@@ -882,7 +884,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 - 에디션의 글꼴은 별도로 준비한다. Classic은 D2Coding, Editorial과 Editorial Night는 Iosevka와 Baskerville, Workstation과 Gameboy는 NeoDunggeunmo, Workstation Day는 GalmuriMono11을 쓴다. Silence, Garden, Instrument는 본문에 Iosevka를, 제목에 각각 Helvetica Neue, Georgia, Avenir Next를 쓴다. 시스템에 설치하거나 `config.toml` 옆의 `fonts` 폴더에 글꼴 파일을 넣고 앱을 다시 연다. 없는 글꼴은 다른 글꼴로 표시한다.
 - 제목에 다른 글꼴을 쓰려면 `ui.font`에서 Enter를 누른다. 비례폭을 포함한 모든 글꼴이 보인다. Enter로 적용하고, 본문 글꼴로 돌아가려면 맨 위의 “터미널 그리드”를 고른다. `ui.scale`은 제목 크기의 배율이다. `editorial`과 `workstation` 사이드바에서는 스타일의 기본 크기를 기준으로 모든 글자를 조정한다.
 - `language`: `auto`(기본)는 `LC_ALL`, `LC_MESSAGES`, `LANG` 순으로 처음 있는 값을 본다(ko, ja, 그 밖은 영어). 설정의 설명(`config schema`)과 CLI의 말은 영어다.
-- 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다), `window.topbar`(상단바를 보일지, 기본 `true`), `wrap`(긴 줄을 다음 행으로 접을지, 기본 `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `paste.confirm`, `hints.style`, `hints.color`(위의 해당 절).
+- 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다), `window.topbar`(상단바를 보일지, 기본 `true`), `wrap`(긴 줄을 다음 행으로 접을지, 기본 `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `paste.confirm`, `hints.style`, `hints.color`(위의 해당 절).
 
 ### 파일과 환경 변수
 

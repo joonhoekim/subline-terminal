@@ -261,6 +261,7 @@ pub(crate) static EN: Words = Words {
         "notify.states" => "Tell of sessions' states",
         "notify.done_after" => "Tell of turns that take",
         "notify.workers" => "Tell of workers too",
+        "power.keep_awake" => "Keep awake while agents work",
         "shell_integration.ssh" => "Shell integration over ssh",
         "agents.answers" => "Who answers waiting agents",
         "agents.drafts" => "Keep your unsent text",

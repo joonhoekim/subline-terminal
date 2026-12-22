@@ -29,7 +29,12 @@ const BACK_MS: u64 = 10_000;
 impl Daemon {
     /// What is to end before the hot restart asked for, when one is.
     pub(crate) fn hot_restart_waits_for(&mut self) -> Option<Vec<JoinHandle<()>>> {
-        self.hot_restart_into.is_some().then(|| std::mem::take(&mut self.ending))
+        self.hot_restart_into.is_some().then(|| {
+            // What holds the machine awake is this process's child, which the exec would leave
+            // unwaited for: the new daemon holds it anew.
+            self.ending.extend(self.awake.let_go());
+            std::mem::take(&mut self.ending)
+        })
     }
 
     /// The hot restart asked for, ahead of the events still waiting.

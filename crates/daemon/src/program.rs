@@ -55,6 +55,11 @@ pub(crate) enum Message {
     HotRestart,
     /// Something is to be done at a time the thread does not know of yet.
     Wake,
+    /// What kept the machine awake as `hold` ended by itself.
+    AwakeEnded {
+        hold: u64,
+        why: String,
+    },
 }
 
 pub(crate) type Events = mpsc::Sender<Message>;

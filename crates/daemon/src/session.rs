@@ -17,6 +17,9 @@ use crate::{
     program::Events,
 };
 
+const QUIET_MS: u64 = 10 * 60_000;
+const LONGEST_MS: u64 = 12 * 3_600_000;
+
 /// A session. What is here stays when its program is replaced; what goes with the program is
 /// in [`Program`].
 pub(crate) struct Session {
@@ -167,6 +170,23 @@ impl Session {
         self.started_by_session && self.parent.is_some()
     }
 
+    /// Whether an agent is at work in it, as far as there are signs of it: it told that it is
+    /// busy, or put something out a moment ago when it does not tell. One that hung or whose
+    /// end nobody told leaves off: nothing was put out or told for [`QUIET_MS`], or for
+    /// [`LONGEST_MS`] it only went on putting things out.
+    pub(crate) fn working(&self, now: u64) -> bool {
+        let program = &self.program;
+        let busy = match &program.status {
+            Some((status, _)) => status.state == proto::Activity::Busy,
+            None => {
+                let agent = program.front.name.as_deref().is_some_and(proto::activity::agent);
+                agent && self.state().is_none() && now < self.active_ms.saturating_add(proto::activity::BUSY_MS)
+            }
+        };
+        let told = program.told_by.1.max(self.hook_ms.unwrap_or_default()).max(self.used_ms);
+        busy && program.running() && signs_of_work(told, self.active_ms, now)
+    }
+
     /// What it does now, as its program told, else (of a program known as an agent) that it
     /// waits, by its bell or notification. No guess says that it finished.
     pub(crate) fn state(&self) -> Option<proto::Activity> {
@@ -296,9 +316,25 @@ pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
+/// Whether a program that is busy still gives signs of it at `now`: it was last told of, or
+/// used, at `told_ms` and put something out at `active_ms`.
+fn signs_of_work(told_ms: u64, active_ms: u64, now: u64) -> bool {
+    now < told_ms.max(active_ms).saturating_add(QUIET_MS) && now < told_ms.saturating_add(LONGEST_MS)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::listed_title;
+    use super::*;
+
+    #[test]
+    fn work_gives_signs_and_a_stuck_program_stops_counting() {
+        let hour = 3_600_000;
+        assert!(signs_of_work(0, 0, QUIET_MS - 1));
+        assert!(!signs_of_work(0, 0, QUIET_MS), "hung: nothing put out and nothing told");
+        assert!(signs_of_work(0, 3 * hour, 3 * hour + 1), "a long command that prints");
+        assert!(!signs_of_work(0, 13 * hour, 13 * hour), "it draws, but nobody told of it for long");
+        assert!(signs_of_work(5 * hour, 13 * hour, 13 * hour));
+    }
 
     #[test]
     fn a_titles_spinner_is_not_in_the_list() {

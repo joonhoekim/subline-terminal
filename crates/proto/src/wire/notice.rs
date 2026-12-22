@@ -117,6 +117,8 @@ pub enum Notice {
     Raise { token: Option<String> },
     /// No window shows the session to be raised: the client that asked opens one on it.
     Unshown { name: String, token: Option<String> },
+    /// Something a setting asks the daemon for could not be done, and why: to one window.
+    Trouble(String),
 }
 
 /// What passed from one session to another ([`Notice::Message`]).

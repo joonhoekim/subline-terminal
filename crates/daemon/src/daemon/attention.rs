@@ -22,7 +22,7 @@ impl Daemon {
         }
     }
 
-    /// The sessions' states looked at: the thread that tells them hears of one to tell.
+    /// The sessions' states looked at: the thread that sees to them hears of one that moved.
     pub(super) fn states_moved(&mut self) {
         let now = now_ms();
         let mut news = false;

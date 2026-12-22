@@ -8,6 +8,8 @@ mod helpers;
 #[cfg(unix)]
 mod answers;
 mod attach;
+#[cfg(unix)]
+mod awake;
 mod beside;
 mod bytes;
 mod commands;

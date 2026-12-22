@@ -258,6 +258,7 @@ pub(crate) static KO: Words = Words {
         "notify.states" => "세션 상태 알리기",
         "notify.done_after" => "이보다 긴 작업만 알리기",
         "notify.workers" => "워커 세션도 알리기",
+        "power.keep_awake" => "에이전트가 일하는 동안 잠들지 않기",
         "shell_integration.ssh" => "ssh에 셸 연동",
         "agents.answers" => "기다리는 에이전트에 답하기",
         "agents.drafts" => "보내지 않은 글 지키기",

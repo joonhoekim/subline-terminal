@@ -4,6 +4,7 @@
 
 mod answers;
 mod attention;
+mod awake;
 mod daemon;
 mod draft;
 mod dump;
@@ -22,6 +23,7 @@ mod scan;
 mod screen;
 mod server;
 mod session;
+mod settings;
 mod shell;
 mod sync;
 mod tap;

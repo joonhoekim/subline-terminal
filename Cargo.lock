@@ -1752,6 +1752,7 @@ dependencies = [
  "signal-hook",
  "subline-terminal-proto",
  "subline-terminal-testkit",
+ "toml",
  "unicode-width",
  "windows-sys 0.61.2",
 ]

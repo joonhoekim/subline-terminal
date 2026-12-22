@@ -226,6 +226,25 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 - The window decides by its own settings which statuses to put up (`notify.states`, `notify.done_after`). An error is on together with done, whatever the turn's length.
 - A status told before a hot restart is not told again by the new daemon.
 
+## Staying awake while work goes on
+
+- With `power.keep_awake` on (off by default), the daemon keeps the computer from going to sleep by itself while there is a session an agent works in. It needs no window, and the screen may turn off. The daemon reads the settings file of its own computer itself.
+- How each platform is kept awake:
+
+  | Platform | How |
+  | --- | --- |
+  | Linux | `systemd-inhibit --what=sleep --mode=block`. `idle`, which would keep the screen on too, is not used. While it is held, logind may refuse a sleep the user asks for as well. What closing the lid does follows logind's setting (`LidSwitchIgnoreInhibited`) |
+  | macOS | `caffeinate -i` |
+  | Windows | `SetThreadExecutionState(ES_CONTINUOUS \| ES_SYSTEM_REQUIRED)` in a thread of its own |
+
+- A session at work is one whose program told busy, and one whose agent told nothing and printed within 3 seconds.
+- So that a stuck session does not hold it for ever, a session does not count as at work when:
+  - for 10 minutes there was no output, no status told and no input from the user.
+  - for 12 hours there was only output, with no status told and no input from the user.
+- While a session is at work the daemon looks again every 10 seconds, and lets go 30 seconds after the last one finished.
+- On Linux and macOS the program runs a `cat` that ends when a pipe the daemon holds closes. So it ends with the daemon, however the daemon ends. A hot restart waits for that program to end first, and the new daemon starts it again.
+- When the computer cannot be kept awake, a window's line says why (`Notice::Trouble`), and it is tried again after 10 minutes. With no window, the next one opened says it.
+
 ## Claude Code hook
 
 `subline-terminal hook claude` takes a hook event of Claude Code on standard input and turns it into what `status`, `say` and `peers` do. How to set it up is in the [Guide](../guide.md).

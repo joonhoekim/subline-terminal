@@ -477,6 +477,12 @@ pub(crate) const KNOBS: &[Knob] = &[
         "The states of the sessions that another session started are told too. Off, only the session that started them hears of them",
     ),
     knob(
+        "power.keep_awake",
+        field!(Bool: keep_awake),
+        "",
+        "While an agent works in a session the machine does not go to sleep by itself, with a window open or not; the screen may turn off",
+    ),
+    knob(
         "shell_integration.ssh",
         field!(Bool: ssh_integration),
         "",
@@ -652,6 +658,8 @@ pub struct Config {
     /// Seconds a turn takes before its end is told.
     pub(crate) done_after: f32,
     pub(crate) notify_workers: bool,
+    /// Kept for the settings' page: the daemon reads it itself.
+    pub(crate) keep_awake: bool,
     /// Where a new window puts a new pane, and the shape the panes are retiled into.
     pub(crate) layout: Mode,
     pub(crate) auto_arrange: bool,
@@ -728,6 +736,7 @@ impl Default for Config {
             notify_states: States::default(),
             done_after: DONE_AFTER,
             notify_workers: false,
+            keep_awake: false,
             ssh_integration: false,
             layout: Mode::Auto,
             auto_arrange: true,
@@ -793,16 +802,7 @@ pub(crate) fn path() -> PathBuf {
 }
 
 #[cfg(not(test))]
-pub fn path() -> PathBuf {
-    // Windows has no HOME but in Git Bash: the window opened from the Start menu reads the same
-    // file through the profile's folder.
-    let home = std::env::var_os("HOME").or_else(|| if cfg!(windows) { std::env::var_os("USERPROFILE") } else { None });
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| PathBuf::from(home.unwrap_or_default()).join(".config"));
-    config.join("subline-terminal").join("config.toml")
-}
+pub use subline_terminal_proto::settings::path;
 
 /// What the window keeps of its own beside the settings: hints it has shown once.
 pub(crate) fn state_path() -> PathBuf {

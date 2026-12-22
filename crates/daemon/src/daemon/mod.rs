@@ -1,6 +1,7 @@
 //! The sessions and the clients, and what a client's requests and a session's events do to them.
 
 mod attention;
+mod awake;
 mod beside;
 mod clients;
 mod events;
@@ -21,6 +22,7 @@ use std::{
 use subline_terminal_proto::{self as proto, Notice, SessionInfo};
 
 use self::clients::{Client, Feed};
+use crate::{awake::Awake, settings::SettingsFile};
 use crate::{
     ids::{ClientId, SessionId},
     layouts::KeptLayouts,
@@ -55,6 +57,10 @@ pub(crate) struct Daemon {
     /// Until when the windows that showed a session before a hot restart are waited for
     /// (`Session::awaited`), milliseconds since the Unix epoch.
     awaited_until: Option<u64>,
+    settings: SettingsFile,
+    awake: Awake,
+    /// What went wrong with nobody to tell: for the next window.
+    trouble: Option<String>,
 }
 
 impl Daemon {
@@ -76,6 +82,9 @@ impl Daemon {
             waiting: beside::Waiting::default(),
             locks: crate::locks::Locks::default(),
             awaited_until: None,
+            settings: SettingsFile::default(),
+            awake: Awake::default(),
+            trouble: None,
         }
     }
 

@@ -42,7 +42,8 @@ impl Attention {
         attention
     }
 
-    /// The session's state is `state` at `now`: whether there is something new to tell.
+    /// The session's state is `state` at `now`: whether that is something to see to, a state to
+    /// tell or work begun.
     pub(crate) fn moved(&mut self, state: Option<Activity>, now: u64) -> bool {
         if state == self.state {
             return false;
@@ -52,6 +53,7 @@ impl Attention {
         match state {
             Some(Activity::Busy) => {
                 self.turn.get_or_insert(now);
+                return true;
             }
             Some(state @ Activity::Waiting) => self.pending = Some(Moment { state, since_ms: now, ran_ms: None }),
             Some(state @ (Activity::Done | Activity::Error)) => {
@@ -87,7 +89,7 @@ mod tests {
     #[test]
     fn a_state_that_lasts_is_told_once_and_one_that_passes_is_not() {
         let mut a = Attention::default();
-        assert!(!a.moved(Some(Busy), 1000));
+        assert!(a.moved(Some(Busy), 1000));
         assert!(a.moved(Some(Waiting), 5000));
         assert_eq!((told(&mut a, 5000 + SETTLE_MS - 1), a.wait(5000)), (None, Some(Duration::from_millis(SETTLE_MS))));
         assert_eq!(told(&mut a, 5000 + SETTLE_MS), Some((Waiting, None)));

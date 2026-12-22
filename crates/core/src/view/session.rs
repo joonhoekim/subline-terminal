@@ -66,6 +66,7 @@ impl View {
             Notice::Error(err) => self.refused(err, self.panes.focus),
             Notice::CommandEnded { name, command, status, ms } => self.command_ended(name, command, status, ms),
             Notice::State { name, state, note, ran_ms, worker, .. } => self.state_told(None, name, (state, note), ran_ms, worker),
+            Notice::Trouble(why) => self.failed(why),
             Notice::Unshown { name, token } => {
                 self.shared.out.push(Effect::NewWindow { args: vec!["attach".into(), name], cwd: None, token });
             }

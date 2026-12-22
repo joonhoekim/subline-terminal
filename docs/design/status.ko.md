@@ -226,6 +226,25 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 - 어느 상태를 띄울지는 창이 자기 설정(`notify.states`, `notify.done_after`)으로 정한다. error는 턴의 길이와 상관없이 done과 함께 켜진다.
 - 핫 리스타트 전에 알린 상태는 새 데몬이 다시 알리지 않는다.
 
+## 일하는 동안 잠들지 않기
+
+- `power.keep_awake`(기본 꺼짐)가 켜져 있으면, 에이전트가 일하는 세션이 있는 동안 데몬이 컴퓨터가 스스로 잠들지 않게 한다. 창이 없어도 되고, 화면은 꺼질 수 있다. 데몬은 자기 컴퓨터의 설정 파일을 직접 읽는다.
+- 플랫폼마다 잠들지 않게 하는 방법:
+
+  | 플랫폼 | 방법 |
+  | --- | --- |
+  | Linux | `systemd-inhibit --what=sleep --mode=block`. 화면을 끄는 것까지 막는 `idle`은 쓰지 않는다. 막는 동안은 사용자가 직접 시킨 절전도 logind가 거절할 수 있다. 덮개를 닫을 때의 동작은 logind의 설정(`LidSwitchIgnoreInhibited`)을 따른다 |
+  | macOS | `caffeinate -i` |
+  | Windows | 전용 스레드의 `SetThreadExecutionState(ES_CONTINUOUS \| ES_SYSTEM_REQUIRED)` |
+
+- 일하는 세션은 프로그램이 busy를 알린 세션, 그리고 아무것도 알리지 않은 에이전트가 3초 안에 출력한 세션이다.
+- 멈춘 세션이 계속 붙잡지 않도록, 다음이면 일하는 것으로 세지 않는다.
+  - 10분 동안 출력도, 상태를 알린 것도, 사용자의 입력도 없었다.
+  - 12시간 동안 상태를 알린 것도 사용자의 입력도 없이 출력만 있었다.
+- 일하는 세션이 있는 동안 10초마다 다시 보고, 마지막 세션이 일을 마친 뒤 30초가 지나면 놓는다.
+- Linux와 macOS의 프로그램은 데몬이 쥔 파이프가 닫히면 끝나는 `cat`을 돌린다. 그래서 데몬이 어떻게 끝나든 함께 끝난다. 핫 리스타트는 그 프로그램이 끝나기를 기다린 뒤에 하고, 새 데몬이 다시 시작한다.
+- 잠들지 않게 하지 못하면 까닭을 창의 줄에 알리고(`Notice::Trouble`), 10분 뒤에 다시 해 본다. 창이 없으면 다음에 열리는 창이 알린다.
+
 ## Claude Code hook
 
 `subline-terminal hook claude`는 Claude Code의 hook 이벤트를 표준 입력으로 받아 `status`, `say`, `peers`가 하는 일로 옮긴다. 설정하는 방법은 [사용 안내](../guide.ko.md)에 있다.

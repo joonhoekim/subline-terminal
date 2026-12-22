@@ -19,6 +19,7 @@ impl Daemon {
             c.subscribed = true;
         }
         self.reply(client, Notice::Sessions(self.list()));
+        self.trouble_told();
     }
 
     /// The client is sent the sessions as a subscriber is, and what passes between them.
