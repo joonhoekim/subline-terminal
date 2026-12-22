@@ -3,7 +3,7 @@
 use std::io;
 
 use alacritty_terminal::grid::Dimensions;
-use subline_terminal_proto::{Exit, Notice, Size};
+use subline_terminal_proto::{Exit, Notice, Over, Size};
 
 use super::Daemon;
 use crate::{
@@ -120,6 +120,7 @@ impl Daemon {
         let s = self.sessions.remove(i);
         self.layouts.removed(&s.name);
         self.locks_of_session_gone(id);
+        self.permissions_over(Over::Ended, |p| p.asked.session == id);
         self.tidy_tree();
         let running = s.program.running();
         self.end(s.program);
@@ -151,6 +152,7 @@ impl Daemon {
         let ended = !s.program.running();
         self.end(old);
         self.locks_of_session_gone(id);
+        self.permissions_over(Over::Ended, |p| p.asked.session == id);
         self.tell_attached(id, Notice::Attached { name });
         self.tell_attached(id, Notice::Title(String::new()));
         self.show_from_the_bottom(id);

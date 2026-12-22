@@ -5,6 +5,7 @@
 use std::process::Command;
 
 use subline_terminal_proto::{self as proto, Act, Notice, Request, SessionId};
+use subline_terminal_testkit::wait;
 
 use super::helpers::*;
 
@@ -254,7 +255,7 @@ fn another_program_in_front_of_the_one_a_session_was_started_with_is_named_while
 /// What `hook claude` tells.
 fn hooked(state: proto::Activity, dir: &str, transcript: &str) -> Act {
     let agent = Some((Some(transcript.to_owned()), Some(format!("claude --resume {transcript}"))));
-    Act::SetStatus(proto::Told { status: Some((state, String::new())), by: proto::Teller::Hook, dir: Some(dir.into()), agent })
+    Act::SetStatus(proto::Told { status: Some((state, String::new())), by: proto::Teller::Hook, dir: Some(dir.into()), agent, taken: false })
 }
 
 /// A shell `a`, and a client with its number.
@@ -311,4 +312,25 @@ fn the_list_has_the_last_five_agent_conversations_newest_first_each_once() {
     }
     let agents: Vec<_> = info_of(&c.sessions(), "a").agents.into_iter().map(|a| a.transcript.unwrap()).collect();
     assert_eq!(agents, ["t3", "t6", "t5", "t4", "t2"]);
+}
+
+#[test]
+fn a_prompt_taken_is_the_program_in_fronts_and_not_known_of_the_next() {
+    let daemon = start("taken");
+    let (mut a, mut c, id) = told_of(&daemon);
+    let taken = |c: &mut Client| info_of(&c.sessions(), "a").taken_ms;
+    c.send(Request::numbered(id, Act::SetStatus(proto::Told::status(Some((proto::Activity::Busy, String::new()))))));
+    assert_eq!(taken(&mut c), None, "the status command is no hook");
+    c.send(Request::numbered(id, hooked(proto::Activity::Idle, "/r", "t0")));
+    assert_eq!(taken(&mut c), Some(0), "a hook tells of it, and of no prompt");
+    let prompt = proto::Told { status: Some((proto::Activity::Busy, String::new())), by: proto::Teller::Hook, dir: None, agent: None, taken: true };
+    c.send(Request::numbered(id, Act::SetStatus(prompt)));
+    let at = taken(&mut c);
+    assert!(at.is_some_and(|ms| ms > 0));
+    c.send(Request::numbered(id, hooked(proto::Activity::Done, "/r", "t0")));
+    assert_eq!(taken(&mut c), at, "when it took one stays");
+    // Another program in front, which writes: no hook told of that one.
+    a.send(Request::Input(line("cat", "more")));
+    a.send(Request::Input(b"seen\n".to_vec()));
+    wait("the next program in front", || taken(&mut c).is_none().then_some(()));
 }

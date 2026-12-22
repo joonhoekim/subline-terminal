@@ -210,8 +210,28 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 - For a guessed status it prints the [rule](#guessed-status) that applied.
 - `wait` guesses from the output also while the shell is in front ([The command that waits for a status](#the-command-that-waits-for-a-status)). So when the rule differs, it prints one more line with the status and the rule `wait` sees.
 - With `--since MARK` it prints whether the status counts as after MARK for `wait --since MARK`.
-- When `claude` is in front, no status is told and no hook has ever told one, it says to try `hook claude --check`.
+- When an agent that has a hook (`claude`, `codex`, `gemini`, `opencode`) is in front, no status is told and no hook has ever told one, it says to try that agent's `hook NAME --check`.
 - What told it, the group and the time the state became what it is come from the daemon with the list of sessions (`SessionInfo::told`). The time the state changed also decides whether [the last lines](#telling-the-last-lines) are drawn faint.
+
+## Whether the program took what was sent
+
+That `send` ended with 0 says the text was typed, not that the program took it. `wait NAME --taken --since MARK [--timeout 1m]` waits until the program takes a prompt after MARK.
+
+- It goes by the agent's hook. The session keeps the time of the event for a prompt taken (UserPromptSubmit of Claude Code and Codex, BeforeAgent of Gemini CLI, `session.inbox.enqueued` of OpenCode) or for a conversation started anew (SessionStart with `clear`). It is `taken_ms` in `ls --json`.
+- Once taken, it prints `NAME<tab>taken<tab>` and ends with 0; with 124 when the time runs out. When the session ends before that, it ends with 1.
+- **When no hook has told of the program in front, it says `cannot be confirmed` and ends with 1.** It does not guess from the status or the output. `taken_ms` is `null` then, and 0 when a hook has told but nothing was taken yet. It is `null` again once another program is in front.
+- Some agents' hooks first tell at the first prompt, so it waits 5 seconds (or `--timeout`, when that is shorter) before it ends because nothing has told.
+- It cannot know that what was taken is the text sent. A prompt the user typed meanwhile counts too.
+- **Slash commands mostly cannot be confirmed.** What Claude Code 2.1.355 did when run:
+
+  | Command | UserPromptSubmit |
+  | --- | --- |
+  | A command of the user's own (`/hello`), `/goal TEXT` | Comes |
+  | `/clear` | Does not come. SessionStart (`clear`) confirms it |
+  | `/compact`, `/cost`, `/goal clear` | Does not come. A compaction also happens by itself, so its event is not taken as proof |
+
+  In Codex 0.179.0 it comes for `/init` and not for `/compact` and `/new`. In Gemini CLI 0.47.0 it does not come for `/stats`, `/clear` and `/compress` (SessionStart confirms `/clear`). So `send --enter --mark` says this on stderr when the text begins with `/`.
+- Text sent to a busy Claude Code counts as taken when it goes into the queue. A `wait --since MARK` after it may first end at the done of the turn that was running. When `send` said `typed-busy`, check that the done is of the work sent.
 
 ## Claude Code hook
 
@@ -225,6 +245,7 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
   | UserPromptSubmit | busy, the note emptied |
   | PostToolUse | busy. The files that Edit, MultiEdit, Write and NotebookEdit were given are put in the note (the last three) |
   | PreToolUse (AskUserQuestion, ExitPlanMode) | waiting |
+  | PermissionRequest | waiting, with the tool and what it is to do, or the question, as the last lines |
   | Notification (`permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `worker_permission_prompt`, no kind) | waiting |
   | Notification (`idle_prompt`) | idle |
   | Any other Notification | Not changed |
@@ -241,7 +262,38 @@ subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next | --since
 - At SessionStart it prints `peers`, at UserPromptSubmit `peers --changed`.
 - An event that changes the status also tells the `cwd` of the hook's input as [the folder it works in](#the-folder-it-works-in), and `transcript_path` and `claude --resume <session_id>` as [the agent conversation](#the-agent-conversations).
 - The session keeps the last time a hook told its status (`hook_ms` in `self` and `ls --json`, `null` when never). When it is `null`, an agent takes it that there is no hook and tells its status itself.
-- `hook claude --check` reads Claude Code's user settings (`$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`) and prints the events of the [Guide](../guide.md) that do not call `subline-terminal hook claude`. It ends with 0 when all do, else with 1. A project's settings files are not read.
+- `hook claude --check` reads Claude Code's user settings (`$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`) and prints the events of the [Guide](../guide.md) that do not call `subline-terminal hook claude`. It ends with 0 when all do, else with 1. A project's settings files are not read. PermissionRequest is looked for only with the setting `agents.hold_permissions` on, as only [holding a request](permissions.md) needs it.
 - Only a Claude Code that is in the session's terminal tells anything (`CLAUDE_CODE_ENTRYPOINT` in the environment is missing or is `cli`). A `claude -p` run inside it, or a Claude Code started by an editor, tells nothing.
 - The status and the last lines that the hook told are also written down with [the process group in front](#when-the-told-status-is-cleared). When Claude Code ends and the shell comes to the front, they are cleared even when no SessionEnd came.
 - Outside a session or without a daemon it does nothing. It does not fail (a failure would stop the agent).
+
+## The hooks of Codex, Gemini CLI and OpenCode
+
+`subline-terminal hook codex|gemini|opencode` does what the [Claude Code hook](#claude-code-hook) does from the events of each agent. The names and the inputs of the events were read in these versions, and checked by running the real programs without a network.
+
+| Agent | What was read | Version run |
+| --- | --- | --- |
+| Codex | The source `codex-rs/hooks`, 0.179.0 | 0.179.0 |
+| Gemini CLI | `docs/hooks/reference.md` and the source, 0.74.1 | 0.47.0 |
+| OpenCode | The types of `@opencode/plugin` 2.6.6 | 2.5.1 |
+
+| Status | Codex | Gemini CLI | OpenCode |
+| --- | --- | --- | --- |
+| idle, the note emptied | SessionStart | SessionStart | The window starts |
+| busy, the note emptied and the prompt shown | UserPromptSubmit | BeforeAgent | `session.inbox.enqueued` |
+| waiting, with what it asks | PermissionRequest | Notification (`ToolPermission`) | `permission.asked`, `form.created` |
+| busy, the files written in the note | PostToolUse (the files of `apply_patch`) | AfterTool (`write_file`, `replace`) | `session.tool.success` (`edit`, `write`, `patch`) |
+| busy | | | `session.execution.started`, a permission or a question answered |
+| done, the last answer shown | Stop | AfterAgent | `session.execution.succeeded` |
+| idle | Interrupt | | `session.execution.interrupted` |
+| error | | | `session.execution.failed` |
+| Clears the told status | SessionEnd | SessionEnd | The window ends |
+
+- The commands that open a conversation again are `codex resume ID`, `gemini --resume ID` and `opencode --session ID`.
+- An agent that another agent's tool runs does not tell the session's status. The agents mark the environment of the commands their tools run (`CLAUDECODE`, `CODEX_THREAD_ID`, `GEMINI_CLI`, `OPENCODE_TERMINAL`). A new session does not take these variables over, so an agent that an agent started in a session of its own does tell.
+- **Codex**'s windows share one background server. The server runs the hooks, so the session number in their environment is that of the window that first started the server, not of the window the event is of. A hook the server runs (a parent process whose command is `codex app-server`) therefore tells nothing. With `[features] daemon_auto_start = false` in `config.toml` each window has a server of its own, and tells. On Windows the parent's command is not read, so there this setting is required.
+- Codex's compaction (SessionStart with `source` `compact`) comes in the middle of the work, so it leaves the status and only prints `peers` again. Of a subagent's events only its permission request is told.
+- **Gemini CLI** takes a hook's output as JSON only, so `peers` is printed in `additionalContext`. No event comes when a permission is dismissed with Esc: the session stays `waiting` until the next prompt. Nor does one tell a turn that ended on an API error.
+- **OpenCode** has no command hooks but plugins. A plugin of the server runs in the server the windows share and does not know which session an event is of, so the plugin of the window (`./tui`) is used. It tells the events of the conversation the window shows and of its subagents. OpenCode 1 has no such plugin, and tells no status. What a plugin prints does not go into the context, so it prints no `peers`.
+- Codex and OpenCode also tell their status themselves with OSC 7501. The hooks add the conversation, the prompt and the answer, and the files edited.
+- `hook NAME --config` prints what to add to the settings on standard output, and where it goes and how to take it back on standard error. `hook NAME --check` says whether it is there and ends with 0 or 1. Neither changes a file: the agent's settings are the user's, and have other hooks in them.

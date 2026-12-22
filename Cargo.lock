@@ -1433,6 +1433,7 @@ dependencies = [
  "subline-terminal-proto",
  "subline-terminal-testkit",
  "tempfile",
+ "toml",
  "unicode-width",
  "wayland-client",
  "wayland-egl",
