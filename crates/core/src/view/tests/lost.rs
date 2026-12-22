@@ -280,7 +280,94 @@ fn a_connection_that_goes_again_before_the_sessions_come_is_lost_again() {
     let conn = rig.view.link.lost.as_ref().unwrap().back.as_ref().unwrap().conns[0].id();
     rig.view.heard(conn, None);
     assert!(rig.view.away());
+    assert_eq!(tries(&rig), before, "after a pause, or it would go on without end");
+    due(&mut rig);
     assert_eq!(tries(&rig), before + 1);
+}
+
+/// The next try's time come.
+fn due(rig: &mut Rig) {
+    let next = &mut rig.view.link.lost.as_mut().unwrap().next;
+    assert!(next.is_some_and(|at| at > Instant::now()));
+    *next = Some(Instant::now());
+    rig.view.tick();
+}
+
+#[test]
+fn a_connection_that_goes_each_time_soon_after_it_came_is_tried_at_growing_intervals() {
+    let mut rig = on_box(&[]);
+    let mut waits = Vec::new();
+    for n in 0..4 {
+        rig.far.borrow_mut().answers.push_back(Ok(None));
+        rig.view.conn_ended(rig.view.conns.window.id());
+        if n > 0 {
+            let next = rig.view.link.lost.as_ref().unwrap().next.unwrap();
+            waits.push(next.saturating_duration_since(Instant::now()).as_secs_f64().round() as u64);
+            due(&mut rig);
+        }
+        assert_eq!(tries(&rig), n + 1);
+        work_ends(&mut rig);
+        rig.window(Notice::Sessions(vec![numbered("s", 1), numbered("t", 2)]));
+        assert!(!rig.view.away());
+    }
+    assert_eq!(waits, [2, 5, 10]);
+}
+
+#[test]
+fn the_connection_a_try_itself_left_up_is_no_sign_to_try_again() {
+    for why in [Refusal::Failed("no daemon".into()), Refusal::Version("protocol 99".into())] {
+        let mut rig = on_box(&[]);
+        rig.far.borrow_mut().answers.push_back(Err(why));
+        rig.view.conn_ended(rig.view.conns.window.id());
+        rig.view.link.lost.as_mut().unwrap().quick_until = Instant::now();
+        rig.far.borrow_mut().signs.shared = true;
+        work_ends(&mut rig);
+        rig.view.tick();
+        assert_eq!(tries(&rig), 1);
+    }
+}
+
+#[test]
+fn what_was_typed_last_and_not_answered_is_said_to_be_in_doubt() {
+    for (answered, doubted) in [(false, true), (true, false)] {
+        let mut rig = on_box(&[]);
+        rig.key(&key('x'));
+        if answered {
+            rig.notice(Notice::Screen(screen(&["$ x"], Modes::default())));
+        }
+        lost(&mut rig, unreached());
+        assert_eq!(line(&rig).contains(lang::t().lost_doubted), doubted, "{}", line(&rig));
+    }
+}
+
+#[test]
+fn a_daemon_started_anew_with_the_same_numbers_and_names_is_not_taken_for_the_old_one() {
+    let mut rig = on_box(&[]);
+    lost(&mut rig, unreached());
+    back(&mut rig, None, vec![proto::SessionInfo { pid: Some(7), ..numbered("s", 1) }]);
+    assert_eq!(line(&rig), (lang::t().lost_restarted)("box", "s, t"));
+}
+
+#[test]
+fn a_session_whose_program_was_replaced_is_still_the_same() {
+    let mut rig = on_box(&[]);
+    lost(&mut rig, unreached());
+    let since = rig.daemon.borrow().len();
+    back(&mut rig, None, vec![proto::SessionInfo { pid: Some(7), ..numbered("s", 1) }, numbered("t", 2)]);
+    assert_eq!(attached_since(&mut rig, since), ["s", "t"]);
+    assert!(rig.view.shared.told.is_none());
+}
+
+#[test]
+fn a_long_wait_is_not_drawn_every_second() {
+    let mut rig = on_box(&[]);
+    lost(&mut rig, unreached());
+    let mut said = std::collections::HashSet::new();
+    for left in 1..=300 {
+        rig.view.link.lost.as_mut().unwrap().next = Some(Instant::now() + Duration::from_secs(left));
+        said.insert(line(&rig));
+    }
+    assert!(said.len() <= 20, "{}", said.len());
 }
 
 #[test]

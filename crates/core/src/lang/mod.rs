@@ -310,6 +310,7 @@ pub struct Words {
     pub(crate) lost_asks: fn(&str) -> String,
     /// Something typed or asked for that needs the machine.
     pub(crate) lost_untyped: fn(&str) -> String,
+    pub(crate) lost_doubted: &'static str,
     /// What became of the sessions while the window was away: the machine, and the sessions.
     pub(crate) lost_rebooted: fn(&str, &str) -> String,
     pub(crate) lost_restarted: fn(&str, &str) -> String,
@@ -327,6 +328,7 @@ pub struct Words {
     pub(crate) upload_cut: fn(&str) -> String,
     /// After those: an Enter typed meanwhile, and what came after it, was not sent.
     pub(crate) upload_unsent: &'static str,
+    pub(crate) upload_untyped: &'static str,
     /// What has the keys takes no files.
     pub(crate) upload_nowhere: &'static str,
     /// Too much is typed while files are copied.

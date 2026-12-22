@@ -125,7 +125,7 @@ fn a_connection_lost_ends_the_copy_and_nothing_of_it_is_typed_later() {
     rig.view.send_files(files(&["a"]), Vec::new(), None);
     type_keys(&mut rig, "x");
     rig.view.conn_ended(rig.view.conns.window.id());
-    assert_eq!(told(&rig), (lang::t().upload_cut)("box"));
+    assert_eq!(told(&rig), format!("{} · {}", (lang::t().upload_cut)("box"), lang::t().upload_untyped));
     assert!(rig.view.pane().upload.is_none() && rig.inputs().is_empty());
 }
 

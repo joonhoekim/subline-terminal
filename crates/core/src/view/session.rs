@@ -43,6 +43,9 @@ impl View {
         } else if self.conns.window.is(conn) {
             self.window_notice(notice);
         } else if let Some(id) = self.pane_of(conn) {
+            if let Some(pane) = self.panes.all.get_mut(&id) {
+                pane.unheard = false;
+            }
             self.pane_notice(id, notice);
         }
     }

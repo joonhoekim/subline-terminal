@@ -89,7 +89,7 @@ pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
 /// sessions it starts take that daemon's. No daemon is started or hot restarted from here. The
 /// daemon has `within` to say hello, when given.
 pub(crate) fn attach_remote(host: &str, within: Option<Duration>) -> Result<Stream, Refusal> {
-    let unattached = |e: io::Error| Refusal::Unreached(format!("{host}: {e}"));
+    let unattached = |e: io::Error| Refusal::Failed(format!("{host}: {e}"));
     let stream = match Stream::connect(socket_path()) {
         Ok(stream) => stream,
         Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {
@@ -109,7 +109,7 @@ pub(crate) fn attach_remote(host: &str, within: Option<Duration>) -> Result<Stre
         }
         Err(Mismatch::Other(e)) => {
             let log = socket_path().with_file_name("relay.log");
-            Err(Refusal::Unreached(format!("{host}: {e} (what ssh said is in {})", log.display())))
+            Err(Refusal::Failed(format!("{host}: {e} (what ssh said is in {})", log.display())))
         }
     }
 }

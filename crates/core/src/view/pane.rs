@@ -139,6 +139,8 @@ pub(super) struct Pane {
     pub(super) scrollback_asked: bool,
     /// Files on their way to the machine the session is on, their paths typed once there.
     pub(super) upload: Option<super::uploads::Upload>,
+    /// Something was typed and nothing of the session heard since.
+    pub(super) unheard: bool,
     /// Text of many lines waiting to be pasted, asked about along the bottom.
     pub(super) pending_paste: Option<String>,
     /// The link the pointer is over, underlined, and the cell it was looked for at.
@@ -191,6 +193,7 @@ impl Pane {
             cwd_for: VecDeque::new(),
             scrollback_asked: false,
             upload: None,
+            unheard: false,
             pending_paste: None,
             link_under: None,
             link_cell: None,
@@ -255,6 +258,7 @@ impl Pane {
     /// On a new connection (to the new daemon), the session shown attached again at `size`.
     pub(super) fn connected(&mut self, conn: Conn, size: Size, shared: &Shared, overlaid: bool) {
         self.conn = conn;
+        self.unheard = false;
         // What was asked of the daemon gone is not answered.
         self.cwd_for.clear();
         self.awaited = 0;

@@ -410,6 +410,7 @@ impl View {
             true => Follow::ToNextLine,
             false => Follow::Line,
         };
+        pane.unheard |= pane.upload.is_none();
         pane.send(Request::Input(bytes));
     }
 

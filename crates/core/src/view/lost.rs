@@ -33,6 +33,8 @@ pub(super) struct Link {
     pub(super) steady_from: Instant,
     /// Into `WAITS`.
     step: usize,
+    /// The connection went before, and none was steady since.
+    shaky: bool,
     pub(super) ticked: SystemTime,
     /// The daemon was asked whether it is still there: until when it has to answer.
     pub(super) answers_by: Option<Instant>,
@@ -43,8 +45,15 @@ pub(super) struct Link {
 impl Default for Link {
     fn default() -> Self {
         let now = SystemTime::now();
-        Self { lost: None, since: now, steady_from: Instant::now(), step: 0, ticked: now, answers_by: None, fate: None }
+        Self { lost: None, since: now, steady_from: Instant::now(), step: 0, shaky: false, ticked: now, answers_by: None, fate: None }
     }
+}
+
+/// How long until the next try, longer each time: `step` goes on.
+fn wait(step: &mut usize) -> Duration {
+    let wait = WAITS[(*step).min(WAITS.len() - 1)];
+    *step += 1;
+    Duration::from_secs(wait)
 }
 
 pub(super) struct Lost {
@@ -54,6 +63,8 @@ pub(super) struct Lost {
     pub(super) next: Option<Instant>,
     why: Option<Refusal>,
     signs: Signs,
+    /// Nothing was heard after what was typed last: it may not have reached the session.
+    doubted: bool,
     /// Something was typed: until when the line says that it went nowhere.
     untyped: Option<Instant>,
     /// The connections are open again and the sessions awaited.
@@ -70,6 +81,17 @@ struct Try {
 pub(super) struct Back {
     pub(super) conns: Vec<Conn>,
     up: Option<Duration>,
+}
+
+/// The seconds left as the line says them: the last ten one by one, then by tens and by
+/// minutes, so that a window left for a day is not drawn every second.
+fn shown_left(left: Duration) -> u64 {
+    let left = left.as_secs_f64().ceil() as u64;
+    left.next_multiple_of(match left {
+        0..=10 => 1,
+        11..=60 => 10,
+        _ => 60,
+    })
 }
 
 /// `names` in a line: the first three, and how many more.
@@ -89,33 +111,45 @@ impl View {
     pub(super) fn lose(&mut self) {
         let Some(host) = self.machine.clone() else { return };
         self.conns.window.close();
-        let mut uploading = false;
+        let (mut uploading, mut waited) = (false, false);
+        let mut doubted = self.link.lost.as_ref().is_some_and(|l| l.doubted);
         for pane in self.panes.all.values_mut() {
             pane.conn.close();
-            uploading |= pane.upload.take().is_some();
+            doubted |= std::mem::take(&mut pane.unheard);
+            if let Some(upload) = pane.upload.take() {
+                uploading = true;
+                waited |= upload.holds_input();
+            }
         }
         if uploading {
-            self.failed((lang::t().upload_cut)(&host));
+            let t = lang::t();
+            let words = (t.upload_cut)(&host);
+            self.failed(if waited { format!("{words} · {}", t.upload_untyped) } else { words });
         }
         self.conns.cut = Some((lang::t().lost)(&host));
         // One that went again before the sessions came was no connection yet.
         let steady = self.link.lost.is_none() && self.link.steady_from.elapsed() >= STEADY;
         if steady {
-            self.link.step = 0;
+            (self.link.step, self.link.shaky) = (0, false);
         }
         self.link.answers_by = None;
         let now = Instant::now();
+        // One that goes each time soon after it was opened is not opened without a pause.
+        let next = std::mem::replace(&mut self.link.shaky, true).then(|| now + wait(&mut self.link.step));
         self.link.lost = Some(Lost {
             quick_until: if steady { now + RECONNECT_FOR } else { now },
             trying: None,
-            next: None,
+            next,
             why: None,
-            signs: Signs::default(),
+            signs: self.conns.signs(&host),
+            doubted,
             untyped: None,
             back: None,
             said: String::new(),
         });
-        self.attach_again(false);
+        if next.is_none() {
+            self.attach_again(false);
+        }
         self.changed();
     }
 
@@ -183,12 +217,12 @@ impl View {
         lost.next = match refusal {
             Refusal::Asks(_) | Refusal::Version(_) => None,
             _ if now < lost.quick_until => Some(now),
-            _ => {
-                let wait = WAITS[self.link.step.min(WAITS.len() - 1)];
-                self.link.step += 1;
-                Some(now + Duration::from_secs(wait))
-            }
+            _ => Some(now + wait(&mut self.link.step)),
         };
+        // ssh got there, and the connection it left up is this try's own: no sign of anything new.
+        if matches!(refusal, Refusal::Version(_) | Refusal::Failed(_)) {
+            lost.signs.shared |= self.conns.signs(host).shared;
+        }
         lost.why = Some(refusal);
         self.changed();
     }
@@ -252,14 +286,18 @@ impl View {
         if lost.untyped.is_some() {
             return ((t.lost_untyped)(host), Tone::Alarm);
         }
-        let left = lost.next.map(|at| at.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64);
+        let left = lost.next.map(|at| shown_left(at.saturating_duration_since(Instant::now())));
+        let gone = || {
+            let words = (t.lost)(host);
+            if lost.doubted { format!("{words} · {}", t.lost_doubted) } else { words }
+        };
         let words = match (&lost.why, left) {
             _ if lost.trying.is_some() || lost.back.is_some() => (t.lost_trying)(host),
             (Some(Refusal::Asks(_)), _) => return ((t.lost_asks)(host), Tone::Alarm),
             (Some(Refusal::Version(why)), _) => return (why.clone(), Tone::Alarm),
             (Some(Refusal::Failed(why)), Some(left)) => format!("{why} · {}", (t.lost_next)(left)),
-            (_, Some(left)) => format!("{} · {}", (t.lost)(host), (t.lost_next)(left)),
-            _ => (t.lost)(host),
+            (_, Some(left)) => format!("{} · {}", gone(), (t.lost_next)(left)),
+            _ => gone(),
         };
         (words, Tone::Look)
     }
@@ -279,9 +317,14 @@ impl View {
         let away_for = self.link.since.elapsed().unwrap_or_default();
         (self.link.since, self.link.steady_from) = (SystemTime::now(), Instant::now());
 
-        // A daemon started anew numbers its sessions from the first again.
-        let same = |was: &proto::SessionInfo| sessions.iter().find(|s| s.id == was.id && (s.name == was.name || (s.pid.is_some() && s.pid == was.pid)));
         let old = &mut self.sidebar.list.sessions;
+        // A daemon started anew numbers its sessions from the first again, and may name them as
+        // before. It is the one there was when a program of then still runs; with none known to
+        // tell by, the name has to do.
+        let runs = |was: &proto::SessionInfo, s: &proto::SessionInfo| s.id == was.id && s.pid.is_some() && s.pid == was.pid;
+        let known = old.iter().any(|was| was.pid.is_some() && sessions.iter().any(|s| s.id == was.id && s.pid.is_some()));
+        let same_daemon = !known || old.iter().any(|was| sessions.iter().any(|s| runs(was, s)));
+        let same = |was: &proto::SessionInfo| sessions.iter().find(|s| runs(was, s) || (same_daemon && s.id == was.id && s.name == was.name));
         let had = old.len();
         let (mut names, mut gone) = (HashMap::new(), Vec::new());
         for (i, was) in old.iter_mut().enumerate() {

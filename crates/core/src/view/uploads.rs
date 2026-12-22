@@ -39,6 +39,10 @@ impl Upload {
         self.size + input <= HELD
     }
 
+    pub(super) fn holds_input(&self) -> bool {
+        self.held.iter().any(|h| matches!(h, Held::Input(_)))
+    }
+
     /// What was typed waits for the copy; dropped when far too much does.
     pub(super) fn hold(&mut self, input: Vec<u8>) {
         if self.has_room(input.len()) {
