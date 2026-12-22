@@ -165,6 +165,66 @@ fn an_update_replaces_the_earlier_copies_where_they_are_and_nothing_else() {
     assert_eq!(home.read(".claude/skills").as_deref(), Some(ANOTHER), "not a copy of it");
 }
 
+/// The copies kept of an edited skill in the folder of skills `skills`, by name.
+fn kept(skills: &Path) -> Vec<(String, String)> {
+    let files = std::fs::read_dir(skills.join("subline-terminal")).unwrap().map(|e| e.unwrap());
+    let mut kept: Vec<_> = files
+        .map(|e| (e.file_name().into_string().unwrap(), std::fs::read_to_string(e.path()).unwrap()))
+        .filter(|(name, _)| name.starts_with("SKILL.md."))
+        .collect();
+    kept.sort();
+    kept
+}
+
+#[test]
+fn an_update_keeps_what_the_user_edited_and_only_that() {
+    let home = Home::with_agents("cli-skill-edited");
+    let skills = home.0.join(".claude/skills");
+    let first = format!("{SKILL}\nMine.\n");
+    let second = format!("{SKILL}\nMine again.\n");
+    assert!(home.skill("install", None).0);
+    put(&skills, &first);
+    let (done, _, told) = home.skill("update", None);
+    assert!(done && told.contains("SKILL.md.before-subline-terminal"), "{told}");
+    put(&skills, &second);
+    let (_, _, told) = home.skill("update", None);
+    assert!(told.contains("SKILL.md.before-subline-terminal-2"), "{told}");
+    let names = ["SKILL.md.before-subline-terminal", "SKILL.md.before-subline-terminal-2"].map(str::to_owned);
+    let copies: Vec<_> = names.into_iter().zip([first, second]).collect();
+    assert_eq!(kept(&skills), copies);
+    // One as an earlier version installed it is nobody's work.
+    put(&skills, EARLIER);
+    std::fs::write(skills.join("subline-terminal/.installed"), EARLIER).unwrap();
+    let (done, wrote, told) = home.skill("update", None);
+    assert!(done && wrote.lines().count() == 1 && told.is_empty(), "{told}");
+    assert_eq!(home.read(".claude/skills").as_deref(), Some(SKILL));
+    assert_eq!(kept(&skills), copies);
+}
+
+#[cfg(unix)]
+#[test]
+fn neither_an_update_nor_an_install_writes_through_a_link() {
+    use std::os::unix::fs::symlink;
+    let home = Home::with_agents("cli-skill-link");
+    let kept = home.0.join("dotfiles");
+    put(&kept, EARLIER);
+    let skills = home.0.join(".claude/skills");
+    let own = skills.join("subline-terminal");
+    let links: [(&Path, PathBuf); 3] = [(&own, kept.join("subline-terminal")), (&file_in(&skills), file_in(&kept)), (&skills, kept.clone())];
+    for (link, to) in links {
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(&to, link).unwrap();
+        let (done, wrote, told) = home.skill("update", None);
+        assert!(done && wrote.is_empty() && told.contains("is a link to"), "{wrote}{told}");
+        if link != skills {
+            assert!(install_into(&skills).unwrap_err().contains("is a link"));
+        }
+        assert_eq!(std::fs::read_to_string(file_in(&kept)).unwrap(), EARLIER);
+        assert!(link.is_symlink());
+        std::fs::remove_dir_all(home.0.join(".claude")).unwrap();
+    }
+}
+
 #[test]
 fn a_check_shows_what_an_update_would_change_and_writes_nothing() {
     let home = Home::with_agents("cli-skill-check");

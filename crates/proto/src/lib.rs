@@ -15,6 +15,7 @@
 //!   sides read the settings' and the requests' commands with;
 //! - [`links`]: the links, addresses and file paths of a screen, found by the one rule the window
 //!   and the workbench share;
+//! - [`photo`]: where a picture was taken, removed from a file that comes from a phone;
 //! - [`shell_integration`]: the scripts the daemon gives the shells it starts, which the command
 //!   line also prints.
 
@@ -25,6 +26,7 @@ pub mod links;
 pub mod log;
 pub mod names;
 pub mod paths;
+pub mod photo;
 pub mod program;
 pub mod relay;
 pub mod remote;

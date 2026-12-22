@@ -34,12 +34,20 @@ pub struct May {
     /// Answer what agents ask permission for.
     #[serde(default)]
     pub answer: bool,
+    /// Start an agent in a project the user allowed.
+    #[serde(default)]
+    pub start: bool,
 }
 
 impl May {
+    /// What it may beside reading, as words for the user.
+    pub fn words(self) -> Vec<&'static str> {
+        [(self.input, "types"), (self.answer, "answers"), (self.start, "starts work")].into_iter().filter(|(may, _)| *may).map(|(_, word)| word).collect()
+    }
+
     /// What both let.
     pub fn and(self, other: Self) -> Self {
-        Self { input: self.input && other.input, answer: self.answer && other.answer }
+        Self { input: self.input && other.input, answer: self.answer && other.answer, start: self.start && other.start }
     }
 }
 
@@ -306,7 +314,7 @@ mod tests {
 
     use super::*;
 
-    const TYPES: May = May { input: true, answer: false };
+    const TYPES: May = May { input: true, answer: false, start: false };
 
     fn store() -> (Scratch, Store) {
         let dir = Scratch::new("gateway-store");
@@ -328,13 +336,13 @@ mod tests {
     }
 
     #[test]
-    fn a_device_kept_before_there_were_answers_does_not_answer() {
+    fn a_device_kept_before_there_was_a_permission_does_not_have_it() {
         let (_dir, store) = store();
-        let token = store.link(May { input: true, answer: true }).unwrap();
+        let token = store.link(May { input: true, answer: true, start: true }).unwrap();
         let a = store.admit(&token, "phone").unwrap().unwrap();
-        assert!(a.device.may.answer);
+        assert!(a.device.may.answer && a.device.may.start);
         let text = fs::read_to_string(store.file()).unwrap();
-        fs::write(store.file(), text.replace(",\n      \"answer\": true", "")).unwrap();
+        fs::write(store.file(), text.replace(",\n      \"answer\": true", "").replace(",\n      \"start\": true", "")).unwrap();
         assert_eq!(store.device(&a.cookie, &a.key).unwrap().unwrap().may, TYPES);
     }
 
