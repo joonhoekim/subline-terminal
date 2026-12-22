@@ -88,7 +88,7 @@ pub(crate) fn read_state(fd: RawFd) -> io::Result<Saved> {
 /// Every fd but the standard three and `listener` is taken for one of those PTYs: this is
 /// for the start of the program, before it opens any of its own.
 pub(crate) fn abandon(err: &io::Error, listener: RawFd) {
-    eprintln!("subline-terminald: the state handed over cannot be read, and its sessions end: {err}");
+    crate::error(&format!("the state handed over cannot be read, and its sessions end: {err}"));
     // Safety: closes fds this process was handed and will not use; waits for its own children.
     unsafe {
         for fd in (3..libc::getdtablesize()).filter(|fd| *fd != listener) {

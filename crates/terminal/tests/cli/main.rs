@@ -23,6 +23,7 @@ mod hook;
 mod image;
 #[cfg(unix)]
 mod locks;
+mod logs;
 #[cfg(unix)]
 mod messages;
 mod msg;

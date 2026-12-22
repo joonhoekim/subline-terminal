@@ -46,6 +46,7 @@ const OFTEN: &[Action] = {
         ClearHistory,
         Copy,
         CopyWithoutIndent,
+        SendSelection,
         Paste,
         SelectMode,
         History,

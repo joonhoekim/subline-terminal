@@ -58,6 +58,7 @@ mod resize;
 mod roles;
 mod scrolling;
 mod select;
+mod sending;
 mod session;
 mod sidebar;
 mod viewer;
@@ -290,6 +291,8 @@ pub struct View {
     went: Vec<(String, usize)>,
     /// The pane the paste asked for goes to once the text comes, and where it comes from.
     paste_to: Option<(PaneId, PasteSource)>,
+    /// Text selected on its way to another session.
+    sending: sending::Sending,
     inline: web::Inline,
     /// What the web viewer says, for the probe.
     page_says: Option<String>,
@@ -385,6 +388,7 @@ impl View {
             holds: 0,
             paste_to: None,
             inline: Default::default(),
+            sending: Default::default(),
             page_says: None,
             attachments: Default::default(),
             link_previews: Default::default(),

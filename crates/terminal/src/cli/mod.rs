@@ -10,6 +10,7 @@ pub mod hook;
 pub mod image;
 pub mod list;
 pub mod lock;
+pub mod logs;
 pub mod msg;
 pub mod names;
 pub mod peers;
