@@ -14,13 +14,12 @@ fn a_client_attached_as_bytes_draws_the_same_screen_in_a_terminal_of_its_own() {
     let daemon = start("bytes");
     let mut w = attached(&daemon, "b");
     w.send(Request::Input(b"printf '\\033]133;A\\007$ \\033]133;B\\007'; echo before\n".to_vec()));
-    w.until_text("before");
+    w.until_line("$ before");
     let mut out = Outside::attach(&daemon, "b", SIZE, None);
-    out.until_like("the dump", &w.screen.clone().unwrap().text());
+    out.until_like("the dump", &mut w, |s| s.text().iter().any(|l| l == "$ before"));
 
     w.send(Request::Input(b"printf '\\033]133;A\\007'; echo after; printf '\\033[1;31mred\\033[0m\\n'\n".to_vec()));
-    w.until_text("red");
-    out.until_like("the output after", &w.screen.clone().unwrap().text());
+    out.until_like("the output after", &mut w, |s| s.text().iter().any(|l| l == "red"));
     let bytes = String::from_utf8_lossy(&out.bytes);
     assert!(!bytes.contains("subline-terminal:prompt"), "no prompt marks of our own: {bytes:?}");
     assert!(bytes.contains("\x1b]133;A\x07"), "the shell's own marks pass");
@@ -31,17 +30,13 @@ fn a_client_attached_as_bytes_draws_the_same_screen_in_a_terminal_of_its_own() {
     out.client.send(Request::Resize(small));
     w.until("the new size", |n| matches!(n, Notice::Screen(s) if s.cols == 50).then_some(()));
     out.term.resize(alacritty_terminal::term::test::TermSize::new(50, 10));
-    out.until_like("at the new size", &w.screen.clone().unwrap().text());
+    out.until_like("at the new size", &mut w, |s| s.cols == 50);
 
     // The program stays until a line is typed: both have drawn its screen by then.
     out.client.send(Request::Input(b"printf '\\033[?1049h\\033[Hfull screen'; read x; printf '\\033[?1049l'\n".to_vec()));
-    w.until("the full-screen program", |n| matches!(n, Notice::Screen(s) if s.modes.alt_screen && s.text()[0] == "full screen").then_some(()));
-    out.until_like("a full-screen program", &w.screen.clone().unwrap().text());
+    out.until_like("a full-screen program", &mut w, |s| s.modes.alt_screen && s.text()[0] == "full screen");
     out.client.send(Request::Input(b"\n".to_vec()));
-    out.until_like("and back", &{
-        w.until("the shell again", |n| matches!(n, Notice::Screen(s) if !s.modes.alt_screen).then_some(()));
-        w.screen.clone().unwrap().text()
-    });
+    out.until_like("and back", &mut w, |s| !s.modes.alt_screen);
 
     out.client.send(Request::Input(b"echo bye; exit 3\n".to_vec()));
     let mut ended = None;
@@ -81,10 +76,8 @@ fn a_client_attached_as_bytes_gets_the_graphics_commands_and_blanks_for_pictures
         matches!(n, Notice::Screen(s) if s.images.len() == 1 && s.text().iter().any(|l| l.ends_with("before"))).then_some(())
     });
     let mut out = Outside::attach(&daemon, "b", SIZE, None);
-    let blanked: Vec<String> =
-        w.screen.clone().unwrap().text().iter().map(|l| l.replace(proto::IMAGE_CELL, " ").replace(|c| proto::image::number(c).is_some(), "")).collect();
-    out.until_like("the dump", &blanked);
-    assert!(blanked.iter().any(|l| l == "   before"), "{blanked:?}");
+    out.until_like("the dump", &mut w, |s| s.images.len() == 1);
+    assert!(out.text().iter().any(|l| l == "   before"), "{:?}", out.text());
     assert!(!String::from_utf8_lossy(&out.bytes).contains(proto::IMAGE_CELL));
 
     // The terminal outside has the session: it draws the pictures, and it answers.

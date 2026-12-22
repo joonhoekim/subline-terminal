@@ -132,6 +132,8 @@ pub enum Notice {
     Pushed(Pushed),
     /// Something a setting asks the daemon for could not be done, and why: to one window.
     Trouble(String),
+    /// The session [`Request::Make`] made.
+    Made { id: SessionId, name: String },
 }
 
 /// What passed from one session to another ([`Notice::Message`]).

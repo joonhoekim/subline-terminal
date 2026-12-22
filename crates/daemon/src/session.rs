@@ -12,6 +12,7 @@ use crate::{
 };
 #[cfg(unix)]
 use crate::{
+    draft::Draft,
     hot_restart::{SavedSession, SavedTold},
     ids::Source,
     program::Events,
@@ -287,6 +288,7 @@ impl Session {
             taken: self.program.taken,
             started_by_session: Some(self.started_by_session),
             held: self.attention.holds(),
+            draft: self.program.draft.saved(self.program.front.group),
             program: self.program.saved(),
         }
     }
@@ -312,6 +314,7 @@ impl Session {
             taken,
             started_by_session,
             held,
+            draft,
         } = saved;
         let SavedTold { dir, said_ms, by, hook_ms, agents } = told;
         let id = SessionId(id);
@@ -319,6 +322,11 @@ impl Session {
         let teller = [proto::Teller::Command, proto::Teller::Report, proto::Teller::Hook].get(by.0 as usize).copied().unwrap_or(proto::Teller::Command);
         (program.dir, program.said_ms, program.told_by) = (dir, said_ms, (teller, by.1));
         program.taken = taken;
+        if let Some(draft) = draft {
+            program.draft = Draft::taken_over(&draft);
+            // Another program that came in front since does not have it.
+            program.front.group = draft.group;
+        }
         let mut session = Self::new(id, name, size, program);
         (session.hook_ms, session.awaited) = (hook_ms, shown);
         session.agents = agents.into_iter().map(|(transcript, resume, cwd, at_ms)| proto::Agent { transcript, resume, cwd, at_ms }).collect();

@@ -211,10 +211,32 @@ fn a_session_runs_a_program_of_its_own_named_after_it() {
     assert_eq!(names, [named.to_owned(), format!("{named}-1")], "a program that did not start leaves no session");
 }
 
+/// A session the user saw end leaves the list, and the one who had it made did not see it.
+#[test]
+fn a_session_made_for_nobody_to_show_stays_when_its_program_ends_at_once() {
+    let daemon = start("made");
+    let mut a = daemon.client();
+    let command = if cfg!(windows) { ["cmd", "/c", "exit 0"] } else { ["sh", "-c", "exit 0"] }.map(String::from).to_vec();
+    // The connection stays, with nothing said on it after: shown by it, the session would go.
+    a.send(Request::Make { name: Some("at-once".into()), size: SIZE, cwd: None, command });
+    let made = a.until("made", |n| match n {
+        Notice::Made { id, name } => Some((*id, name.clone())),
+        _ => None,
+    });
+    let mut b = daemon.client();
+    let ended = wait("its end", || b.sessions().into_iter().find(|s| s.ended.is_some()));
+    assert_eq!((ended.id, ended.name, ended.ended), (made.0, made.1, Some(Exit { code: Some(0) })));
+    // The list its end was told in is followed by the one without it, where it goes.
+    assert_eq!(b.sessions().len(), 1);
+}
+
 #[test]
 fn a_client_starts_the_daemon_which_stays() {
     let dir = scratch("subline-terminal-start");
     let sock = dir.join("sock");
+    // The daemon is in a session of its own: it ends with this test also when that fails.
+    #[cfg(target_os = "linux")]
+    let _fence = subline_terminal_testkit::fence::Fence::around("SUBLINE_TERMINAL_SOCKET", &sock);
     // Safety: this test alone reads these, before any thread of its own starts.
     unsafe {
         std::env::set_var("SUBLINE_TERMINAL_SOCKET", &sock);

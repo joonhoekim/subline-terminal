@@ -54,12 +54,10 @@ fn beside(daemon: &mut proto::Stream, of: Option<&str>) -> Result<Option<Session
 }
 
 /// A new session of `command` (a program and its arguments; none: the shell) in `cwd` and the
-/// environment the connection was told, by `name` if given, which the connection leaves at
-/// once: attached, it would own the session and the window's pane would not. Its name.
+/// environment the connection was told, by `name` if given. The connection does not show
+/// it: it would own the session, and the window's pane would not. Its name.
 pub fn start(daemon: &mut proto::Stream, name: Option<String>, cwd: Option<PathBuf>, command: Option<Vec<String>>) -> Result<String> {
-    let name = super::new_session(daemon, name, cwd, command.unwrap_or_default())?;
-    proto::write(daemon, &Request::Detach)?;
-    Ok(name)
+    super::new_session(daemon, name, cwd, command.unwrap_or_default())
 }
 
 /// Asks for session `name` beside session `of` (the one this runs in), at `place` when given,

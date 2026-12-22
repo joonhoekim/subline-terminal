@@ -23,6 +23,8 @@ use std::{
 };
 
 use serde_json::{Value, json};
+#[cfg(target_os = "linux")]
+use subline_terminal_testkit::fence::{Fence, adopt_orphans};
 pub use subline_terminal_testkit::wait;
 use subline_terminal_testkit::{WITHIN, bash, output, poll, processes_with};
 
@@ -49,6 +51,9 @@ pub struct Rig {
     /// The touch trace's clock, microseconds, going on from one replay to the next.
     touch_us: u64,
     windows: usize,
+    /// What runs inside the rig ends with the test, however that ends.
+    #[cfg(target_os = "linux")]
+    fence: Option<Fence>,
     /// The display, logical pixels.
     pub display: (f64, f64),
     /// Where the latest window lies on the display, logical pixels, once it was asked.
@@ -213,7 +218,14 @@ impl Rig {
         std::fs::create_dir_all(dir.join("cfg/subline-terminal")).unwrap();
         std::fs::write(dir.join("cfg/subline-terminal/config.toml"), format!("{SESSION_ALONE}{NO_TOPBAR}language = \"ko\"\n[prompt]\ntheme = \"shell\"\n"))
             .unwrap();
+        #[cfg(target_os = "linux")]
+        let fence = {
+            adopt_orphans();
+            Some(Fence::around("XDG_RUNTIME_DIR", &dir))
+        };
         Rig {
+            #[cfg(target_os = "linux")]
+            fence,
             dir,
             subline: None,
             ipc: PathBuf::new(),
@@ -372,13 +384,13 @@ impl Rig {
         self.settle();
         let (_, tile) = self.window().expect("a window");
         let target = ((tile[0] + tile[2] / 2.0).round(), (tile[1] + tile[3] / 2.0).round());
-        let mut heard = state_of(&self.probe).unwrap()["pointer"].clone();
+        let mut heard = answer_of(&self.probe)["pointer"].clone();
         // What the window hears next after a move; the same again when it was there already.
         let mut moved = |x: f64| {
             self.pointer_to((x, target.1));
             let deadline = Instant::now() + Duration::from_millis(500);
             loop {
-                let now = state_of(&self.probe).unwrap()["pointer"].clone();
+                let now = answer_of(&self.probe)["pointer"].clone();
                 if now != heard || Instant::now() > deadline {
                     heard = now;
                     return (heard[0].as_f64().unwrap(), heard[1].as_f64().unwrap());
@@ -671,13 +683,15 @@ impl Rig {
     }
 }
 
-impl Drop for Rig {
-    fn drop(&mut self) {
-        // Until none is left: a window may start a daemon again while the others are ended.
-        let until = std::time::Instant::now() + Duration::from_secs(10);
+#[cfg(not(target_os = "linux"))]
+impl Rig {
+    /// Ends what runs inside, until none is left: a window may start a daemon again while the
+    /// others are ended.
+    fn end_inside(&self) {
+        let until = Instant::now() + WITHIN;
         loop {
             let inside = self.inside();
-            if inside.is_empty() || std::time::Instant::now() >= until {
+            if inside.is_empty() || Instant::now() >= until {
                 break;
             }
             for pid in inside {
@@ -686,6 +700,15 @@ impl Drop for Rig {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        drop(self.fence.take());
+        #[cfg(not(target_os = "linux"))]
+        self.end_inside();
         if let Some(subline) = &mut self.subline {
             let _ = subline.kill();
             let _ = subline.wait();
@@ -698,6 +721,7 @@ impl Drop for Rig {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 unsafe extern "C" {
     #[link_name = "kill"]
     fn libc_kill(pid: i32, sig: i32) -> i32;
@@ -712,6 +736,12 @@ fn state_of(probe: &Path) -> Option<Value> {
     let mut line = String::new();
     BufReader::new(stream).read_line(&mut line).ok()?;
     serde_json::from_str(&line).ok()
+}
+
+/// The state of the window whose probe is at `probe`, as soon as it answers: a busy machine may
+/// keep it from that for longer than one question waits.
+fn answer_of(probe: &Path) -> Value {
+    wait("the window's answer", || state_of(probe))
 }
 
 /// Waits for the state of the window whose probe is at `probe` to pass `f`, and gives it.
@@ -729,6 +759,11 @@ fn until(probe: &Path, what: &str, mut f: impl FnMut(&Value) -> bool) -> Value {
 impl Win {
     pub fn state(&self) -> Option<Value> {
         state_of(&self.probe)
+    }
+
+    /// The state now.
+    pub fn now(&self) -> Value {
+        answer_of(&self.probe)
     }
 
     /// Waits for the window's state to pass `f`, and gives it.
