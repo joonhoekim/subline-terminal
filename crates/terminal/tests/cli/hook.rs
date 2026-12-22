@@ -274,6 +274,8 @@ fn every_agents_hook_is_put_in_where_nothing_was_and_taken_out() {
         assert_eq!(at_home(&home, &[agent, "--check"]).0, Some(1), "{agent}");
     }
     assert!(!home.join(".config/opencode/plugins/subline-terminal").exists());
+    let left = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap();
+    assert!(!left.contains("daemon_auto_start"), "{left}");
 }
 
 #[cfg(unix)]

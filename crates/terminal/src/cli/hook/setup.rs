@@ -65,7 +65,14 @@ fn hooks(agent: Agent) -> Value {
 /// One within a script of the user's is the user's.
 fn program_of(line: &str, agent: Agent) -> Option<&Path> {
     let program = line.trim().strip_suffix(agent.name())?.trim_end().strip_suffix("hook")?;
-    let program = Path::new(program.strip_suffix([' ', '\t'])?.trim().trim_matches(['"', '\'']));
+    let program = program.strip_suffix([' ', '\t'])?.trim();
+    let quoted = ['"', '\''].into_iter().find_map(|q| Some((q, program.strip_prefix(q)?.strip_suffix(q)?)));
+    let program = match quoted {
+        Some((quote, inside)) => Some(inside).filter(|p| !p.contains(quote)),
+        // More than one word is a line of the user's that ends in the hook.
+        None => Some(program).filter(|p| !p.contains(|c: char| c.is_whitespace() || "|&;<>()\"'`".contains(c))),
+    };
+    let program = Path::new(program?);
     let name = program.file_name()?.to_str()?;
     matches!(name, "subline-terminal" | "subline-terminal.exe").then_some(program)
 }
@@ -155,14 +162,25 @@ const MARK: &str = "# Added by subline-terminal hook codex --install";
 
 /// Codex's `config.toml` with its windows kept apart, or without the line that did that when
 /// this program added it.
-fn windows(config: &str, apart: bool) -> std::result::Result<String, toml_edit::TomlError> {
-    let mut config: toml_edit::DocumentMut = config.parse()?;
+fn windows(text: &str, apart: bool) -> std::result::Result<String, String> {
+    // What is written has the line ends `\n` alone, and nobody would see the others go.
+    let returns = text.contains("\r\n");
+    if returns && text.replace("\r\n", "").contains('\n') {
+        return Err("its lines end in two ways: change it by hand".into());
+    }
+    let mut config: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
     let key = "daemon_auto_start";
     if apart {
         let features = config.entry("features").or_insert_with(toml_edit::table);
         if let Some(features) = features.as_table_mut() {
             let above = features.key(key).and_then(|k| k.leaf_decor().prefix()).and_then(|p| p.as_str()).unwrap_or_default().to_owned();
-            features.insert(key, toml_edit::value(false));
+            if let Some(value) = features.get_mut(key).and_then(toml_edit::Item::as_value_mut) {
+                let decor = value.decor().clone();
+                *value = false.into();
+                *value.decor_mut() = decor;
+            } else {
+                features.insert(key, toml_edit::value(false));
+            }
             if let Some(mut key) = features.key_mut(key) {
                 key.leaf_decor_mut().set_prefix(format!("{above}{MARK}\n"));
             }
@@ -179,7 +197,8 @@ fn windows(config: &str, apart: bool) -> std::result::Result<String, toml_edit::
             }
         }
     }
-    Ok(config.to_string())
+    let new = config.to_string();
+    Ok(if returns { new.replace('\n', "\r\n") } else { new })
 }
 
 /// The changes that put the hook in, or take it out.
@@ -210,8 +229,8 @@ fn changes(agent: Agent, put: bool) -> Result<Vec<Change>> {
         let text = old.as_deref().unwrap_or_default();
         let wrong = |e: String| format!("{}: {e}", path.display());
         if !put || !windows_apart(text).map_err(|e| wrong(e.to_string()))? {
-            let new = windows(text, put).map_err(|e| wrong(e.to_string()))?;
-            changes.push(Change { new: if new.is_empty() { old.clone() } else { Some(new) }, old, path, copy: true });
+            let new = windows(text, put).map_err(wrong)?;
+            changes.push(Change { new: if old.is_none() && new.is_empty() { None } else { Some(new) }, old, path, copy: true });
         }
     }
     changes.retain(|c| c.old != c.new);
@@ -416,10 +435,17 @@ mod tests {
     fn a_script_of_the_users_that_calls_the_hook_is_not_taken_out() {
         let program = |line| program_of(line, Agent::Claude).map(|p| p.to_str().unwrap());
         assert_eq!(program("\"/a b/subline-terminal\" hook claude"), Some("/a b/subline-terminal"));
-        for other in
-            ["tee log | subline-terminal hook claude", "subline-terminal hook codex", "subline-terminal hook claude --check", "my-subline-terminal hook claude"]
-        {
+        for other in [
+            "tee log | subline-terminal hook claude",
+            "/none/tee log | /x/subline-terminal hook claude",
+            "env A=1 /x/subline-terminal hook claude",
+            "'/a' && '/x/subline-terminal' hook claude",
+            "subline-terminal hook codex",
+            "subline-terminal hook claude --check",
+            "my-subline-terminal hook claude",
+        ] {
             assert_eq!(program(other), None, "{other}");
+            assert!(!gone(other, Agent::Claude), "{other}");
         }
         let own = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"tee log | subline-terminal hook claude"}]}]}}"#;
         let mut text = with_hook(own);
@@ -440,7 +466,7 @@ mod tests {
 
     #[test]
     fn codexs_line_is_taken_back_only_when_it_was_added_here() {
-        for before in ["", "model = \"x\" # mine\n", "[features]\nother = true\n\n[tui]\na = 1\n"] {
+        for before in ["", "model = \"x\" # mine\n", "[features]\nother = true\n\n[tui]\na = 1\n", "a = 1\r\n[features]\r\nother = true\r\n"] {
             let apart = windows(before, true).unwrap();
             assert!(windows_apart(&apart).unwrap(), "{apart}");
             assert_eq!(windows(&apart, false).unwrap(), before, "{apart}");
@@ -449,6 +475,9 @@ mod tests {
         assert_eq!(windows(own, false).unwrap(), own);
         let changed = windows("[features]\n# why\ndaemon_auto_start = true\n", true).unwrap();
         assert!(changed.contains("# why") && windows_apart(&changed).unwrap(), "{changed}");
+        let kept = windows("[features]\ndaemon_auto_start = true # mine\n", true).unwrap();
+        assert!(kept.contains("false # mine"), "{kept}");
+        assert!(windows("a = 1\r\nb = 2\n", true).unwrap_err().contains("two ways"));
         assert!(windows_apart(&windows("features = { a = true }\n", true).unwrap()).unwrap());
     }
 

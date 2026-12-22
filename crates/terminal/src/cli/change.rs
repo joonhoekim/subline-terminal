@@ -75,13 +75,16 @@ impl Change {
         format!("{head}\n{}", diff(self.old.as_deref().unwrap_or_default(), self.new.as_deref().unwrap_or_default()))
     }
 
+    /// An error when the file is another one than was read.
+    fn current(&self) -> Result<()> {
+        if text_of(&self.path)? == self.old { Ok(()) } else { Err(format!("{} was changed meanwhile: left as it is", self.path.display()).into()) }
+    }
+
     /// Makes it, unless the file is another one than was read. The copy's path when one is kept.
     fn make(&self) -> Result<Option<PathBuf>> {
         let at = self.path.display();
         let wrong = |e: std::io::Error| format!("{at}: {e}: left as it is (is it kept by another tool, or read-only?)");
-        if text_of(&self.path)? != self.old {
-            return Err(format!("{at} was changed meanwhile: left as it is").into());
-        }
+        self.current()?;
         let Some(new) = &self.new else {
             std::fs::remove_file(&self.path).map_err(wrong)?;
             return Ok(None);
@@ -92,23 +95,56 @@ impl Change {
         let mut temp = tempfile::NamedTempFile::new_in(file.parent().unwrap_or(Path::new("."))).map_err(wrong)?;
         temp.write_all(new.as_bytes()).map_err(wrong)?;
         let mut kept = None;
-        if self.old.is_some() {
-            let mode = std::fs::metadata(&file).map_err(wrong)?.permissions();
-            if mode.readonly() {
+        if let Some(old) = &self.old {
+            let as_it_was = std::fs::metadata(&file).map_err(wrong)?;
+            if as_it_was.permissions().readonly() {
                 return Err(wrong(ErrorKind::PermissionDenied.into()).into());
             }
+            like(temp.as_file(), &as_it_was).map_err(wrong)?;
             if self.copy {
-                let copy = beside(&self.path, COPY);
-                // Its mode comes with it: the settings may hold a secret.
-                std::fs::copy(&file, &copy).map_err(|e| format!("{}: {e}: nothing is changed without a copy", copy.display()))?;
-                kept = Some(copy);
+                kept = Some(keep(&self.path, old, &as_it_was).map_err(|e| format!("{at}: {e}: nothing is changed without a copy"))?);
             }
-            temp.as_file().set_permissions(mode).map_err(wrong)?;
         }
         temp.as_file().sync_all().map_err(wrong)?;
-        temp.persist(&file).map_err(|e| wrong(e.error))?;
+        // Writing took a moment, in which another program may have written it.
+        self.current()?;
+        if self.old.is_some() { temp.persist(&file) } else { temp.persist_noclobber(&file) }.map_err(|e| wrong(e.error))?;
         Ok(kept)
     }
+}
+
+/// Gives a new file the mode and the owner of the one it stands for.
+fn like(file: &std::fs::File, old: &std::fs::Metadata) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let new = file.metadata()?;
+        if (new.uid(), new.gid()) != (old.uid(), old.gid()) {
+            std::os::unix::fs::fchown(file, Some(old.uid()), Some(old.gid()))?;
+        }
+    }
+    file.set_permissions(old.permissions())
+}
+
+/// Keeps `text` beside `path`, with the mode it has there: the settings may hold a secret. A
+/// copy of another text stays, and the new one gets a number.
+fn keep(path: &Path, text: &str, was: &std::fs::Metadata) -> std::io::Result<PathBuf> {
+    let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
+    temp.write_all(text.as_bytes())?;
+    like(temp.as_file(), was)?;
+    temp.as_file().sync_all()?;
+    for number in 1.. {
+        let copy = beside(path, &if number == 1 { COPY.to_owned() } else { format!("{COPY}-{number}") });
+        if std::fs::read(&copy).is_ok_and(|there| there == text.as_bytes()) {
+            return Ok(copy);
+        }
+        match temp.persist_noclobber(&copy) {
+            Ok(_) => return Ok(copy),
+            Err(e) if e.error.kind() == ErrorKind::AlreadyExists => temp = e.file,
+            Err(e) => return Err(e.error),
+        }
+    }
+    Err(ErrorKind::AlreadyExists.into())
 }
 
 /// Shows `changes` on stdout and makes them as far as `go` says. Whether they were made.
@@ -130,6 +166,8 @@ pub fn offer(changes: &[Change], go: Go) -> Result<bool> {
             }
         }
     }
+    // None is made when one of them cannot be.
+    changes.iter().try_for_each(Change::current)?;
     for change in changes {
         if let Some(copy) = change.make()? {
             eprintln!("{} as it was is kept in {}", change.path.display(), copy.display());
@@ -219,6 +257,24 @@ mod tests {
         assert_eq!((std::fs::read_to_string(&path).unwrap(), std::fs::read_to_string(copy).unwrap()), ("new".into(), "old".into()));
         assert!(change.make().unwrap_err().to_string().contains("changed meanwhile"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+    }
+
+    #[test]
+    fn an_earlier_copy_is_never_written_over() {
+        let dir = Scratch::new("change-copies");
+        let path = dir.join("settings.json");
+        let change = |old: &str, new: &str| {
+            std::fs::write(&path, old).unwrap();
+            let copy = Change { path: path.clone(), old: Some(old.into()), new: Some(new.into()), copy: true }.make().unwrap().unwrap();
+            assert_eq!(std::fs::read_to_string(&copy).unwrap(), old);
+            copy
+        };
+        let first = change("mine", "with the hook");
+        let second = change("edited by hand", "x");
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "mine");
+        assert_eq!(change("mine", "again"), first, "one copy of one text");
+        assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 3);
     }
 
     #[cfg(unix)]

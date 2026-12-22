@@ -724,7 +724,7 @@ subline-terminal hook claude --remove              # 뺀다
 subline-terminal hook claude --config              # 위의 설정을 찍기만 한다
 ```
 
-- 다른 hook, 주석, 줄바꿈은 그대로 남는다. 바꾸기 전의 파일은 옆에 `settings.json.before-subline-terminal`로 남는다. 다음에 바꿀 때 덮어쓴다.
+- 다른 hook, 주석, 줄바꿈은 그대로 남는다. 바꾸기 전의 파일은 옆에 `settings.json.before-subline-terminal`로 남는다. 나중에 내용이 다른 파일을 바꾸면 그 이름 뒤에 번호가 붙은 사본이 더 생기고, 먼저 만든 사본은 덮어쓰지 않는다.
 - 터미널이 아닌 곳에서는 묻지 못하므로 `--yes`를 줘야 바꾼다.
 - 이미 도는 에이전트는 다음에 시작할 때부터 hook을 부른다.
 

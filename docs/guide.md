@@ -724,7 +724,7 @@ subline-terminal hook claude --remove              # takes it out
 subline-terminal hook claude --config              # only prints the settings above
 ```
 
-- Other hooks, comments and line breaks stay as they are. The file as it was is kept beside it as `settings.json.before-subline-terminal`, which the next change replaces.
+- Other hooks, comments and line breaks stay as they are. The file as it was is kept beside it as `settings.json.before-subline-terminal`. A later change of another text adds a copy with a number after that name, and no earlier copy is replaced.
 - Without a terminal nobody can be asked, so the change is made only with `--yes`.
 - An agent that runs already calls the hook from its next start on.
 
