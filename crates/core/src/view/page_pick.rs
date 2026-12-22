@@ -12,8 +12,6 @@ pub struct PageOrigin {
     pane: PaneId,
     name: String,
     id: Option<SessionId>,
-    /// The program there hands a paste on to another one, whose own modes do not show here.
-    pub hands_on: bool,
 }
 
 /// What the viewer says over a page.
@@ -35,14 +33,17 @@ const BUTTON: Rgb = [0.16, 0.36, 0.62];
 impl View {
     /// Where a page opened now is opened from: the focused pane.
     pub fn page_origin(&self) -> PageOrigin {
-        let info = self.shown_info();
-        let program = info.and_then(|s| s.program.as_deref()).and_then(|p| p.rsplit('/').next());
-        PageOrigin {
-            pane: self.panes.focus,
-            name: self.pane().name.clone(),
-            id: info.map(|s| s.id),
-            hands_on: self.slc_pane(self.panes.focus) || matches!(program, Some("tmux" | "screen" | "zellij" | "dtach" | "abduco")),
+        PageOrigin { pane: self.panes.focus, name: self.pane().name.clone(), id: self.shown_info().map(|s| s.id) }
+    }
+
+    /// Whether the program there now hands a paste on to another one, whose own modes do not
+    /// show here.
+    pub fn hands_on(&self, origin: &PageOrigin) -> bool {
+        if !self.panes.all.contains_key(&origin.pane) {
+            return false;
         }
+        let program = self.info_of(origin.pane).and_then(|s| s.program.as_deref()).and_then(|p| p.rsplit('/').next());
+        self.slc_pane(origin.pane) || matches!(program, Some("tmux" | "screen" | "zellij" | "dtach" | "abduco"))
     }
 
     /// Pastes what the user picked into the session its page was opened from, always inside

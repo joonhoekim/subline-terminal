@@ -300,7 +300,7 @@ impl Overlay {
         let says = MainThreadBound::new(self.ivars().says.clone(), self.mtm());
         super::window(self.ivars().window, move |w| {
             let t = lang::t();
-            let pasted = if copy { None } else { Some(w.view.paste_picked(&origin, &picked.text(&note, origin.hands_on))) };
+            let pasted = if copy { None } else { Some(w.view.paste_picked(&origin, &picked.text(&note, w.view.hands_on(&origin)))) };
             let said = match pasted {
                 Some(Ok(())) => t.pick_pasted.to_owned(),
                 refused => {

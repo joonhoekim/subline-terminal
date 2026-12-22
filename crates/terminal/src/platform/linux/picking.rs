@@ -269,7 +269,7 @@ impl App {
         let Some(origin) = web.picking.origin.clone() else { return };
         let note = note + &preedit;
         let t = lang::t();
-        let pasted = if copy { None } else { Some(self.view.paste_picked(&origin, &picked.text(&note, origin.hands_on))) };
+        let pasted = if copy { None } else { Some(self.view.paste_picked(&origin, &picked.text(&note, self.view.hands_on(&origin)))) };
         let said = match pasted {
             Some(Ok(())) => t.pick_pasted.to_owned(),
             refused => {

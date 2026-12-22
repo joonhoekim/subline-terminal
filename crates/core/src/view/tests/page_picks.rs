@@ -53,7 +53,8 @@ fn a_pick_is_not_typed_into_what_covers_the_session() {
 fn a_program_that_hands_a_paste_on_is_known() {
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], asking());
-    assert!(!rig.view.page_origin().hands_on);
+    let origin = rig.view.page_origin();
+    assert!(!rig.view.hands_on(&origin));
     rig.view.pane_mut().name = "slc-view-1".into();
-    assert!(rig.view.page_origin().hands_on);
+    assert!(rig.view.hands_on(&origin), "one started after the page was opened counts");
 }
