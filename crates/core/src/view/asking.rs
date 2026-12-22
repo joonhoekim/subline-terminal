@@ -61,15 +61,33 @@ fn wrapped(text: &str, cols: usize) -> Vec<String> {
 
 /// `rows` in no more than `most`. The question itself comes last. The first row stays as well:
 /// ssh says there whose words follow (`(me@box) `), which a machine could push out of sight with
-/// a long text to have its own words taken for ssh's.
-fn shortened(mut rows: Vec<String>, most: usize) -> Vec<String> {
+/// a long text to have its own words taken for ssh's. So does the `key`'s fingerprint, in the
+/// rows from the one with `SHA256:`, as it is what is to be compared before the answer.
+fn shortened(mut rows: Vec<String>, most: usize, key: bool) -> Vec<String> {
     let over = rows.len().saturating_sub(most);
     if over > 0 && most >= 3 {
-        rows.splice(1..over + 2, ["…".to_owned()]);
+        let print = key.then(|| fingerprint(&rows)).flatten().filter(|p| p.len() + 3 <= most);
+        let (print, end) = print.map_or((Vec::new(), 1), |p| (rows[p.clone()].to_vec(), p.end));
+        let tail = (rows.len() - (most - 2 - print.len())).max(end);
+        rows.splice(1..tail, std::iter::once("…".to_owned()).chain(print));
     } else {
         rows.drain(..over);
     }
     rows
+}
+
+/// The rows a host key's fingerprint is on: `SHA256:` and 43 characters.
+fn fingerprint(rows: &[String]) -> Option<std::ops::Range<usize>> {
+    let first = rows.iter().position(|r| r.contains("SHA256:"))?;
+    let mut left = "SHA256:".len() + 43;
+    let mut end = first;
+    while left > 0 && end < rows.len() {
+        let row = &rows[end];
+        let from = if end == first { row.find("SHA256:").unwrap_or(0) } else { 0 };
+        left = left.saturating_sub(row.len() - from);
+        end += 1;
+    }
+    Some(first..end)
 }
 
 impl View {
@@ -212,7 +230,7 @@ impl View {
         let fit = (((line.y - self.area().y - self.pad()) / h).floor().max(1.0) as usize).min(MOST_ROWS);
         let cols = ((line.w / cw) as usize).saturating_sub(2).max(1);
         let title = if asked.question.again { (t.ask_again)(&asked.host) } else { (t.ask_title)(&asked.host) };
-        let said = shortened(wrapped(&asked.question.said, cols), fit.saturating_sub(1).max(1));
+        let said = shortened(wrapped(&asked.question.said, cols), fit.saturating_sub(1).max(1), asked.question.kind == Kind::HostKey);
         let room = fit - said.len();
         let titles = wrapped(&title, cols).into_iter().take(room);
         let rows: Vec<(String, bool)> = titles.map(|r| (r, true)).chain(said.into_iter().map(|r| (r, false))).collect();
@@ -236,9 +254,25 @@ mod tests {
     #[test]
     fn a_long_text_keeps_whose_it_is_and_the_question_itself() {
         let rows = |n: usize| (0..n).map(|i| i.to_string()).collect::<Vec<_>>();
-        assert_eq!(shortened(rows(9), 4), ["0", "…", "7", "8"]);
-        assert_eq!(shortened(rows(4), 4), rows(4));
-        assert_eq!(shortened(rows(5), 2), ["3", "4"], "too few rows for both");
+        assert_eq!(shortened(rows(9), 4, false), ["0", "…", "7", "8"]);
+        assert_eq!(shortened(rows(4), 4, true), rows(4));
+        assert_eq!(shortened(rows(5), 2, true), ["3", "4"], "too few rows for both");
+    }
+
+    #[test]
+    fn a_host_keys_fingerprint_is_kept_whole_when_the_rest_is_cut() {
+        let print = format!("SHA256:{}", "x".repeat(43));
+        let said = format!(
+            "The authenticity of host 'box (10.0.0.1)' can't be established.\nED25519 key fingerprint is: {print}\nThis key is not known by any other names.\nAre you sure you want to continue connecting (yes/no/[fingerprint])?"
+        );
+        for (cols, most) in [(52, 5), (30, 6), (80, 4)] {
+            let rows = shortened(wrapped(&said, cols), most, true);
+            assert!(rows.len() <= most, "{rows:?}");
+            assert!(rows.concat().contains(&print), "{cols}: {rows:?}");
+            assert!(rows[0].starts_with("The authenticity") && rows.last().unwrap().ends_with("[fingerprint])?"), "{rows:?}");
+        }
+        let few = shortened(wrapped(&said, 30), 4, true);
+        assert_eq!((few.len(), few[1].as_str()), (4, "…"), "no part of it, which would look like the whole");
     }
 
     #[test]
