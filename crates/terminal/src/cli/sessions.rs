@@ -211,8 +211,8 @@ fn sending<'a>(words: &'a [&'a str]) -> std::result::Result<(Option<&'a str>, Se
     if asked.now && !asked.enter {
         return Err(wrong("--now goes with --enter"));
     }
-    if asked.no_wait && !asked.enter {
-        return Err(wrong("--no-wait goes with --enter"));
+    if asked.no_wait && !asked.enter && !asked.paste {
+        return Err(wrong("--no-wait goes with --enter or --paste"));
     }
     Ok((text, asked))
 }
@@ -258,7 +258,8 @@ impl Typed {
 /// pasted text, and the CR as a newline of it. Where the program asked for bracketed paste the
 /// text goes as a paste. What it found is told on stderr as `NAME<tab>WORD` ([`Typed`]), and
 /// that the text was in the input already when the screen shows it. With `--paste` it is a paste
-/// too and stays in the input. With `--mark`, the time
+/// too and stays in the input, a draft as the user's own is; with `--no-wait` it is not typed
+/// after one that is there. With `--mark`, the time
 /// before the text is typed is printed. With `--wait`, it ends when the session wrote and then
 /// wrote nothing for that long; 124 when the time ran out first.
 ///
@@ -326,9 +327,20 @@ pub fn send(word: &str, words: &[&str]) -> Result<i32> {
             }
         }
     }
+    if paste && no_wait && before.is_some() {
+        let keeps = !answers && Config::load().0.keeps_drafts();
+        if hold(&mut daemon, &target, &name, keeps, Duration::ZERO)?.is_none() {
+            return Ok(IN_THE_WAY);
+        }
+    }
     let before = if held { written(&mut daemon)? } else { before };
     let since = now_ms();
-    proto::write(&mut daemon, &Request::Session(target.clone(), Act::Send { bytes, from: proto::env::own_session() }))?;
+    let from = proto::env::own_session();
+    let typing = if paste { Act::Paste { bytes, from } } else { Act::Send { bytes, from } };
+    proto::write(&mut daemon, &Request::Session(target.clone(), typing))?;
+    if paste && no_wait {
+        proto::write(&mut daemon, &Request::Session(target.clone(), Act::Release))?;
+    }
     let mut now = written(&mut daemon)?;
     if enter {
         let typed = Instant::now();
@@ -654,6 +666,7 @@ mod tests {
         assert!(read(&["text", "--file", "f"]).is_err(), "text or file");
         assert!(read(&["--file"]).is_err());
         assert_eq!(read(&["/tmp/a.png", "--paste"]), Ok((Some("/tmp/a.png"), Sending { paste: true, ..Sending::default() })));
+        assert!(read(&["text", "--paste", "--no-wait"]).is_ok() && read(&["text", "--no-wait"]).is_err());
         assert!(read(&["text", "--paste", "--enter"]).is_err(), "a paste, or a text that is sent");
         assert!(read(&["text", "--timeout", "5s"]).is_err(), "a time to wait at most, and no wait");
         assert!(read(&["text", "--wait", "soon"]).unwrap_err().contains("not a time"));

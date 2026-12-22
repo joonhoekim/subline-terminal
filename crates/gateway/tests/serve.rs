@@ -464,9 +464,14 @@ fn text_the_user_did_not_send_is_told_of_before_it_is_typed_over() {
     let body = |anyway: bool| json!({ "session": s.session("cat"), "text": "phone", "enter": true, "anyway": anyway });
     let first = s.post("/api/input", Some(&d), &body(false));
     assert_eq!((first.status, first.json()), (409, json!({ "refused": "draft" })));
-    assert!(!s.cli(&["capture", "cat"]).contains("phone"));
+    let file = |anyway: bool| json!({ "session": s.session("cat"), "text": "/a.jpg", "paste": true, "anyway": anyway });
+    assert_eq!(s.post("/api/input", Some(&d), &file(false)).json(), json!({ "refused": "draft" }));
+    assert!(!s.cli(&["capture", "cat"]).contains("phone") && !s.cli(&["capture", "cat"]).contains("a.jpg"));
     assert_eq!(s.post("/api/input", Some(&d), &body(true)).status, 200);
     s.shows("cat", "mine phone");
+    // A path is a draft too: words of another program do not go with it unasked.
+    assert_eq!(s.post("/api/input", Some(&d), &file(false)).status, 200);
+    assert_eq!(s.post("/api/input", Some(&d), &body(false)).json(), json!({ "refused": "draft" }));
 }
 
 #[test]

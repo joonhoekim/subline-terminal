@@ -359,6 +359,9 @@ impl Server {
                 more(&["--file", "-"]);
                 if paste {
                     more(&["--paste"]);
+                    if !anyway {
+                        more(&["--no-wait"]);
+                    }
                 }
                 if enter {
                     more(&["--enter", if anyway { "--now" } else { "--no-wait" }]);
