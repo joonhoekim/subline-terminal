@@ -79,6 +79,7 @@ pub struct Words {
     pub(crate) close: &'static str,
     pub(crate) open_link: &'static str,
     pub(crate) copy: &'static str,
+    pub(crate) copy_without_indent: &'static str,
     pub(crate) paste: &'static str,
     pub(crate) new_window: &'static str,
 
@@ -295,6 +296,43 @@ pub struct Words {
     pub(crate) remote_hint: &'static str,
     /// On the topbar's remote button while the window connects again.
     pub(crate) remote_again: &'static str,
+    /// There while the window is not attached to the machine and waits to try again.
+    pub(crate) remote_lost: &'static str,
+    /// The palette's entry that tries the machine again, and what Enter does on the line.
+    pub(crate) reconnect_now: &'static str,
+    pub(crate) reconnect: &'static str,
+    /// The window's line while the machine is not attached to; the seconds until it is tried
+    /// again.
+    pub(crate) lost: fn(&str) -> String,
+    pub(crate) lost_next: fn(u64) -> String,
+    pub(crate) lost_trying: fn(&str) -> String,
+    /// ssh wants a password or an answer about the host's key.
+    pub(crate) lost_asks: fn(&str) -> String,
+    /// Something typed or asked for that needs the machine.
+    pub(crate) lost_untyped: fn(&str) -> String,
+    pub(crate) lost_doubted: &'static str,
+    /// What became of the sessions while the window was away: the machine, and the sessions.
+    pub(crate) lost_rebooted: fn(&str, &str) -> String,
+    pub(crate) lost_restarted: fn(&str, &str) -> String,
+    pub(crate) lost_ended: fn(&str, &str) -> String,
+    /// A file being copied to the machine; after how far it is, while something typed waits.
+    pub(crate) uploading: fn(&str, &str) -> String,
+    pub(crate) upload_waits: &'static str,
+    /// Why files were not copied: the file, and the limit in megabytes or the reason.
+    pub(crate) upload_folder: fn(&str) -> String,
+    pub(crate) upload_no_file: fn(&str) -> String,
+    pub(crate) upload_large: fn(&str, u64) -> String,
+    pub(crate) upload_large_picture: fn(u64) -> String,
+    pub(crate) upload_failed: fn(&str, &str) -> String,
+    pub(crate) upload_cancelled: &'static str,
+    pub(crate) upload_cut: fn(&str) -> String,
+    /// After those: an Enter typed meanwhile, and what came after it, was not sent.
+    pub(crate) upload_unsent: &'static str,
+    pub(crate) upload_untyped: &'static str,
+    /// What has the keys takes no files.
+    pub(crate) upload_nowhere: &'static str,
+    /// Too much is typed while files are copied.
+    pub(crate) upload_full: &'static str,
     pub(crate) picture_fit: &'static str,
     pub(crate) slc_show: &'static str,
     pub(crate) slc_panes: &'static str,

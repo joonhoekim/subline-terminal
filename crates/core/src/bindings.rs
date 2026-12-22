@@ -6,6 +6,7 @@ use crate::keys::{Keysym, Modifiers};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Copy,
+    CopyWithoutIndent,
     Paste,
     FontBigger,
     FontSmaller,
@@ -233,6 +234,16 @@ impl Category {
 }
 
 impl Action {
+    /// Whether it does nothing without the daemon: what it does is asked of it, or typed.
+    pub(crate) fn of_daemon(self) -> bool {
+        use Action::*;
+        match self {
+            NewWindow | SelectMode | ToggleWrap | ClearHistory | Find | OpenScrollback | EndSession | RenameSession | MoveSessionUp | MoveSessionDown
+            | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow => true,
+            _ => matches!(self.category(), Category::History | Category::Line),
+        }
+    }
+
     pub(crate) fn category(self) -> Category {
         use Action::*;
         match self {
@@ -242,7 +253,7 @@ impl Action {
             | MovePaneLeft | MovePaneRight | MovePaneUp | MovePaneDown | ResizePanes | EqualizePanes | RetilePanes | ArrangePanes | TransposePanes
             | ZoomPane | FoldPane | FoldPanes | ViewPanes | ClosePane | PaneToWindow => Category::Panes,
             ScrollPageUp | ScrollPageDown | ScrollTop | ScrollBottom | ToggleWrap | ClearHistory | Find | Hints | OpenScrollback => Category::Screen,
-            Copy | Paste | SelectAll | SelectMode => Category::Selection,
+            Copy | CopyWithoutIndent | Paste | SelectAll | SelectMode => Category::Selection,
             History | PreviousCommand | NextCommand | CopyOutput | OpenOutput => Category::History,
             LineStart | LineEnd | WordBack | WordForward | DeleteToLineStart | DeleteToLineEnd | DeleteWordForward => Category::Line,
             NewWindow | CloseWindow | FontBigger | FontSmaller | FontReset | Palette | Remote | OpenConfig | Help => Category::Window,
@@ -445,6 +456,7 @@ pub(crate) const ACTIONS: &[Binding<Action>] = ROWS;
 
 const ROWS: &[Binding<Action>] = &[
     Binding::new(Action::Copy, "copy", "Copies the selection", &["Ctrl+Shift+C", "Ctrl+Insert"]).cmd(&["Cmd+C"]),
+    Binding::new(Action::CopyWithoutIndent, "copy-without-indent", "Copies the selection without the indentation all its lines share", &[]),
     Binding::new(Action::Paste, "paste", "Pastes the clipboard", &["Ctrl+Shift+V", "Shift+Insert"]).cmd(&["Cmd+V"]),
     Binding::new(Action::FontBigger, "font-bigger", "Makes the text bigger", &["Ctrl+=", "Ctrl++", "Ctrl+Shift+="]).cmd(&["Cmd+=", "Cmd++", "Cmd+Shift+="]),
     Binding::new(Action::FontSmaller, "font-smaller", "Makes the text smaller", &["Ctrl+-", "Ctrl+Shift+-"]).cmd(&["Cmd+-"]),

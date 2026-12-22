@@ -7,7 +7,14 @@ use std::{
     time::Duration,
 };
 
-use subline_terminal_proto::{self as proto, Color, Cursor, CursorShape, Exit, Modes, Notice, Request, Screen, env::SessionEnv};
+use subline_terminal_proto::{
+    self as proto, Color, Cursor, CursorShape, Exit, Modes, Notice, Request, Screen,
+    env::SessionEnv,
+    remote::{
+        Again, Refusal, Signs,
+        upload::{Content, Progress, Trouble},
+    },
+};
 
 use super::{context::Line, *};
 use crate::tui::Canvas;
@@ -25,6 +32,7 @@ mod ime;
 mod keyboard;
 mod layouts;
 mod long_lines;
+mod lost;
 mod machines;
 mod on_screen;
 mod page_picks;
@@ -43,6 +51,7 @@ mod taking_keys;
 mod taking_presses;
 mod to_window;
 mod topbar;
+mod uploads;
 mod views;
 
 struct Rig {
@@ -58,6 +67,22 @@ struct Rig {
     envs: Rc<RefCell<Vec<SessionEnv>>>,
     /// The machines whose connections the window let go.
     let_go: Rc<RefCell<Vec<String>>>,
+    far: Rc<RefCell<Far>>,
+}
+
+/// How another machine answers a window whose connection was lost, and what was asked of it.
+#[derive(Default)]
+struct Far {
+    /// What the next tries come to, in order; not reached once they run out.
+    answers: std::collections::VecDeque<Result<Option<Duration>, Refusal>>,
+    /// Each try, whether the user asked for it.
+    tries: Vec<bool>,
+    signs: Signs,
+    /// What the next copies come to, in order.
+    copies: std::collections::VecDeque<Result<Vec<String>, Trouble>>,
+    /// The names of the files of each copy, and the largest size it takes.
+    sent: Vec<(Vec<String>, u64)>,
+    progress: Vec<std::sync::Arc<Progress>>,
 }
 
 /// Connections that are socket pairs, the daemon's ends kept for the test; none past `takes`.
@@ -68,6 +93,7 @@ struct Pairs {
     envs: Rc<RefCell<Vec<SessionEnv>>>,
     machine: Option<String>,
     let_go: Rc<RefCell<Vec<String>>>,
+    far: Rc<RefCell<Far>>,
 }
 
 impl Connector for Pairs {
@@ -102,6 +128,33 @@ impl Connector for Pairs {
 
     fn let_go(&self, host: &str) {
         self.let_go.borrow_mut().push(host.to_owned());
+    }
+
+    fn attacher(&self, host: &str, count: usize, asked: bool) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
+        let mut far = self.far.borrow_mut();
+        far.tries.push(asked);
+        let answer = far.answers.pop_front().unwrap_or_else(|| Err(Refusal::Unreached(format!("no route to {host}"))));
+        let again = answer.map(|up| {
+            let (streams, theirs): (Vec<_>, Vec<_>) = (0..count).map(|_| proto::Stream::pair().unwrap()).unzip();
+            for stream in &theirs {
+                stream.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+            }
+            self.daemon.borrow_mut().extend(theirs);
+            Again { streams, up }
+        });
+        Box::new(move || again)
+    }
+
+    fn sender(&self, _: &str, files: Vec<Content>, limit: u64, progress: std::sync::Arc<Progress>) -> Box<dyn FnOnce() -> Result<Vec<String>, Trouble> + Send> {
+        let mut far = self.far.borrow_mut();
+        far.sent.push((files.iter().map(Content::name).collect(), limit));
+        far.progress.push(progress);
+        let came = far.copies.pop_front().unwrap_or(Err(Trouble::Cancelled));
+        Box::new(move || came)
+    }
+
+    fn signs(&self, _: &str) -> Signs {
+        self.far.borrow().signs.clone()
     }
 }
 
@@ -141,10 +194,11 @@ impl Rig {
     fn on(machine: Option<String>, start: Start, config: config::Config, abilities: Abilities) -> Self {
         let (daemon, takes, envs) = (Rc::new(RefCell::new(Vec::new())), Rc::new(Cell::new(None)), Rc::new(RefCell::new(Vec::new())));
         let let_go = Rc::new(RefCell::new(Vec::new()));
-        let connector = Pairs { daemon: daemon.clone(), takes: takes.clone(), envs: envs.clone(), machine, let_go: let_go.clone() };
+        let far = Rc::new(RefCell::new(Far::default()));
+        let connector = Pairs { daemon: daemon.clone(), takes: takes.clone(), envs: envs.clone(), machine, let_go: let_go.clone(), far: far.clone() };
         let mut view = View::new(start, config, Box::new(connector), abilities, (800, 400)).unwrap();
         view.slc.program = None;
-        Self { view, daemon, takes, envs, let_go, held: Modifiers::default() }
+        Self { view, daemon, takes, envs, let_go, far, held: Modifiers::default() }
     }
 
     /// The modifiers held from now on.
@@ -350,6 +404,16 @@ fn redraws(rig: &mut Rig) -> usize {
 
 fn asked(rig: &mut Rig) -> Vec<u32> {
     rig.requests().into_iter().filter_map(|r| if let Request::Image { id } = r { Some(id) } else { None }).collect()
+}
+
+/// The end heard of the last work done on a thread of its own, as the window's reader tells it.
+fn work_ends(rig: &mut Rig) {
+    let (id, stream) =
+        rig.view.effects().into_iter().rev().find_map(|e| if let Effect::Listen(id, s) = e { Some((id, s)) } else { None }).expect("work under way");
+    let (sender, incoming) = std::sync::mpsc::channel();
+    crate::window::listen(id, stream, move |_, event| drop(sender.send(event)));
+    assert!(incoming.recv_timeout(Duration::from_secs(10)).unwrap().is_none());
+    rig.view.heard(id, None);
 }
 
 impl Rig {

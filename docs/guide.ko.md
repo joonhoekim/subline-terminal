@@ -306,7 +306,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 
 복사 Ctrl+Shift+C, 붙여넣기 Ctrl+Shift+V, 찾기 Ctrl+Shift+F, command palette Ctrl+Shift+P, 명령 기록 Ctrl+Shift+H, 이전·다음 프롬프트 Ctrl+Shift+Z·X, 마지막 명령의 출력 복사 Ctrl+Shift+Y, 그 출력을 편집기로 열기 Ctrl+Shift+O(명령 기록에서는 고른 명령의 출력. 스크롤백 전체는 command palette의 `open-scrollback`. 파일은 캐시 폴더의 `subline-terminal/output/`에 쓰고 `open.file`의 프로그램이 연다. 하루가 지난 파일은 다음에 쓸 때 지운다), 긴 줄 접기·펴기 Ctrl+Shift+G, 글자 크기 Ctrl+=/-/0. macOS는 관례가 있는 것에 Cmd 조합을 함께 건다. macOS의 Cmd+←/→는 줄의 처음·끝으로(프로그램에 Home·End를 보낸다) 간다. Cmd+Backspace는 줄 처음부터 커서까지(Ctrl+U), Cmd+Fn+Delete는 커서부터 줄 끝까지(Ctrl+K) 지운다. 기본 키에는 Alt(Option)를 쓰지 않는다(창 관리자가 쓴다). 한 단어 앞·뒤와 다음 단어 지우기는 `[keys]`의 `word-back`·`word-forward`·`delete-word-forward`에 키를 주면 된다. Ctrl+Shift+K(macOS Cmd+K도)는 스크롤백을 지우고 프롬프트를 화면 맨 위에 남긴다. 모든 키와 설명은 `subline-terminal config schema`에 있다.
 
-키보드로 선택하기(Ctrl+Shift+Space): 화면에 선택 커서가 생기고 vi처럼 움직인다. `h j k l`·방향키, `w b e`(낱말), `0 ^ $`(행의 처음·첫 글자·끝), `g G`(스크롤백의 맨 위·맨 아래), `H M L`(화면의 위·가운데·아래), Ctrl+U·Ctrl+D(반 화면), PageUp·PageDown. `v`로 글자 단위, `V`로 행 단위 선택을 시작하고 `o`로 반대쪽 끝으로 간다. `y`나 Enter가 복사하고 끝낸다. Esc는 선택을 풀고, 한 번 더 누르면 끝낸다. 스크롤백으로 넘어가는 긴 선택도 된다. 긴 줄을 접지 않고 보는 중(Ctrl+Shift+G)에는 쓰지 못한다.
+키보드로 선택하기(Ctrl+Shift+Space): 화면에 선택 커서가 생기고 vi처럼 움직인다. `h j k l`·방향키, `w b e`(낱말), `0 ^ $`(행의 처음·첫 글자·끝), `g G`(스크롤백의 맨 위·맨 아래), `H M L`(화면의 위·가운데·아래), Ctrl+U·Ctrl+D(반 화면), PageUp·PageDown. `v`로 글자 단위, `V`로 행 단위 선택을 시작하고 `o`로 반대쪽 끝으로 간다. `y`나 Enter가 복사하고 끝낸다. `Y`는 행들의 공통 들여쓰기를 빼고 복사한다. Esc는 선택을 풀고, 한 번 더 누르면 끝낸다. 스크롤백으로 넘어가는 긴 선택도 된다. 긴 줄을 접지 않고 보는 중(Ctrl+Shift+G)에는 쓰지 못한다.
 
 끝난 명령 알림: 셸의 명령이 `notify.command_after`초(기본 30, 0이면 끔)보다 오래 걸려 끝나면, 창에 포커스가 없거나 그 세션이 포커스된 pane의 것이 아닐 때 알림을 띄운다(세션 이름, 명령, 종료 코드, 걸린 시간). 셸 연동이 있는 세션에서만 된다.
 
@@ -316,7 +316,7 @@ bracketed paste를 켠 셸이나 대화 프로그램의 입력란에서 Shift+En
 
 스크롤은 픽셀 단위이고 관성이 있다. 두 손가락으로 핀치하면 글자 크기가 아니라 보기만 확대한다(핀치 확대. 열 × 행은 그대로).
 
-선택: 마우스로 끌면 글자, 두 번 누르면 낱말, 세 번 누르면 행 단위다. 손가락은 길게 눌러 끈다. 고른 글은 주 선택(primary)이 되고 가운데 클릭이 그것을 붙인다. Ctrl+Insert·Shift+Insert도 복사·붙여넣기이고, Ctrl+Shift+A는 화면 전체를 고른다. 오른쪽 버튼(손가락은 길게 눌렀다 놓기)은 그 자리에 [링크 열기](링크 위일 때)·[복사](고른 것이 있을 때)·[붙여넣기]·[새 창]·[새 pane]·[오른쪽에 나누기]·[아래에 나누기]가 든 메뉴를 띄운다. pane이 둘 이상이면 [master로](auto와 master stack에서)·[한 pane만 보기](또는 [모든 pane 보기])·[pane 닫기]도 든다. 다른 곳을 누르거나 키를 치거나 휠을 굴리면 닫힌다.
+선택: 마우스로 끌면 글자, 두 번 누르면 낱말, 세 번 누르면 행 단위다. 손가락은 길게 눌러 끈다. 고른 글은 주 선택(primary)이 되고 가운데 클릭이 그것을 붙인다. Ctrl+Insert·Shift+Insert도 복사·붙여넣기이고, Ctrl+Shift+A는 화면 전체를 고른다. 오른쪽 버튼(손가락은 길게 눌렀다 놓기)은 그 자리에 [링크 열기](링크 위일 때)·[복사](고른 것이 있을 때)·[들여쓰기 없이 복사](고른 행들에 공통 들여쓰기가 있을 때. command palette의 `copy-without-indent`도 같다)·[붙여넣기]·[새 창]·[새 pane]·[오른쪽에 나누기]·[아래에 나누기]가 든 메뉴를 띄운다. pane이 둘 이상이면 [master로](auto와 master stack에서)·[한 pane만 보기](또는 [모든 pane 보기])·[pane 닫기]도 든다. 다른 곳을 누르거나 키를 치거나 휠을 굴리면 닫힌다.
 
 slc의 맨 윗줄에서 Shift를 누른 채 왼쪽 버튼을 클릭하면 slc에 Shift가 전달되어 탭 구간을 선택할 수 있다. 다른 줄에서는 평소처럼 터미널의 텍스트를 선택한다.
 
@@ -334,7 +334,9 @@ Ctrl+글자는 프로그램의 키라 터미널의 동작은 Ctrl+Shift에 둔�
 
 새 로컬 세션은 `TERM_PROGRAM=subline-terminal+kitty`로 그래픽 지원을 알린다. 이 변수를 확인하는 프로그램은 자체 미리보기에 그림을 표시할 수 있다. 이미 실행 중인 셸은 기존 환경을 유지한다. 이 셸에서 미리보기를 쓰려면 실행할 명령 앞에 `env TERM_PROGRAM=subline-terminal+kitty`를 붙인다.
 
-macOS에서는 Cmd+V, 그 밖에서는 Ctrl+Shift+V로 그림을 붙여넣거나 로컬 창의 칸에 그림 파일을 끌어 놓는다. 터미널이 파일 경로를 입력한다. 클립보드의 그림은 시스템 임시 폴더에 비공개 PNG로 저장한다. Enter를 누른 뒤 프로그램이 읽을 수 있도록 파일은 남겨 둔다. 전송하기 전에 프로그램이 그림 경로를 받는지 확인한다. SLT 원격 연결에서는 로컬 파일을 쓸 수 없다.
+macOS에서는 Cmd+V, 그 밖에서는 Ctrl+Shift+V로 그림을 붙여넣거나 로컬 창의 칸에 그림 파일을 끌어 놓는다. 터미널이 파일 경로를 입력한다. 클립보드의 그림은 시스템 임시 폴더에 비공개 PNG로 저장한다. Enter를 누른 뒤 프로그램이 읽을 수 있도록 파일은 남겨 둔다. 전송하기 전에 프로그램이 그림 경로를 받는지 확인한다. 7일이 지난 PNG는 다음 그림을 저장할 때 지운다.
+
+다른 기계의 창(`remote HOST`)에는 어떤 종류의 파일이든, 여러 개도 한 번에 붙여넣거나 끌어 놓을 수 있다. 먼저 그 기계로 복사한 뒤 그 기계의 경로를 같은 순서로 입력한다. pane 아래쪽에 진행이 보이고, Esc나 "Esc 취소"를 누르면 그만둔다. 그동안 친 것은 기다렸다가 경로 뒤에 들어간다. 폴더와 `remote.upload_limit`메가바이트(기본 100)보다 큰 파일은 거절한다. 파일은 그 기계의 임시 폴더 안 비공개 폴더에 7일 동안 남는다.
 
 붙여 넣은 그림은 칸 오른쪽 위에 네 장까지 보인다. 우클릭하면 한 장을, Enter나 Esc를 누르면 붙여 넣은 그림을 모두 숨긴다. 미리보기를 숨겨도 입력한 경로는 남는다.
 
@@ -845,7 +847,7 @@ subline-terminal remote myserver ls              # 그 기계의 세션 목록
 - 원격 접속을 끝내려면 `⇄ HOST`를 누르고 "원격 연결 닫기"를 고른다. 그 창이 이 기계의 창으로 바뀌고 ssh 연결도 끊긴다. 원격의 세션은 그 기계에 남아 있어, 다시 붙으면 이어서 본다.
 - 그 기계에는 같은 버전의 subline-terminal이 ssh 명령의 PATH에 있어야 한다(`ssh HOST subline-terminal --version`이 되어야 한다). 데몬이 없으면 띄우고, 그 기계에 새로 설치한 것이 있으면 그것으로 핫 리스타트한다.
 - 새 세션은 그 기계의 홈 폴더에서, 그 기계 데몬의 환경으로 시작한다. 이 기계의 환경 변수와 폴더는 가지 않는다.
-- 연결이 끊기면 창이 다시 붙는다. 세션은 그 기계에 남는다.
+- 연결이 끊기면(절전, 네트워크 끊김) 창은 마지막 화면을 둔 채 아래쪽에 그렇다고 보이고 스스로 다시 붙는다. Enter나 그 줄을 누르면 바로 시도한다. 그동안 친 것은 보내지 않는다. 세션은 그 기계에 남고, 그동안 끝난 세션은 다시 붙었을 때 이름을 알린다. ssh가 비밀번호를 물어야 하면 Enter를 누를 때까지 묻지 않는다.
 - 느린 회선에서는 ssh 설정의 `Compression yes`가 오가는 양을 크게 줄인다.
 - 휴대폰의 브라우저에서는 [`serve`](#휴대폰에서-보기-serve)를 쓴다.
 - 휴대폰의 ssh 앱에서는 `ssh -t HOST subline-terminal attach --here NAME`을 쓴다([다른 터미널 안에서 붙기](#다른-터미널-안에서-붙기-vs-code-등)).
@@ -986,7 +988,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 - 에디션의 글꼴은 별도로 준비한다. Classic은 D2Coding, Editorial과 Editorial Night는 Iosevka와 Baskerville, Workstation과 Gameboy는 NeoDunggeunmo, Workstation Day는 GalmuriMono11을 쓴다. Silence, Garden, Instrument는 본문에 Iosevka를, 제목에 각각 Helvetica Neue, Georgia, Avenir Next를 쓴다. 시스템에 설치하거나 `config.toml` 옆의 `fonts` 폴더에 글꼴 파일을 넣고 앱을 다시 연다. 없는 글꼴은 다른 글꼴로 표시한다.
 - 제목에 다른 글꼴을 쓰려면 `ui.font`에서 Enter를 누른다. 비례폭을 포함한 모든 글꼴이 보인다. Enter로 적용하고, 본문 글꼴로 돌아가려면 맨 위의 “터미널 그리드”를 고른다. `ui.scale`은 제목 크기의 배율이다. `editorial`과 `workstation` 사이드바에서는 스타일의 기본 크기를 기준으로 모든 글자를 조정한다.
 - `language`: `auto`(기본)는 `LC_ALL`, `LC_MESSAGES`, `LANG` 순으로 처음 있는 값을 본다(ko, ja, 그 밖은 영어). 설정의 설명(`config schema`)과 CLI의 말은 영어다.
-- 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다), `window.topbar`(상단바를 보일지, 기본 `true`), `wrap`(긴 줄을 다음 행으로 접을지, 기본 `true`), `notify.command_after`, `paste.confirm`, `hints.style`, `hints.color`(위의 해당 절).
+- 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다), `window.topbar`(상단바를 보일지, 기본 `true`), `wrap`(긴 줄을 다음 행으로 접을지, 기본 `true`), `notify.command_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color`(위의 해당 절).
 
 ### 파일과 환경 변수
 

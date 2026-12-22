@@ -45,6 +45,7 @@ const OFTEN: &[Action] = {
         ScrollPageDown,
         ClearHistory,
         Copy,
+        CopyWithoutIndent,
         Paste,
         SelectMode,
         History,

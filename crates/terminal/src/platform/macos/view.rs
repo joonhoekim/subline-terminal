@@ -85,12 +85,21 @@ pub struct Ivars {
     pointer: PointerShape,
 }
 
-pub(super) fn picture(board: &NSPasteboard) -> Option<crate::attachment::Source> {
-    // Safety: the pasteboard types are AppKit constants.
-    let (file, png, tiff) = unsafe { (NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeTIFF) };
-    if let Some(url) = board.stringForType(file) {
-        return crate::attachment::local_url(&url.to_string());
+/// The files or the picture on a pasteboard; files of any name for a window on another machine
+/// (`away`).
+pub(super) fn attached(board: &NSPasteboard, away: bool) -> Vec<crate::attachment::Source> {
+    // Safety: the pasteboard type is AppKit's constant.
+    let file = unsafe { NSPasteboardTypeFileURL };
+    let urls: Vec<String> = board.pasteboardItems().iter().flatten().filter_map(|item| Some(item.stringForType(file)?.to_string())).collect();
+    if !urls.is_empty() {
+        return crate::attachment::local_files(urls.iter().map(String::as_str), away);
     }
+    picture(board).into_iter().collect()
+}
+
+fn picture(board: &NSPasteboard) -> Option<crate::attachment::Source> {
+    // Safety: the pasteboard types are AppKit constants.
+    let (png, tiff) = unsafe { (NSPasteboardTypePNG, NSPasteboardTypeTIFF) };
     let data = board.dataForType(png).or_else(|| board.dataForType(tiff))?;
     (data.length() <= crate::attachment::LIMIT).then(|| crate::attachment::Source::Bytes(data.to_vec()))
 }
@@ -274,11 +283,13 @@ define_class!(
 
         #[unsafe(method(performDragOperation:))]
         fn drop_picture(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
-            if let Some(source) = picture(&sender.draggingPasteboard()) {
+            // The window may be on another machine, which decides which names are left out.
+            let sources = attached(&sender.draggingPasteboard(), true);
+            if !sources.is_empty() {
                 let p = self.convertPoint_fromView(sender.draggingLocation(), None);
                 let at = (p.x, p.y);
                 self.on_window(move |w| {
-                    source.paste(&mut w.view, Some(at));
+                    crate::attachment::paste_all(sources, &mut w.view, Some(at));
                 });
                 true
             } else {

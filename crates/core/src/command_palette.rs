@@ -24,6 +24,8 @@ pub(crate) enum Entry {
     Edition(Edition),
     /// A window on this machine's daemon, the window being on another's.
     Local,
+    /// The machine the window is on tried again now, not being attached to.
+    Reconnect,
     /// This window, on another machine's daemon, closed for one on this machine's, the
     /// connection let go.
     CloseRemote,
@@ -48,6 +50,15 @@ pub(crate) struct Item {
 pub(crate) enum Kind {
     All,
     Remote,
+}
+
+/// The machine the window is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum On {
+    This,
+    Another,
+    /// Another, not attached to now.
+    Lost,
 }
 
 /// How the machine chosen in the remote dialog stands: being reached, or not reached, why.
@@ -76,8 +87,8 @@ pub(crate) struct Commands {
 
 impl Commands {
     /// The entries: `machines` to open a window on, and this machine when the window is on
-    /// another (`remote`).
-    pub(crate) fn new(keymap: &bindings::Keymap, sessions: &[String], themes: Vec<String>, machines: &[String], remote: bool) -> Self {
+    /// another (`on`).
+    pub(crate) fn new(keymap: &bindings::Keymap, sessions: &[String], themes: Vec<String>, machines: &[String], on: On) -> Self {
         let actions = bindings::ACTIONS.iter().filter(|b| !matches!(b.action, Action::GoTo(_) | Action::Palette)).map(|b| Item {
             entry: Entry::Action(b.action),
             words: (t().action)(b.action).to_owned(),
@@ -109,19 +120,18 @@ impl Commands {
         });
         let themes =
             themes.into_iter().map(|name| Item { entry: Entry::Theme(name.clone()), words: name, side: t().kind_theme.into(), also: "", alarm: false });
-        let close = remote.then(|| Item { entry: Entry::CloseRemote, words: t().close_remote.into(), side: t().kind_remote.into(), also: "", alarm: false });
-        let this = remote.then(|| Item { entry: Entry::Local, words: t().open_local.into(), side: t().kind_remote.into(), also: "", alarm: false });
+        let kind = t().kind_remote;
         let machines = machines.iter().map(|host| machine(host));
-        let items = actions.chain(layouts).chain(sessions).chain(close).chain(this).chain(machines).chain(settings).chain(editions).chain(themes).collect();
+        let items =
+            actions.chain(layouts).chain(sessions).chain(this_machine(on, kind)).chain(machines).chain(settings).chain(editions).chain(themes).collect();
         Self { kind: Kind::All, query: String::new(), items, selected: 0, reach: None }
     }
 
     /// The remote dialog: `machines` to open a window on, and this machine when the window
-    /// is on another (`remote`), first.
-    pub(crate) fn machines(machines: &[String], remote: bool) -> Self {
-        let close = remote.then(|| Item { entry: Entry::CloseRemote, words: t().close_remote.into(), side: String::new(), also: "", alarm: false });
-        let this = remote.then(|| Item { entry: Entry::Local, words: t().open_local.into(), side: String::new(), also: "", alarm: false });
-        let items = close.into_iter().chain(this).chain(machines.iter().map(|host| Item { side: String::new(), ..machine(host) })).collect();
+    /// is on another (`on`), first.
+    pub(crate) fn machines(machines: &[String], on: On) -> Self {
+        let kind = "";
+        let items = this_machine(on, kind).chain(machines.iter().map(|host| Item { side: String::new(), ..machine(host) })).collect();
         Self { kind: Kind::Remote, query: String::new(), items, selected: 0, reach: None }
     }
 
@@ -209,6 +219,14 @@ impl Commands {
     }
 }
 
+/// What a window on another machine has of its own, `side` at the right of each.
+fn this_machine(on: On, side: &'static str) -> impl Iterator<Item = Item> {
+    let item = move |entry, words: &str| Item { entry, words: words.into(), side: side.into(), also: "", alarm: false };
+    let again = (on == On::Lost).then(|| item(Entry::Reconnect, t().reconnect_now));
+    let own = (on != On::This).then(|| [item(Entry::CloseRemote, t().close_remote), item(Entry::Local, t().open_local)]);
+    again.into_iter().chain(own.into_iter().flatten())
+}
+
 /// The entry that opens a window on `host`, its words holding the name it is found by.
 fn machine(host: &str) -> Item {
     Item { entry: Entry::Machine(host.to_owned()), words: (t().open_machine)(host), side: t().kind_remote.into(), also: "", alarm: false }
@@ -220,7 +238,7 @@ mod tests {
 
     fn commands() -> Commands {
         crate::lang::set(crate::lang::Lang::Ko);
-        Commands::new(&bindings::Keymap::default(), &["build".into()], vec!["nord".into(), "dracula".into()], &[], false)
+        Commands::new(&bindings::Keymap::default(), &["build".into()], vec!["nord".into(), "dracula".into()], &[], On::This)
     }
 
     fn key(c: &mut Commands, sym: Keysym, text: Option<&str>) -> Option<Done> {
@@ -278,7 +296,7 @@ mod tests {
     fn the_machines_are_offered_and_a_destination_typed_is_one_too() {
         crate::lang::set(crate::lang::Lang::Ko);
         let machine = |h: &str| Entry::Machine(h.into());
-        let mut c = Commands::new(&bindings::Keymap::default(), &[], Vec::new(), &["box".into()], true);
+        let mut c = Commands::new(&bindings::Keymap::default(), &[], Vec::new(), &["box".into()], On::Another);
         let all = c.found();
         assert!(all.iter().any(|(i, _)| i.entry == machine("box")));
         assert!(all.iter().any(|(i, _)| i.entry == Entry::Local), "the window is on another machine");
@@ -291,7 +309,7 @@ mod tests {
         c.query.clear();
         c.typed("copy");
         assert!(c.found().iter().all(|(i, _)| i.entry != machine("copy")), "a word alone that finds other things");
-        let here = Commands::new(&bindings::Keymap::default(), &[], Vec::new(), &[], false);
+        let here = Commands::new(&bindings::Keymap::default(), &[], Vec::new(), &[], On::This);
         assert!(here.found().iter().all(|(i, _)| i.entry != Entry::Local), "the window is on this machine");
     }
 }
