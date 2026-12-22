@@ -326,7 +326,7 @@ fn a_path_there_is_fetched_and_opened_to_be_read() {
     far.ctrl_click(Win::cell(&s, row, 3));
     let opened = wait("the file opened", || std::fs::read_to_string(far.file("opened")).ok().filter(|t| t.contains("note.md")));
     let copy = opened.lines().last().unwrap().trim_start_matches("file://").to_owned();
-    assert!(!copy.starts_with(folder.to_str().unwrap()), "a copy: {copy}");
+    assert!(copy.starts_with(far.file("tmp/slt-fetched-").to_str().unwrap()), "a copy, which goes with the test's folder: {copy}");
     assert_eq!(std::fs::read_to_string(&copy).unwrap(), "there");
     assert!(std::fs::metadata(&copy).unwrap().permissions().readonly());
 }

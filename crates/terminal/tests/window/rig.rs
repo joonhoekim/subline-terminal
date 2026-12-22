@@ -192,7 +192,7 @@ impl Rig {
         static MADE: AtomicU32 = AtomicU32::new(0);
         let dir = PathBuf::from(format!("/tmp/stw-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&dir);
-        for d in ["home", "cfg", "state", "data", "bin"] {
+        for d in ["home", "cfg", "state", "data", "bin", "tmp"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
         // The rig's programs first again: a login shell's profile (macOS's path_helper,
@@ -284,6 +284,7 @@ impl Rig {
             .env("XDG_STATE_HOME", d.join("state"))
             .env("XDG_DATA_HOME", d.join("data"))
             .env("XDG_RUNTIME_DIR", d)
+            .env("TMPDIR", d.join("tmp"))
             .env("WAYLAND_DISPLAY", "wayland-1")
             .env("LANG", "C.UTF-8")
             .env("TERM", "xterm-256color")
