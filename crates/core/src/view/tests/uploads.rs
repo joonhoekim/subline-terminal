@@ -130,6 +130,19 @@ fn a_connection_lost_ends_the_copy_and_nothing_of_it_is_typed_later() {
 }
 
 #[test]
+fn an_enter_after_files_that_failed_is_not_sent_though_later_files_came() {
+    let mut rig = on_box([Err(Trouble::Refused("a".into(), "full".into())), there(&["/tmp/b"])]);
+    rig.view.send_files(files(&["a"]), Vec::new(), None);
+    rig.view.send_files(files(&["b"]), Vec::new(), None);
+    type_keys(&mut rig, "look");
+    rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
+    work_ends(&mut rig);
+    work_ends(&mut rig);
+    assert_eq!(typed(&mut rig), "/tmp/blook", "no message goes without its first file");
+    assert!(told(&rig).contains(lang::t().upload_unsent), "{}", told(&rig));
+}
+
+#[test]
 fn files_go_to_the_pane_they_are_dropped_on_and_stay_its_when_another_has_the_keys() {
     let mut rig = panes_in(on_box([there(&["/tmp/a"])]), false);
     let first = rig.view.panes.focus;

@@ -30,6 +30,8 @@ pub(super) struct Upload {
     pictures: Vec<(u32, u32, Vec<u8>)>,
     held: VecDeque<Held>,
     size: usize,
+    /// Files before these were not copied: an Enter waiting would send a message without them.
+    missing: bool,
 }
 
 impl Upload {
@@ -100,7 +102,7 @@ impl View {
         let batch = Batch { files, pictures };
         match self.panes.all.get_mut(&id).and_then(|p| p.upload.as_mut()) {
             Some(upload) => upload.held.push_back(Held::Files(batch)),
-            None => self.start_upload(id, batch, VecDeque::new()),
+            None => self.start_upload(id, batch, VecDeque::new(), false),
         }
         self.changed();
     }
@@ -114,7 +116,7 @@ impl View {
         }
     }
 
-    fn start_upload(&mut self, id: PaneId, batch: Batch, held: VecDeque<Held>) {
+    fn start_upload(&mut self, id: PaneId, batch: Batch, held: VecDeque<Held>, missing: bool) {
         let Some(host) = self.machine.clone() else { return };
         let progress = Arc::new(Progress::default());
         let names: Vec<String> = batch.files.iter().map(Content::name).collect();
@@ -123,7 +125,7 @@ impl View {
             Ok(work) => {
                 let size = held.iter().map(|h| if let Held::Input(input) = h { input.len() } else { 0 }).sum();
                 if let Some(pane) = self.panes.all.get_mut(&id) {
-                    pane.upload = Some(Upload { work, progress, names, pictures: batch.pictures, held, size });
+                    pane.upload = Some(Upload { work, progress, names, pictures: batch.pictures, held, size, missing });
                 }
             }
             Err(err) => {
@@ -168,7 +170,9 @@ impl View {
                     let bytes = if pane.bracketed() { keys::bracketed(&text) } else { text.into_bytes() };
                     pane.send(Request::Input(bytes));
                 }
-                self.send_held(id, held, false);
+                if !self.send_held(id, held, upload.missing) {
+                    self.failed(lang::t().upload_unsent.to_owned());
+                }
             }
             Err(trouble) => {
                 let sent_all = self.send_held(id, held, true);
@@ -191,7 +195,7 @@ impl View {
                     }
                 }
                 Held::Files(batch) => {
-                    self.start_upload(id, batch, held);
+                    self.start_upload(id, batch, held, missing);
                     return true;
                 }
             }
