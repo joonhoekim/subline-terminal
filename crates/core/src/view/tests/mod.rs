@@ -278,7 +278,7 @@ impl Rig {
     /// The requests sent on connection `i` (in the order opened) since the last look, but that
     /// it is a window's, which every one is told to be, and used ([`Self::sent_on`]).
     fn requests_on(&mut self, i: usize) -> Vec<Request> {
-        self.sent_on(i).into_iter().filter(|r| !matches!(r, Request::Notifies | Request::Window(_) | Request::Present(_))).collect()
+        self.sent_on(i).into_iter().filter(|r| !matches!(r, Request::Notifies | Request::Window(_) | Request::Present(_) | Request::Visible(_))).collect()
     }
 
     /// As [`Self::requests_on`], every one.

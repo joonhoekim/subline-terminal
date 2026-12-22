@@ -594,6 +594,7 @@ impl View {
         self.tick_far();
         self.reload();
         self.tell_presence();
+        self.tell_visible();
         self.ask_browse();
         self.told_lapsed();
         self.offered_picture();

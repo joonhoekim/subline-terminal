@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use subline_terminal_proto::{Act, Activity, Notice, Pushed, Request, SessionId, Told};
+use subline_terminal_proto::{Act, Activity, Notice, Presence, Pushed, Request, SessionId, Told};
 use subline_terminal_testkit::wait;
 
 use super::helpers::*;
@@ -49,7 +49,7 @@ fn sent_with_somebody_there(when: &str) -> Vec<String> {
     let mut window = daemon.client();
     window.send(Request::Notifies);
     window.send(Request::Subscribe);
-    window.send(Request::Present(true));
+    window.send(Request::Present(Presence::Here));
     let id = info_of(&a.sessions(), "api").id;
     a.send(Request::Detach);
     tell(&mut a, id, Activity::Waiting, "");
@@ -86,7 +86,7 @@ fn sent_once_nobody_is_there(restarts: bool) {
     let mut window = daemon.client();
     window.send(Request::Notifies);
     window.send(Request::Subscribe);
-    window.send(Request::Present(true));
+    window.send(Request::Present(Presence::Here));
     let mut a = attached(&daemon, "lasts");
     let mut b = attached(&daemon, "passes");
     let list = b.sessions();
@@ -103,7 +103,7 @@ fn sent_once_nobody_is_there(restarts: bool) {
     if restarts {
         hot_restart(&daemon, &mut a);
     } else {
-        window.send(Request::Present(false));
+        window.send(Request::Present(Presence::Elsewhere));
     }
     wait("what lasted", || (!pushed(&daemon.dir).is_empty()).then_some(()));
     // Nobody came: what comes now goes at once, and what was sent is not sent again.
@@ -132,14 +132,14 @@ fn the_keys_going_from_one_window_to_another_leave_nobody_away() {
     let (mut one, mut two) = (daemon.client(), daemon.client());
     one.send(Request::Notifies);
     one.send(Request::Subscribe);
-    one.send(Request::Present(true));
+    one.send(Request::Present(Presence::Here));
     one.until("the sessions", |n| matches!(n, Notice::Sessions(_)).then_some(()));
     a.send(Request::Detach);
     tell(&mut a, id, Activity::Waiting, "");
     one.until("the state told", |n| matches!(n, Notice::State { .. }).then_some(()));
-    one.send(Request::Present(false));
+    one.send(Request::Present(Presence::Elsewhere));
     one.sessions();
-    two.send(Request::Present(true));
+    two.send(Request::Present(Presence::Here));
     two.sessions();
     push(&mut two, "asked for");
     assert_eq!(answer(&mut two), Pushed::Sent);

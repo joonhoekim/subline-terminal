@@ -524,7 +524,7 @@ pub(crate) const KNOBS: &[Knob] = &[
         "scroll.mark_new",
         field!(Bool: mark_new),
         "",
-        "Draw a line above the output that came while no window you were at showed the session, once you are back at it. The line goes when you type",
+        "Draw a line above the output you cannot have seen, once you are back: it came while no visible window showed the session, or while you were away (push.away_after). The line goes when you type",
     ),
     knob(
         "selection.copy",
