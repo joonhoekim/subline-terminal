@@ -27,7 +27,7 @@ impl Shared {
 
     /// Something asked for could not be done: why is said on the window's line, and in the log.
     pub(super) fn failed(&mut self, why: String) {
-        eprintln!("subline-terminal: {why}");
+        crate::window::error(&why);
         self.tell(why, Tone::Alarm, TOLD_FOR);
     }
 

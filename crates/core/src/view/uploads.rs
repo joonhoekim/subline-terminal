@@ -223,7 +223,7 @@ impl View {
         if cancelled {
             self.tell(words, Tone::Look, TOLD_FOR);
         } else {
-            eprintln!("subline-terminal: {words}");
+            crate::window::error(&words);
             self.tell(words, Tone::Alarm, TOLD_FOR * 2);
         }
     }

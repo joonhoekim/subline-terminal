@@ -799,7 +799,7 @@ fn serve(listener: UnixListener) {
 }
 
 /// Where the app's own messages go when it has no terminal to say them in (opened from the
-/// Finder or the Dock): `terminal.log` beside the daemon's socket, a panic's backtrace too.
+/// Finder or the Dock): `terminal.log` beside the daemon's socket, where a panic was too.
 fn log_to_file() {
     // Safety: isatty only looks at the descriptor.
     if unsafe { libc::isatty(2) } == 1 {
@@ -809,13 +809,9 @@ fn log_to_file() {
     use std::os::fd::AsRawFd;
     // Safety: both descriptors are open; 2 is replaced by the file.
     unsafe { libc::dup2(file.as_raw_fd(), 2) };
-    let default = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        default(info);
-        eprintln!("{}", std::backtrace::Backtrace::force_capture());
-    }));
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    eprintln!("subline-terminal: started {}, pid {}, {args:?}", local_time(), std::process::id());
+    // Only the command: the words after it may be a prompt.
+    let command = std::env::args().nth(1).unwrap_or_default();
+    eprintln!("subline-terminal: started {}, pid {}, {command:?}", local_time(), std::process::id());
 }
 
 fn local_time() -> String {

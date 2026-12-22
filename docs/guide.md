@@ -25,7 +25,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 - Cmd+Q or closing the last window ends the app, and the sessions live on. Sessions end at logging out and at a reboot.
 - Opening a shell script (`.command`, `.sh` and so on) with subline-terminal in Finder opens a window that runs it in that script's folder (choose it under "Open with" in the file's info). The window stays after the script ends.
 - When Mission Control's Ctrl+number is on, Ctrl+1–9 does not reach the window (use Cmd+1–9).
-- The stderr of an app started from Finder or the Dock (a panic's backtrace included) is kept in `~/.local/state/subline-terminal/terminal.log`. Past 1MB it is moved to `terminal.log.old`.
+- The stderr of an app started from Finder or the Dock (a panic's place and backtrace included) is kept in `terminal.log` ("Error logs" below). The file's size is looked at only when the app starts.
 - zsh, the default shell of macOS, has no shell integration ("Shell integration" below), so the features that need the integration do not work. To use them, set `shell = "bash"`.
 
 ### What to know on Windows
@@ -38,6 +38,13 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 - Of the links that are Ctrl+clicked, only `http`, `https` and `mailto` addresses are opened by the browser and the mail program. File links and the settings file are opened in Notepad and folders in File Explorer, and programs are not run.
 - What is not there: hot restart, notification banners (the taskbar button flashes), the window's opacity, `attach --here`, `subline-terminal claude`.
 - When `conpty.dll` and `OpenConsole.exe` (Windows Terminal's) are beside the executable or on `PATH`, they are used in place of the system's conhost.
+
+### Error logs
+
+- The daemon and the windows write their errors to files in the folder of the daemon's socket (`~/.local/state/subline-terminal` by default, `%LOCALAPPDATA%\subline-terminal` on Windows): the daemon to `daemon.log`, the windows to `terminal.log`. Past 1MB a file is moved to the same name with `.old`, and the one before it is dropped.
+- `subline-terminal logs [-n LINES]`: prints the path of each and its last LINES lines (20 by default). The times are UTC.
+- Only what went wrong and the place of a panic are written, never what a terminal shows, typed text or prompts. A panic message put together at run time may quote the text being worked on, so the file has only its place, and the message goes to stderr alone.
+- When the disk is full or the folder cannot be written, only the log is missing: the program goes on.
 
 ## Using it
 
@@ -207,7 +214,7 @@ On macOS and Linux, when Claude Code is started in a session with `subline-termi
 - Each teammate is a session, and one started beside the leader's session. It shows in the sidebar under the leader (`parent` in `ls --json`). Its name is the teammate name Claude Code chose (`-1` when it is taken). The keys stay with the leader.
 - A teammate runs even when no window shows the leader or there is no room to show it as a pane. It can be opened in the sidebar.
 - The leader does not draw pictures (kitty graphics): Claude Code takes itself to be inside tmux and asks for passthrough, and gets the answer that there is none. Copying works.
-- This `tmux` knows only the commands Claude Code calls. A command it does not know ends with 1, and that command line is kept in `terminal.log` in the state folder. When teammates do not start after Claude Code is updated to a new version, look there.
+- This `tmux` knows only the commands Claude Code calls. A command it does not know ends with 1, and the names of the command and its options are kept in `terminal.log` in the state folder (the other words, which may be a prompt, as `…`). When teammates do not start after Claude Code is updated to a new version, look there.
 - Windows does not have it. Teammates run in-process.
 
 ### Sidebar
@@ -307,7 +314,7 @@ A session started beside shows once, under the session that started it. The daem
 
 Copy is Ctrl+Shift+C, paste Ctrl+Shift+V, find Ctrl+Shift+F, the command palette Ctrl+Shift+P, the command history Ctrl+Shift+H, the previous and the next prompt Ctrl+Shift+Z and X, copying the last command's output Ctrl+Shift+Y, opening that output in the editor Ctrl+Shift+O (in the command history, the chosen command's output. The whole scrollback is `open-scrollback` in the command palette. The file is written to `subline-terminal/output/` in the cache folder and opened by the program of `open.file`. Files more than a day old are deleted at the next write), wrapping and unwrapping long lines Ctrl+Shift+G, the text size Ctrl+=/-/0. macOS binds Cmd combinations as well where there is a convention. On macOS Cmd+←/→ go to the start and the end of the line (they send Home and End to the program). Cmd+Backspace deletes from the start of the line to the cursor (Ctrl+U), and Cmd+Fn+Delete from the cursor to the end of the line (Ctrl+K). The default keys do not use Alt (Option) (the window manager uses it). For moving a word back, moving a word forward and deleting the next word, give keys to `word-back`, `word-forward` and `delete-word-forward` in `[keys]`. Ctrl+Shift+K (on macOS also Cmd+K) clears the scrollback and leaves the prompt at the top of the screen. Every key and its description are in `subline-terminal config schema`.
 
-Selecting with the keyboard (Ctrl+Shift+Space): a selection cursor appears on the screen and moves as in vi. `h j k l` and the arrow keys, `w b e` (words), `0 ^ $` (the row's start, first character and end), `g G` (the top and the bottom of the scrollback), `H M L` (the top, the middle and the bottom of the screen), Ctrl+U and Ctrl+D (half a screen), PageUp and PageDown. `v` starts a selection by characters and `V` one by rows, and `o` goes to the other end. `y` or Enter copies and ends it, and `Y` copies without the indentation the lines share. Esc clears the selection, and pressed once more ends it. A long selection that goes on into the scrollback works too. It cannot be used while long lines are shown unwrapped (Ctrl+Shift+G).
+Selecting with the keyboard (Ctrl+Shift+Space): a selection cursor appears on the screen and moves as in vi. `h j k l` and the arrow keys, `w b e` (words), `0 ^ $` (the row's start, first character and end), `g G` (the top and the bottom of the scrollback), `H M L` (the top, the middle and the bottom of the screen), Ctrl+U and Ctrl+D (half a screen), PageUp and PageDown. `v` starts a selection by characters and `V` one by rows, and `o` goes to the other end. `y` or Enter copies and ends it, `Y` copies without the indentation the lines share, and `s` sends the selection to a session. Esc clears the selection, and pressed once more ends it. A long selection that goes on into the scrollback works too. It cannot be used while long lines are shown unwrapped (Ctrl+Shift+G).
 
 Telling when a command ends: when a command of the shell ends after taking longer than `notify.command_after` seconds (default 30, 0 turns it off), a notification is shown when the window has no focus or that session is not the focused pane's (the session's name, the command, the exit code, the time taken). It works only in sessions with the shell integration.
 
@@ -363,7 +370,9 @@ Paste: when text of several rows is pasted into a program that has not turned br
 
 Scrolling is by the pixel and has inertia. A pinch with two fingers zooms the view only, not the text size (pinch zoom. The columns × rows stay).
 
-Selection: dragging with the mouse selects by characters, pressing twice by words, pressing three times by rows. A finger drags after a long press. The selected text becomes the primary selection, and a middle click pastes it. Ctrl+Insert and Shift+Insert are copy and paste too, and Ctrl+Shift+A selects the whole screen. The right button (with a finger, letting go after a long press) puts up a menu there with [Open link] (over a link), [Copy] (when something is selected), [Copy without indentation] (when the selected lines share some, also `copy-without-indent` in the command palette), [Paste], [New window], [New pane], [Split right] and [Split down]. With two or more panes it also has [To master] (in auto and master stack), [Pane alone] (or [Every pane]) and [Close pane]. It closes on a press elsewhere, a key or a turn of the wheel.
+Selection: dragging with the mouse selects by characters, pressing twice by words, pressing three times by rows. A finger drags after a long press. The selected text becomes the primary selection, and a middle click pastes it. Ctrl+Insert and Shift+Insert are copy and paste too, and Ctrl+Shift+A selects the whole screen. The right button (with a finger, letting go after a long press) puts up a menu there with [Open link] (over a link), [Copy] (when something is selected), [Copy without indentation] (when the selected lines share some, also `copy-without-indent` in the command palette), [Send to session…] (when something is selected), [Paste], [New window], [New pane], [Split right] and [Split down]. With two or more panes it also has [To master] (in auto and master stack), [Pane alone] (or [Every pane]) and [Close pane]. It closes on a press elsewhere, a key or a turn of the wheel.
+
+Sending a selection to a session: [Send to session…] in the right button's menu, `send-selection` in the command palette (it has no default key) or `s` while selecting with the keyboard gives the sidebar the keys to choose a session. The arrows or a search find it, and Enter or a press sends. Esc stops it. The text is pasted as a quotation under the name of the session it is from, without Enter, and the window then shows that session, so you can add what to do with it. Nothing is pasted into a session that waits for an answer, has not turned bracketed paste on or runs slc, and the context line says why. In slc its own `H` does this.
 
 Shift+left click on the first row of slc goes to the workbench so it can select a range of tabs. On the other rows Shift still selects terminal text.
 

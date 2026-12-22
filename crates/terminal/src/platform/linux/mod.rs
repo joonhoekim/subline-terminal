@@ -39,7 +39,7 @@ use subline_terminal_core::{
     mouse,
     start::Start,
     view::{self, Effect, Pointer, View},
-    window::{DEFAULT_SIZE, MIN_SIZE, listen, machine_window, new_window, open_with, probe, spawn_detached},
+    window::{self, DEFAULT_SIZE, MIN_SIZE, listen, machine_window, new_window, open_with, probe, spawn_detached},
 };
 use subline_terminal_proto::Notice;
 use wayland_client::{
@@ -200,7 +200,7 @@ impl App {
             Effect::Become(exe, args) => {
                 use std::os::unix::process::CommandExt;
                 let err = std::process::Command::new(&exe).args(args).exec();
-                eprintln!("subline-terminal: could not become {}: {err}", exe.display());
+                window::error(&format!("could not become {}: {err}", exe.display()));
                 self.view.reconnect();
             }
             Effect::Listen(link, reader) => {
@@ -328,7 +328,7 @@ impl WindowHandler for App {
             match made {
                 Ok(made) => self.gpu = Some(made),
                 Err(err) => {
-                    eprintln!("subline-terminal: {err}");
+                    window::error(&err.to_string());
                     self.view.close();
                     return;
                 }
