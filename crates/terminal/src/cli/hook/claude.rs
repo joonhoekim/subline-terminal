@@ -19,6 +19,7 @@ pub const EVENTS: &[(&str, Option<&str>)] = &[
     ("Notification", None),
     ("Stop", None),
     ("StopFailure", None),
+    ("Interrupt", None),
     ("SessionEnd", None),
 ];
 
@@ -52,6 +53,8 @@ pub fn event(input: &Value, here: &Path) -> Hook {
         "Stop" => (status(Activity::Done, Note::Keep), None),
         // The turn ended on an error (the API's).
         "StopFailure" => (status(Activity::Error, Note::Keep), None),
+        // The turn was stopped before its end: no Stop comes.
+        "Interrupt" => (status(Activity::Idle, Note::Keep), None),
         "Notification" => match input["notification_type"].as_str() {
             Some("idle_prompt") => (status(Activity::Idle, Note::Keep), None),
             Some("permission_prompt" | "elicitation_dialog" | "elicitation_url_dialog" | "worker_permission_prompt") | None => {
@@ -153,14 +156,30 @@ pub fn decided(input: &Value, decision: &Decision) -> Value {
 pub fn over(input: &Value) -> Option<Over> {
     match input["hook_event_name"].as_str()? {
         "PostToolUse" | "PostToolUseFailure" => Some(Over::Tool(input["tool_name"].as_str()?.to_owned(), input["tool_input"].to_string())),
-        "SessionStart" | "UserPromptSubmit" | "Stop" | "StopFailure" | "SessionEnd" => Some(Over::All),
+        "SessionStart" | "UserPromptSubmit" | "Stop" | "StopFailure" | "Interrupt" | "SessionEnd" => Some(Over::All),
         _ => None,
     }
 }
 
 /// What an event tells beside the status.
 pub fn tells_beside(input: &Value) -> Beside {
-    beside(input, "claude --resume")
+    let background = (input["hook_event_name"] == "Stop").then(|| background(input));
+    Beside { background, ..beside(input, "claude --resume") }
+}
+
+/// What a turn that ended left running, and when it is to wake by itself: empty for nothing.
+fn background(input: &Value) -> String {
+    const LONGEST: usize = 80;
+    let list = |key: &str| input[key].as_array().cloned().unwrap_or_default();
+    let task = |t: &Value| ["description", "command", "name", "tool", "type"].iter().find_map(|k| text(t, k));
+    let wakes = |c: &Value| text(c, "schedule").map(|at| format!("scheduled {at}"));
+    let mut work: Vec<String> = list("background_tasks").iter().filter_map(task).collect();
+    work.extend(list("session_crons").iter().filter_map(wakes));
+    let short = |w: &String| w.lines().next().unwrap_or_default().chars().take(LONGEST).collect::<String>();
+    match &work[..] {
+        [first, _, ..] => format!("{} and {} more", short(first), work.len() - 1),
+        _ => work.iter().map(short).collect(),
+    }
 }
 
 #[cfg(test)]
@@ -208,10 +227,27 @@ mod tests {
         let stopped = json!({ "hook_event_name": "PostToolUseFailure", "tool_name": "AskUserQuestion", "is_interrupt": true });
         assert_eq!(event(stopped).status, status(Activity::Idle, Note::Keep));
         assert_eq!(event(json!({ "hook_event_name": "StopFailure", "error": "rate_limit" })).status, status(Activity::Error, Note::Keep));
+        assert_eq!(event(json!({ "hook_event_name": "Interrupt", "source": "user", "reason": "stop" })).status, status(Activity::Idle, Note::Keep));
+        assert!(matches!(over(&json!({ "hook_event_name": "Interrupt" })), Some(Over::All)));
         assert_eq!(
             event(json!({ "hook_event_name": "Notification", "notification_type": "worker_permission_prompt" })).status,
             status(Activity::Waiting, Note::Keep)
         );
+    }
+
+    #[test]
+    fn a_turns_end_tells_the_work_it_left_running() {
+        let left = |tasks: Value, crons: Value| {
+            let stop = json!({ "hook_event_name": "Stop", "background_tasks": tasks, "session_crons": crons });
+            tells_beside(&stop).background.unwrap()
+        };
+        let shell = json!({ "id": "1", "type": "shell", "status": "running", "description": "", "command": "make -j8\nmake check" });
+        assert_eq!(left(json!([shell]), json!([])), "make -j8");
+        assert_eq!(left(json!([{ "type": "subagent", "description": "Read the logs" }, shell]), json!([])), "Read the logs and 1 more");
+        assert_eq!(left(json!([]), json!([{ "id": "c", "schedule": "0 9 * * 1-5" }])), "scheduled 0 9 * * 1-5");
+        assert_eq!(left(json!([]), json!([])), "", "nothing left takes back what was told before");
+        assert_eq!(tells_beside(&json!({ "hook_event_name": "Stop" })).background.as_deref(), Some(""));
+        assert_eq!(tells_beside(&json!({ "hook_event_name": "Notification" })).background, None, "it says nothing of it");
     }
 
     #[test]
@@ -268,9 +304,15 @@ mod tests {
         let beside = tells_beside(&json!({ "cwd": "/r/wt", "transcript_path": "/t/a.jsonl", "session_id": "abc", "hook_event_name": "Stop" }));
         assert_eq!(
             beside,
-            Beside { dir: Some("/r/wt".into()), transcript: Some("/t/a.jsonl".into()), resume: Some("claude --resume abc".into()), taken: false }
+            Beside {
+                dir: Some("/r/wt".into()),
+                transcript: Some("/t/a.jsonl".into()),
+                resume: Some("claude --resume abc".into()),
+                taken: false,
+                background: Some(String::new())
+            }
         );
-        assert_eq!(tells_beside(&json!({ "hook_event_name": "Stop", "session_id": "" })), Beside::default());
+        assert_eq!(tells_beside(&json!({ "hook_event_name": "Notification", "session_id": "" })), Beside::default());
     }
 
     #[test]

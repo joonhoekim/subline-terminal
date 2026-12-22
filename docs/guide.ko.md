@@ -653,6 +653,7 @@ subline-terminal say                               # 다시 화면의 끝을 보
 - `tail`은 세션의 마지막 줄들이다(4줄까지): 프로그램이 `say`로 알린 것, 없으면 가장 새 명령의 출력 끝, 프롬프트 표시가 없으면 화면의 끝. 사이드바가 세션 아래에 보이는 것이다. `said_ms`는 `say`로 알린 시각이다(화면의 줄이면 `null`). 알린 상태가 그 뒤에 다른 상태로 바뀌면 사이드바는 그 줄들을 흐리게 그린다.
 - `dir`은 프로그램이 `status --dir`(Claude Code hook은 hook의 `cwd`)로 알린 일하는 폴더다. 세션의 폴더 `cwd`와 따로이고, 알린 상태와 함께 지워진다.
 - `agents`는 프로그램이 `status --transcript PATH --resume CMD`(Claude Code hook은 transcript와 `claude --resume <session_id>`)로 알린 에이전트 대화다: 서로 다른 것 최근 5개, 새 것부터 `[{ transcript, resume, cwd, at_ms }]`. 프로그램을 바꿔도, 핫 리스타트를 해도 남는다. 끝난 세션의 대화를 다른 곳에서 다시 열 때 쓴다.
+- `background`는 done이나 idle인 프로그램이 스스로 다시 일하기 전에 기다리는 것이다. `status done --background TEXT`로 알리고(Claude Code hook은 턴이 돌려 둔 백그라운드 작업), 없으면 `null`이다.
 - `hook_ms`는 hook이 마지막으로 상태를 알린 시각이다(없으면 `null`).
 - `taken_ms`는 hook이 마지막으로 프롬프트를 받았다고 알린 시각이다. 아직 받은 것이 없으면 0, 앞의 프로그램에 대해 hook이 알린 적이 없으면 `null`이다.
 - `permissions`는 그 세션의 에이전트가 답을 기다리며 맡겨 둔 요청의 번호다([권한 요청에 밖에서 답하기](#권한-요청에-밖에서-답하기)).
@@ -694,7 +695,7 @@ subline-terminal say                               # 다시 화면의 끝을 보
 
 어떤 에이전트든 자체 hook에서 이 명령들을 부를 수 있다. 시작할 때 `status idle ''`와 `peers`, 프롬프트마다 `status busy`와 `peers --changed`(출력을 맥락에 넣는다), 파일을 쓴 뒤 `status busy --edited FILE`, 턴을 마치면 `status done`을 실행한다.
 
-Claude Code용 `subline-terminal hook claude`는 표준 입력으로 hook의 JSON을 읽는다. 턴을 정상적으로 마치면(`Stop`) `done`, API 오류로 끝나면(`StopFailure`) `error`를 알린다. 뒤늦게 온 `Stop`은 이미 알린 `error`를 바꾸지 않는다. 권한이나 답변, 계획 승인을 기다리면 `waiting`, 대기 알림을 받거나 사용자가 도구 실행을 중단하면 `idle`을 알린다. 세션이 끝나면 `status clear`를 실행한다.
+Claude Code용 `subline-terminal hook claude`는 표준 입력으로 hook의 JSON을 읽는다. 턴을 정상적으로 마치면(`Stop`) `done`, API 오류로 끝나면(`StopFailure`) `error`를 알린다. 멈춘 턴(`Interrupt`, Claude Code 2.1.335부터 있다)은 `idle`이다. 뒤늦게 온 `Stop`은 이미 알린 `error`를 바꾸지 않는다. 권한이나 답변, 계획 승인을 기다리면 `waiting`, 대기 알림을 받거나 사용자가 도구 실행을 중단하면 `idle`을 알린다. 세션이 끝나면 `status clear`를 실행한다.
 
 세션의 터미널에서 대화형으로 실행하는 Claude Code만 hook으로 상태를 알린다. 그 안에서 실행한 `claude -p`나 편집기의 Claude 패널은 알리지 않는다. Claude Code는 상태를 터미널에도 직접 알리므로(OSC 7501) hook은 이 보고가 터미널에 닿지 않을 때(tmux 안, 이전 버전)도 상태를 알린다. 메모(고친 파일)와 `peers`는 hook으로만 온다. `~/.claude/settings.json`에 다음과 같이 설정한다.
 
@@ -710,6 +711,7 @@ Claude Code용 `subline-terminal hook claude`는 표준 입력으로 hook의 JSO
     "Notification": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "StopFailure": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "Interrupt": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }]
   }
 }

@@ -308,7 +308,14 @@ fn what_a_program_told_of_itself_goes_over_a_hot_restart() {
     let mut a = attached(&daemon, "s");
     let id = info_of(&a.sessions(), "s").id;
     let agent = Some((Some("/t.jsonl".to_owned()), Some("claude --resume a".to_owned())));
-    let told = proto::Told { status: Some((proto::Activity::Busy, "x".into())), by: proto::Teller::Hook, dir: Some("/r/wt".into()), agent, taken: true };
+    let told = proto::Told {
+        status: Some((proto::Activity::Busy, "x".into())),
+        by: proto::Teller::Hook,
+        dir: Some("/r/wt".into()),
+        agent,
+        taken: true,
+        background: None,
+    };
     a.send(Request::numbered(id, Act::SetStatus(told)));
     a.send(Request::numbered(id, Act::Say(vec!["said".into()])));
     let before = info_of(&a.sessions(), "s");
@@ -317,6 +324,30 @@ fn what_a_program_told_of_itself_goes_over_a_hot_restart() {
     let after = info_of(&daemon.client().sessions(), "s");
     assert_eq!((after.status, after.told, after.dir), (before.status, before.told, before.dir));
     assert_eq!((after.said_ms, after.hook_ms, after.agents, after.taken_ms), (before.said_ms, before.hook_ms, before.agents, before.taken_ms));
+}
+
+#[test]
+fn the_work_a_program_waits_for_stays_while_it_rests_and_over_a_hot_restart() {
+    use proto::Activity::{Busy, Done, Idle};
+    let daemon = start("hot-restart-background");
+    let mut a = attached(&daemon, "s");
+    let id = info_of(&a.sessions(), "s").id;
+    let tell = |c: &mut Client, state, background: Option<&str>| {
+        let background = background.map(str::to_owned);
+        let told = proto::Told { by: proto::Teller::Hook, background, ..proto::Told::status(Some((state, String::new()))) };
+        c.send(Request::numbered(id, Act::SetStatus(told)));
+        info_of(&c.sessions(), "s").background
+    };
+    assert_eq!(tell(&mut a, Done, Some("make")).as_deref(), Some("make"));
+    assert_eq!(tell(&mut a, Idle, None).as_deref(), Some("make"), "a reminder that it rests tells nothing of it");
+    hot_restart(&daemon, &mut a);
+    let mut a = daemon.client();
+    assert_eq!(info_of(&a.sessions(), "s").background.as_deref(), Some("make"));
+    assert_eq!(tell(&mut a, Busy, None), None);
+    assert_eq!(tell(&mut a, Busy, Some("make")), None, "only at rest");
+    assert_eq!(tell(&mut a, Idle, None), None, "gone with the turn after it");
+    assert_eq!(tell(&mut a, Done, Some("make")).as_deref(), Some("make"));
+    assert_eq!(tell(&mut a, Done, Some("")), None);
 }
 
 #[test]

@@ -131,6 +131,7 @@ The session a command runs in
                                               and with it the folder it works in, the agent
                                               conversation it runs and the command that opens
                                               that again
+  status done|idle --background TEXT          at rest, and it goes on when TEXT is over
   status clear                                takes that back
   say [TEXT...]                               the session's last line in the sidebar
   peers [--changed | --json]                  the other sessions in the same git work tree

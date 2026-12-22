@@ -111,6 +111,9 @@ pub struct SessionInfo {
     pub muted: bool,
     /// Its program ended as the kernel killed it for lack of memory. Known on Linux only.
     pub out_of_memory: bool,
+    /// What its program waits for while it is done or idle ([`Told::background`]): it goes on
+    /// by itself when that ends.
+    pub background: Option<String>,
 }
 
 impl SessionInfo {
@@ -146,6 +149,7 @@ impl SessionInfo {
             taken_ms: None,
             muted: false,
             out_of_memory: false,
+            background: None,
         }
     }
 }
@@ -212,12 +216,15 @@ pub struct Told {
     pub agent: Option<(Option<String>, Option<String>)>,
     /// It took what was typed: a prompt, or a command that starts the conversation anew.
     pub taken: bool,
+    /// The work it left running in the background as it came to rest, empty for none. None
+    /// keeps what was told before while it stays at rest.
+    pub background: Option<String>,
 }
 
 impl Told {
     /// A status told by the `status` command, and nothing else.
     pub fn status(status: Option<(Activity, String)>) -> Self {
-        Self { status, by: Teller::Command, dir: None, agent: None, taken: false }
+        Self { status, by: Teller::Command, dir: None, agent: None, taken: false, background: None }
     }
 }
 
@@ -311,9 +318,10 @@ mod tests {
             taken_ms: Some(5),
             muted: true,
             out_of_memory: true,
+            background: None,
         };
         let bytes = postcard::to_stdvec(&info).unwrap();
-        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1, 1, 7, 0, 0, 0, 0, 0, 0, 1, 9, 1, 5, 1, 1]), "{bytes:?}");
+        assert!(bytes.ends_with(&[1, 3, 1, 1, b'x', 1, 1, 7, 0, 0, 0, 0, 0, 0, 1, 9, 1, 5, 1, 1, 0]), "{bytes:?}");
         assert_eq!(postcard::from_bytes::<SessionInfo>(&bytes).unwrap(), info);
     }
 }

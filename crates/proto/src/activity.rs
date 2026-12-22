@@ -93,6 +93,7 @@ fn own(s: &SessionInfo, now_ms: Option<u64>, linked: bool) -> Display {
                 Activity::Busy => State::Working,
                 Activity::Waiting => State::Waiting,
                 Activity::Error => State::Error,
+                Activity::Done | Activity::Idle if s.background.is_some() => State::Monitoring,
                 Activity::Done => State::Done,
                 Activity::Idle => State::Idle,
             }),
@@ -138,4 +139,24 @@ pub fn project(sessions: &[SessionInfo], now_ms: Option<u64>) -> HashMap<Session
         }
     }
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Status;
+
+    #[test]
+    fn a_program_at_rest_that_left_work_running_monitors_it() {
+        let shown = |state, background: Option<&str>| {
+            let status = Some(Status { state, note: String::new(), since_ms: 1 });
+            let s = SessionInfo { status, background: background.map(str::to_owned), ..SessionInfo::named(SessionId(1), "a") };
+            project(&[s], None)[&SessionId(1)]
+        };
+        for state in [Activity::Done, Activity::Idle] {
+            let shown = shown(state, Some("make"));
+            assert_eq!((shown.state, shown.counted()), (Some(State::Monitoring), Some(State::Monitoring)), "it has not finished");
+        }
+        assert_eq!(shown(Activity::Done, None).state, Some(State::Done));
+    }
 }

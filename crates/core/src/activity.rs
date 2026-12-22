@@ -214,6 +214,7 @@ mod tests {
             locks: Vec::new(),
             permissions: Vec::new(),
             taken_ms: None,
+            background: None,
             muted: false,
             out_of_memory: false,
         }

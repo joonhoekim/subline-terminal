@@ -96,6 +96,9 @@ pub(super) fn why(s: &SessionInfo, now: u64, since: Option<u64>) -> String {
     if waited != listed {
         out += &format!("  wait sees {}: {}\n", word(activity_waited_for(s, now)), rule_words(s, waited, now));
     }
+    if let Some(work) = &s.background {
+        out += &format!("  goes on by itself after: {}\n", work.replace(char::is_control, " "));
+    }
     if let Some(mark) = since {
         let came = activity::came_ms(s);
         out += &match () {
@@ -120,12 +123,14 @@ pub struct Beside {
     pub resume: Option<String>,
     /// It took what was typed.
     pub taken: bool,
+    /// The work it leaves running, empty for none.
+    pub background: Option<String>,
 }
 
 fn set_status(id: SessionId, status: Option<(Activity, String)>, by: Teller, beside: Beside) -> Result<()> {
-    let Beside { dir, transcript, resume, taken } = beside;
+    let Beside { dir, transcript, resume, taken, background } = beside;
     let agent = (transcript.is_some() || resume.is_some()).then_some((transcript, resume));
-    let told = proto::Told { status, by, dir: dir.map(|d| d.to_string_lossy().into_owned()), agent, taken };
+    let told = proto::Told { status, by, dir: dir.map(|d| d.to_string_lossy().into_owned()), agent, taken, background };
     super::acted(&mut super::connect()?, &Request::numbered(id, Act::SetStatus(told)))
 }
 
@@ -164,11 +169,11 @@ pub(super) fn set_own(list: &[SessionInfo], status: Option<(Activity, Note)>, by
     set_status(id, status.map(|(state, note)| said(state, note, old)), by, beside)
 }
 
-/// The words after a state: the options `--edited FILE`, `--dir PATH`, `--transcript PATH` and
-/// `--resume CMD` anywhere, the rest the note. Paths are made absolute from `here`.
+/// The words after a state: the options `--edited FILE`, `--dir PATH`, `--transcript PATH`,
+/// `--resume CMD` and `--background TEXT` anywhere, the rest the note. Paths are made absolute from `here`.
 pub fn status_words(words: &[&str], here: &Path) -> std::result::Result<(Note, Beside), String> {
-    const OPTIONS: [&str; 4] = ["--edited", "--dir", "--transcript", "--resume"];
-    let (mut note, mut given) = (Vec::new(), [None; 4]);
+    const OPTIONS: [&str; 5] = ["--edited", "--dir", "--transcript", "--resume", "--background"];
+    let (mut note, mut given) = (Vec::new(), [None; 5]);
     let mut words = words.iter();
     while let Some(word) = words.next() {
         match OPTIONS.iter().position(|o| o == word) {
@@ -182,13 +187,18 @@ pub fn status_words(words: &[&str], here: &Path) -> std::result::Result<(Note, B
             None => note.push(*word),
         }
     }
-    let [edited, dir, transcript, resume] = given;
+    let [edited, dir, transcript, resume, background] = given;
     let path = |p: &str| {
         let joined = here.join(p);
         std::fs::canonicalize(&joined).unwrap_or(joined)
     };
-    let beside =
-        Beside { dir: dir.map(path), transcript: transcript.map(|t| path(t).to_string_lossy().into_owned()), resume: resume.map(str::to_owned), taken: false };
+    let beside = Beside {
+        dir: dir.map(path),
+        transcript: transcript.map(|t| path(t).to_string_lossy().into_owned()),
+        resume: resume.map(str::to_owned),
+        taken: false,
+        background: background.map(str::to_owned),
+    };
     let note = match (edited, note.is_empty()) {
         (Some(file), true) => Note::Edited(vec![file.to_owned()], here.to_owned()),
         (Some(_), false) => return Err("--edited takes one file and no note".into()),
@@ -199,7 +209,7 @@ pub fn status_words(words: &[&str], here: &Path) -> std::result::Result<(Note, B
 }
 
 /// `status busy|idle|waiting|done|error [NOTE...] [--edited FILE] [--dir PATH] [--transcript
-/// PATH] [--resume CMD]` or `status clear`: without a note the one it had stays.
+/// PATH] [--resume CMD] [--background TEXT]` or `status clear`: without a note the one it had stays.
 /// `status --of NAME...` tells nothing, and prints what those sessions do.
 pub fn status(words: &[&str]) -> Result<()> {
     const STATES: &str = "busy, idle, waiting, done, error or clear (or --of NAME... to read other sessions)";
@@ -209,6 +219,9 @@ pub fn status(words: &[&str]) -> Result<()> {
         [state, rest @ ..] => {
             let state = Activity::from_word(state).ok_or_else(|| super::Usage(format!("not a state: {state} ({STATES})")))?;
             let (note, beside) = status_words(rest, &std::env::current_dir()?).map_err(super::Usage)?;
+            if beside.background.is_some() && !matches!(state, Activity::Done | Activity::Idle) {
+                return super::usage("--background goes with done or idle");
+            }
             (Some((state, note)), beside)
         }
         [] => return super::usage(format!("a state: {STATES}")),

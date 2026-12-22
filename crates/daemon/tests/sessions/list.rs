@@ -256,7 +256,7 @@ fn another_program_in_front_of_the_one_a_session_was_started_with_is_named_while
 /// What `hook claude` tells.
 fn hooked(state: proto::Activity, dir: &str, transcript: &str) -> Act {
     let agent = Some((Some(transcript.to_owned()), Some(format!("claude --resume {transcript}"))));
-    Act::SetStatus(proto::Told { status: Some((state, String::new())), by: proto::Teller::Hook, dir: Some(dir.into()), agent, taken: false })
+    Act::SetStatus(proto::Told { status: Some((state, String::new())), by: proto::Teller::Hook, dir: Some(dir.into()), agent, taken: false, background: None })
 }
 
 /// A shell `a`, and a client with its number.
@@ -324,7 +324,8 @@ fn a_prompt_taken_is_the_program_in_fronts_and_not_known_of_the_next() {
     assert_eq!(taken(&mut c), None, "the status command is no hook");
     c.send(Request::numbered(id, hooked(proto::Activity::Idle, "/r", "t0")));
     assert_eq!(taken(&mut c), Some(0), "a hook tells of it, and of no prompt");
-    let prompt = proto::Told { status: Some((proto::Activity::Busy, String::new())), by: proto::Teller::Hook, dir: None, agent: None, taken: true };
+    let prompt =
+        proto::Told { status: Some((proto::Activity::Busy, String::new())), by: proto::Teller::Hook, dir: None, agent: None, taken: true, background: None };
     c.send(Request::numbered(id, Act::SetStatus(prompt)));
     let at = taken(&mut c);
     assert!(at.is_some_and(|ms| ms > 0));

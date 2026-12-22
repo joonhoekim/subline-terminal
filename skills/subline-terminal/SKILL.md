@@ -35,6 +35,8 @@ Keep existing assignments with their coordinator. For an slc task, use the brief
 | `error` | Stopped at an error you cannot resolve |
 | `idle` | At rest. Preserve an outstanding `done` or `error`. |
 
+When a turn ends while work you started goes on, use `status done --background 'cargo build'` so that nobody takes the pause for the end.
+
 Use `status busy --transcript PATH --resume CMD` to report a conversation and how to reopen it when a hook does not. Update `say` after a status change to keep lines from appearing faded.
 
 When the user asks to be told away from the machine, send them `subline-terminal push --title TITLE TEXT`. It uses the user's `push.command` and leaves the machine: put no secrets, code or output in it. States are sent by themselves when the user set that up, so do not repeat them.

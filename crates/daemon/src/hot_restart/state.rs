@@ -121,6 +121,8 @@ pub(crate) struct SavedSession {
     /// The processes of the agent whose hook told of it last ([`crate::agent`]): the field after
     /// what ended its program.
     pub agent: Vec<(i32, u64)>,
+    /// The work it waits for at rest: the field after its agent.
+    pub background: Option<String>,
 }
 
 /// Text typed and not sent ([`crate::draft::Draft`]) as it goes over, written as one field: how
@@ -341,6 +343,7 @@ impl SavedSession {
         record.field(&self.muted)?;
         record.field(&self.out_of_memory)?;
         record.field(&self.agent)?;
+        record.field(&self.background)?;
         Ok(record.0)
     }
 
@@ -378,6 +381,7 @@ impl SavedSession {
             muted: false,
             out_of_memory: false,
             agent: Vec::new(),
+            background: None,
         };
         session.program.started_with = fields.required(&field("started_with"))?;
         session.told = fields.since(&field("told"))?;
@@ -389,6 +393,7 @@ impl SavedSession {
         session.muted = fields.since(&field("muted"))?;
         session.out_of_memory = fields.since(&field("out_of_memory"))?;
         session.agent = fields.since(&field("agent"))?;
+        session.background = fields.since(&field("background"))?;
         Ok(session)
     }
 }
@@ -476,6 +481,7 @@ mod tests {
             muted: false,
             out_of_memory: false,
             agent: Vec::new(),
+            background: None,
         };
         let over = SavedSession {
             id: 4,
@@ -507,6 +513,7 @@ mod tests {
             muted: false,
             out_of_memory: false,
             agent: Vec::new(),
+            background: None,
         };
         let layouts = vec![vec![SavedLayout { mode: Mode::Bsp, root: SavedNode::Pane("kept".into()), focus: 0, zoom: true }]];
         Saved { next: 5, tickets: 6, layouts, sessions: vec![kept, over], locks: Vec::new(), pushes: Vec::new() }
@@ -550,8 +557,8 @@ mod tests {
             let told = postcard::to_stdvec(&SavedTold::default()).unwrap();
             assert_eq!(
                 session.to_bytes().unwrap(),
-                [written, told, vec![0; 8]].concat(),
-                "ends not folded, started with the shell, told nothing, shown nowhere, took nothing, by whom not known, nothing held, no draft, not muted, not out of memory, of no agent"
+                [written, told, vec![0; 9]].concat(),
+                "ends not folded, started with the shell, told nothing, shown nowhere, took nothing, by whom not known, nothing held, no draft, not muted, not out of memory, of no agent, no work left running"
             );
         }
         assert_eq!(Saved::read(&saved().to_bytes().unwrap()).unwrap(), saved());
@@ -639,13 +646,14 @@ mod tests {
     }
 
     #[test]
-    fn a_session_muted_and_one_out_of_memory_go_over_after_the_draft() {
+    fn what_was_added_to_a_session_since_the_draft_goes_over_last() {
         let mut marked = saved();
         (marked.sessions[0].muted, marked.sessions[1].out_of_memory) = (true, true);
+        marked.sessions[1].background = Some("make".into());
         assert_eq!(Saved::read(&marked.to_bytes().unwrap()).unwrap(), marked);
         let bytes = marked.sessions[0].to_bytes().unwrap();
-        assert!(bytes.ends_with(&[0, 1, 0, 0]), "{bytes:?}");
-        let before = SavedSession::read(&bytes[..bytes.len() - 3]).unwrap();
+        assert!(bytes.ends_with(&[0, 1, 0, 0, 0]), "{bytes:?}");
+        let before = SavedSession::read(&bytes[..bytes.len() - 4]).unwrap();
         assert_eq!(before, saved().sessions[0], "the build before's bytes");
     }
 
@@ -693,9 +701,9 @@ mod tests {
         let mut shown = saved();
         shown.sessions[0].shown = 2;
         let bytes = shown.sessions[0].to_bytes().unwrap();
-        assert_eq!(bytes[bytes.len() - 8..], [2, 0, 0, 0, 0, 0, 0, 0], "before what it took");
+        assert_eq!(bytes[bytes.len() - 9..], [2, 0, 0, 0, 0, 0, 0, 0, 0], "before what it took");
         assert_eq!(Saved::read(&shown.to_bytes().unwrap()).unwrap(), shown);
-        assert_eq!(SavedSession::read(&bytes[..bytes.len() - 8]).unwrap(), saved().sessions.remove(0), "the build before's bytes");
+        assert_eq!(SavedSession::read(&bytes[..bytes.len() - 9]).unwrap(), saved().sessions.remove(0), "the build before's bytes");
     }
 
     #[test]
@@ -703,9 +711,9 @@ mod tests {
         let mut took = saved();
         took.sessions[0].taken = Some((9, 12));
         let bytes = took.sessions[0].to_bytes().unwrap();
-        assert_eq!(bytes[bytes.len() - 10..], [0, 1, 9, 24, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(bytes[bytes.len() - 11..], [0, 1, 9, 24, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(Saved::read(&took.to_bytes().unwrap()).unwrap(), took);
-        assert_eq!(SavedSession::read(&bytes[..bytes.len() - 9]).unwrap(), saved().sessions.remove(0), "the build before's bytes");
+        assert_eq!(SavedSession::read(&bytes[..bytes.len() - 10]).unwrap(), saved().sessions.remove(0), "the build before's bytes");
     }
 
     #[test]
@@ -713,9 +721,9 @@ mod tests {
         let mut worker = saved();
         worker.sessions[0].started_by_session = Some(true);
         let bytes = worker.sessions[0].to_bytes().unwrap();
-        assert_eq!(bytes[bytes.len() - 7..], [1, 1, 0, 0, 0, 0, 0]);
+        assert_eq!(bytes[bytes.len() - 8..], [1, 1, 0, 0, 0, 0, 0, 0]);
         assert_eq!(Saved::read(&worker.to_bytes().unwrap()).unwrap(), worker);
-        assert_eq!(SavedSession::read(&bytes[..bytes.len() - 6 - 1]).unwrap().started_by_session, None);
+        assert_eq!(SavedSession::read(&bytes[..bytes.len() - 7 - 1]).unwrap().started_by_session, None);
     }
 
     #[test]
@@ -723,9 +731,9 @@ mod tests {
         let mut held = saved();
         held.sessions[0].held = true;
         let bytes = held.sessions[0].to_bytes().unwrap();
-        assert_eq!(bytes[bytes.len() - 5..], [1, 0, 0, 0, 0]);
+        assert_eq!(bytes[bytes.len() - 6..], [1, 0, 0, 0, 0, 0]);
         assert_eq!(Saved::read(&held.to_bytes().unwrap()).unwrap(), held);
-        assert!(!SavedSession::read(&bytes[..bytes.len() - 5]).unwrap().held, "the build before's bytes");
+        assert!(!SavedSession::read(&bytes[..bytes.len() - 6]).unwrap().held, "the build before's bytes");
     }
 
     #[test]
@@ -733,10 +741,10 @@ mod tests {
         let mut typed = saved();
         typed.sessions[0].draft = Some(SavedDraft { chars: 3, aside: 4, paste: true, backslash: false, group: 12 });
         let bytes = typed.sessions[0].to_bytes().unwrap();
-        assert_eq!(bytes[bytes.len() - 10..], [0, 1, 3, 4, 1, 0, 24, 0, 0, 0]);
+        assert_eq!(bytes[bytes.len() - 11..], [0, 1, 3, 4, 1, 0, 24, 0, 0, 0, 0]);
         assert_eq!(Saved::read(&typed.to_bytes().unwrap()).unwrap(), typed);
-        assert_eq!(SavedSession::read(&bytes[..bytes.len() - 9]).unwrap(), saved().sessions.remove(0), "the build before's bytes");
-        assert!(SavedSession::read(&bytes[..bytes.len() - 4]).is_err(), "cut inside it");
+        assert_eq!(SavedSession::read(&bytes[..bytes.len() - 10]).unwrap(), saved().sessions.remove(0), "the build before's bytes");
+        assert!(SavedSession::read(&bytes[..bytes.len() - 5]).is_err(), "cut inside it");
     }
 
     #[test]
@@ -744,10 +752,10 @@ mod tests {
         let mut told = saved();
         told.sessions[0].agent = vec![(7, 9)];
         let bytes = told.sessions[0].to_bytes().unwrap();
-        assert_eq!(bytes[bytes.len() - 4..], [0, 1, 14, 9]);
+        assert_eq!(bytes[bytes.len() - 5..], [0, 1, 14, 9, 0]);
         assert_eq!(Saved::read(&told.to_bytes().unwrap()).unwrap(), told);
-        assert_eq!(SavedSession::read(&bytes[..bytes.len() - 3]).unwrap(), saved().sessions.remove(0), "the build before's bytes");
-        assert!(SavedSession::read(&bytes[..bytes.len() - 1]).is_err(), "cut inside it");
+        assert_eq!(SavedSession::read(&bytes[..bytes.len() - 4]).unwrap(), saved().sessions.remove(0), "the build before's bytes");
+        assert!(SavedSession::read(&bytes[..bytes.len() - 2]).is_err(), "cut inside it");
     }
 
     #[test]
@@ -788,12 +796,12 @@ mod tests {
         let session = saved.sessions[0].to_bytes().unwrap();
         // Cut where an added field begins, they are an earlier build's.
         let before = written_sessions()[0].len();
-        for cut in (0..session.len() - 8).filter(|cut| *cut != before) {
+        for cut in (0..session.len() - 9).filter(|cut| *cut != before) {
             assert!(SavedSession::read(&session[..cut]).is_err(), "cut at {cut}");
         }
         let err = SavedSession::read(&session[..before - 1]).unwrap_err().to_string();
         assert!(err.starts_with("session 3's started_with: "), "{err}");
-        let err = SavedSession::read(&session[..session.len() - 9]).unwrap_err().to_string();
+        let err = SavedSession::read(&session[..session.len() - 10]).unwrap_err().to_string();
         assert!(err.starts_with("session 3's told: "), "{err}");
     }
 }

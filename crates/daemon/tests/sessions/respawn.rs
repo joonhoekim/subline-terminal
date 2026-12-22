@@ -170,7 +170,14 @@ fn the_agent_conversations_stay_when_a_session_is_respawned() {
     let mut cli = daemon.client();
     let id = info_of(&cli.sessions(), "pane").id;
     let agent = Some((Some("/t.jsonl".to_owned()), Some("claude --resume a".to_owned())));
-    let told = proto::Told { status: Some((proto::Activity::Busy, String::new())), by: proto::Teller::Hook, dir: Some("/r/wt".into()), agent, taken: false };
+    let told = proto::Told {
+        status: Some((proto::Activity::Busy, String::new())),
+        by: proto::Teller::Hook,
+        dir: Some("/r/wt".into()),
+        agent,
+        taken: false,
+        background: None,
+    };
     cli.send(Request::numbered(id, Act::SetStatus(told)));
     let before = info_of(&cli.sessions(), "pane");
     respawn(&mut cli, "pane", &["sleep", "60"]);

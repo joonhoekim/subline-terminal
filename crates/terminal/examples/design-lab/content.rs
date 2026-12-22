@@ -129,6 +129,7 @@ pub(super) fn sessions() -> Vec<SessionInfo> {
             taken_ms: None,
             muted: false,
             out_of_memory: false,
+            background: None,
         }
     })
     .collect()

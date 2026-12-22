@@ -170,6 +170,7 @@ mod tests {
             taken_ms: None,
             muted: false,
             out_of_memory: false,
+            background: None,
         };
         let ended = proto::SessionInfo { id: SessionId(3), name: "old".into(), ended: Some(proto::Exit { code: Some(0) }), ..live.clone() };
         let (client, mut daemon) = pair(proto::VERSION);
