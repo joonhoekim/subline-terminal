@@ -88,10 +88,23 @@ impl Builder<'_> {
             let cols = screen.cols as usize;
             let places: HashMap<usize, picture::Place> = if c.pictured { picture::places(screen).into_iter().collect() } else { HashMap::new() };
             let glyphs = subline_terminal_surface::glyphs::Glyphs::new(screen);
+            let mut cursor = screen.cursor.row as usize * cols + screen.cursor.col as usize;
+            if screen.cursor.shape != CursorShape::Beam
+                && screen.cursor.col > 0
+                && screen.cells.get(cursor).is_some_and(|cell| cell.flags & flags::WIDE_SPACER != 0)
+                && screen.cells[cursor - 1].flags & flags::WIDE != 0
+            {
+                cursor -= 1;
+            }
+            let mut block_rect = None;
             // Backgrounds first: a wide glyph reaches over the next cell, whose background would
             // cover its right half.
             for (front, (i, cell)) in [false, true].into_iter().flat_map(|front| screen.cells.iter().enumerate().map(move |c| (front, c))) {
                 if front && i == 0 {
+                    // The trailing cell of a wide glyph can paint its own background.
+                    if let Some(rect) = block_rect {
+                        self.rect(rect, palette.cursor);
+                    }
                     self.under = self.vertices.len();
                 }
                 let (col, row) = ((i % cols.max(1)) as f32, (i / cols.max(1)) as f32);
@@ -117,14 +130,16 @@ impl Builder<'_> {
                     fg = palette.over(fg, bg);
                 }
                 let width = if cell.flags & flags::WIDE != 0 { 2.0 } else { 1.0 };
-                let cursor_here = screen.cursor.visible && c.cursor_on && screen.cursor.row as usize * cols + screen.cursor.col as usize == i;
+                let cursor_here = screen.cursor.visible && c.cursor_on && cursor == i;
                 let block = cursor_here && screen.cursor.shape == CursorShape::Block && c.focused && c.preedit.is_empty();
                 if block {
                     bg = palette.cursor;
                     fg = palette.background;
                 }
                 if !front {
-                    if bg != palette.background {
+                    if block {
+                        block_rect = Some((x, y, cw * width, ch));
+                    } else if bg != palette.background {
                         self.rect((x, y, cw * width, ch), bg);
                     }
                     if let Some(place) = places.get(&i)
@@ -139,6 +154,7 @@ impl Builder<'_> {
                     continue;
                 }
                 if cursor_here && !block {
+                    let cw = cw * width;
                     let t = grid.scale.max(1.0) * 2.0;
                     match screen.cursor.shape {
                         CursorShape::Beam => self.rect((x, y, t, ch), palette.cursor),

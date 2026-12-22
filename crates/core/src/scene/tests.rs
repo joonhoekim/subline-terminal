@@ -96,6 +96,27 @@ fn a_frame_has_its_quads_and_each_glyph_goes_into_the_atlas_once() {
 }
 
 #[test]
+fn a_block_cursor_covers_both_cells_after_their_backgrounds() {
+    let mut fonts = Fonts::new(None, 18.0, 1.2);
+    let mut atlas = Atlas::default();
+    let palette = Palette::default();
+    let none = Pictures::default();
+    let grid = CellGrid { origin: (0.0, 0.0), pad: 0.0, top: 0.0, cell: (10.0, 20.0), scale: 1.0, shift: 0.0 };
+    let mut s = screen("가B");
+    s.cursor.row = 0;
+    for (col, left, right) in [(0, 0.0, 20.0), (1, 0.0, 20.0), (2, 20.0, 30.0)] {
+        s.cursor.col = col;
+        let content = window(vec![shown(Some(&s), grid, &none)], &[]);
+        let frame = build(&mut atlas, &mut Counted::default(), &mut fonts, &palette, &content);
+        let pane = &frame.panes[0];
+        let backgrounds = &pane.vertices[..pane.under];
+        let last = &backgrounds[backgrounds.len() - 6 * FLOATS..];
+        assert_eq!(&last[4..7], &palette.cursor);
+        assert_eq!((last[0], last[FLOATS]), (left, right));
+    }
+}
+
+#[test]
 fn the_sidebars_lines_go_on_to_the_windows_edges() {
     let mut fonts = Fonts::new(None, 26.0, 1.2);
     let palette = Palette::default();
