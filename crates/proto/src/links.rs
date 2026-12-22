@@ -20,11 +20,13 @@ pub fn paths_taken(screen: &Screen) -> bool {
 /// What may end an address written in the text but is more likely the sentence's.
 const TRAILING: &[char] = &['.', ',', ';', ':', '!', '?', '\'', '"', ')', ']', '}', '>'];
 
+/// The lines and blocks a border or a bar is drawn with are none of an address.
 fn breaks(c: char) -> bool {
-    c.is_whitespace() || "<>\"'`|{}^\\".contains(c) || c == '\0'
+    c.is_whitespace() || "<>\"'`|{}^\\".contains(c) || c == '\0' || ('\u{2500}'..='\u{259f}').contains(&c)
 }
 
-/// The address written through `col` of `text`, a row's characters, cell by cell.
+/// The address written through `col` of `text`, a row's characters, cell by cell. One cut short with
+/// an ellipsis is none: what is left would open something else.
 pub fn in_text(text: &[char], col: usize) -> Option<(String, Range<usize>)> {
     if col >= text.len() || breaks(text[col]) {
         return None;
@@ -55,6 +57,9 @@ pub fn in_text(text: &[char], col: usize) -> Option<(String, Range<usize>)> {
             break;
         }
         url.pop();
+    }
+    if url.contains('…') {
+        return None;
     }
     let from = start + word[..at].chars().count();
     let to = from + url.chars().count();
@@ -808,6 +813,17 @@ mod tests {
         assert_eq!(path("app/[id]/page.tsx", "id"), file("/r/app/[id]/page.tsx"), "brackets of the path's own, from inside them");
         assert_eq!(path("app/[id]/page.tsx", "page"), file("/r/app/[id]/page.tsx"));
         assert_eq!(path("src/main.r", "src"), None, "letters are never let go to find a file");
+    }
+
+    #[test]
+    fn an_address_ends_at_a_border_and_one_cut_short_is_none() {
+        let read = |text: &str, col| in_text(&text.chars().collect::<Vec<_>>(), col).map(|(url, _)| url);
+        for text in ["│https://a.org/b│next", "https://a.org/b┃", "━https://a.org/b▌"] {
+            assert_eq!(read(text, 4).as_deref(), Some("https://a.org/b"), "{text}");
+        }
+        assert_eq!(read("│https://a.org/b│next", 17), None);
+        assert_eq!(read("https://a.org/lon… 2 days", 4), None);
+        assert_eq!(read("https://a.org/\u{ac00}", 4).as_deref(), Some("https://a.org/\u{ac00}"));
     }
 
     #[test]
