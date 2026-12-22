@@ -311,7 +311,9 @@ fn a_plain_click_on_what_looks_like_a_path_there_asks_for_nothing() {
     set(&mut rig, |c| c.link_click = config::LinkClick::Plain);
     let id = rig.view.panes.focus;
     let grid = rig.view.pane_cell_grid_in(&rig.view.arrangement(), id);
-    let at = |col: f32| (f64::from(grid.origin.0 as f32 + grid.cell.0 as f32 * (col + 0.5)), f64::from(grid.origin.1 as f32 + grid.cell.1 as f32 * 0.5));
+    let scale = rig.view.shared.scale;
+    let along = |origin: f64, cell: f64, n: f64| (origin + cell * n) / scale;
+    let at = |col: f64| (along(grid.origin.0 as f64, grid.cell.0 as f64, col + 0.5), along(grid.origin.1 as f64, grid.cell.1 as f64, 0.5));
     for col in [2.0, 10.0] {
         left_press(&mut rig, at(col));
         left_release(&mut rig, at(col));
