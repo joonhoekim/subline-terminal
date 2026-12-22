@@ -132,6 +132,8 @@ struct Sending<'a> {
     quiet: Option<Duration>,
     /// How long it waits for that at most.
     timeout: Option<Duration>,
+    /// What is in the way of the text is told at once, not waited out.
+    no_wait: bool,
 }
 
 /// The words after `send NAME`: the text (none with `--file`) and what is done besides.
@@ -143,8 +145,9 @@ fn sending<'a>(words: &'a [&'a str]) -> std::result::Result<(Option<&'a str>, Se
         Opt::flag(&["--mark"]),
         Opt::maybe_value(&["--wait"]),
         Opt::value(&["--timeout"]),
+        Opt::flag(&["--no-wait"]),
     ];
-    const NAMES: &[&str] = &["--file", "--enter", "--now", "--mark", "--wait", "--timeout"];
+    const NAMES: &[&str] = &["--file", "--enter", "--now", "--mark", "--wait", "--timeout", "--no-wait"];
     let wrong = |reason: &str| super::Usage(reason.to_owned());
     // A first word that is one of the options is one; any other is the text, typed as it is.
     let (text, rest) = match words {
@@ -154,7 +157,15 @@ fn sending<'a>(words: &'a [&'a str]) -> std::result::Result<(Option<&'a str>, Se
     let o = options(rest, SPEC).filter(|o| o.rest.is_empty()).ok_or_else(|| wrong(""))?;
     let timed = |name| o.value(name).map(|t| duration(t).ok_or_else(|| wrong(&format!("not a time: {t} (500ms, 90s, 9m30s, 2m)")))).transpose();
     let quiet = o.has("--wait").then(|| timed("--wait").map(|t| t.unwrap_or(Duration::from_millis(500)))).transpose()?;
-    let asked = Sending { file: o.value("--file"), enter: o.has("--enter"), now: o.has("--now"), mark: o.has("--mark"), quiet, timeout: timed("--timeout")? };
+    let asked = Sending {
+        file: o.value("--file"),
+        enter: o.has("--enter"),
+        now: o.has("--now"),
+        mark: o.has("--mark"),
+        quiet,
+        timeout: timed("--timeout")?,
+        no_wait: o.has("--no-wait"),
+    };
     match (text, asked.file) {
         (None, None) => return Err(wrong("the text, or --file PATH")),
         (Some(_), Some(_)) => return Err(wrong("the text or --file PATH, not both")),
@@ -165,6 +176,9 @@ fn sending<'a>(words: &'a [&'a str]) -> std::result::Result<(Option<&'a str>, Se
     }
     if asked.now && !asked.enter {
         return Err(wrong("--now goes with --enter"));
+    }
+    if asked.no_wait && !asked.enter {
+        return Err(wrong("--no-wait goes with --enter"));
     }
     Ok((text, asked))
 }
@@ -216,7 +230,7 @@ impl Typed {
 /// From a session it types nothing into another that told it waits, when the settings leave the
 /// answer to the user (`agents.answers`).
 pub fn send(word: &str, words: &[&str]) -> Result<i32> {
-    let (text, Sending { file, enter, now: heedless, mark, quiet, timeout }) = sending(words)?;
+    let (text, Sending { file, enter, now: heedless, mark, quiet, timeout, no_wait }) = sending(words)?;
     let target = target(word)?;
     let text = match (text, file) {
         (Some(text), _) => text.to_owned(),
@@ -256,7 +270,8 @@ pub fn send(word: &str, words: &[&str]) -> Result<i32> {
         // What a session waits for is an answer, which no draft is in the way of.
         let keeps = !heedless && !answers && Config::load().0.keeps_drafts();
         let parks = session.is_some_and(|s| s.program.as_deref() == Some(proto::PARKS_DRAFTS));
-        let (draft, waited) = hold(&mut daemon, &target, &name, keeps && !parks)?;
+        let within = if no_wait { Duration::ZERO } else { DRAFT_WITHIN };
+        let Some((draft, waited)) = hold(&mut daemon, &target, &name, keeps && !parks, within)? else { return Ok(IN_THE_WAY) };
         if waited {
             typed = Typed::AfterDraft;
         }
@@ -356,10 +371,11 @@ const APART: Duration = Duration::from_millis(50);
 /// How long `send --enter` waits for the user to be done with a draft.
 const DRAFT_WITHIN: Duration = Duration::from_secs(60);
 
-/// Holds session `target` (`name` now) for this connection, waiting for another's hold to end
-/// and with `unless_draft` for the user's draft to be gone. Whether there is a draft, and
-/// whether it waited for one.
-fn hold(daemon: &mut proto::Stream, target: &Target, name: &str, unless_draft: bool) -> Result<(bool, bool)> {
+/// Holds session `target` (`name` now) for this connection, waiting at most `within` for
+/// another's hold to end and with `unless_draft` for the user's draft to be gone. Whether there
+/// is a draft, and whether it waited for one; none, the reason told on stderr, when what is in
+/// the way stayed.
+fn hold(daemon: &mut proto::Stream, target: &Target, name: &str, unless_draft: bool, within: Duration) -> Result<Option<(bool, bool)>> {
     let asked = Instant::now();
     let mut waited = false;
     loop {
@@ -368,17 +384,53 @@ fn hold(daemon: &mut proto::Stream, target: &Target, name: &str, unless_draft: b
             _ => None,
         })?;
         if taken {
-            return Ok((draft, waited));
+            return Ok(Some((draft, waited)));
         }
         waited |= draft;
-        if asked.elapsed() >= DRAFT_WITHIN {
-            if !draft {
-                return Err(format!("{name} is being typed into: nothing is typed").into());
+        if asked.elapsed() >= within {
+            match draft {
+                false => eprintln!("subline-terminal: {name} is being typed into: nothing is typed"),
+                true => eprintln!("subline-terminal: {name} has text the user typed and did not send: nothing is typed (--now types it all the same)"),
             }
-            return Err(format!("{name} has text the user typed and did not send: nothing is typed (--now types it all the same)").into());
+            return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// What `send --enter` ends with when the user's text, or another's, was in the way.
+const IN_THE_WAY: i32 = 3;
+
+/// `send NAME --key KEY`: a key typed into the session, as its program asked for keys.
+pub fn send_key(word: &str, key: &str) -> Result<()> {
+    let Some((sym, text, modifiers)) = named_key(key) else {
+        return usage(format!("no key {key}: {}", KEYS.join(", ")));
+    };
+    let target = target(word)?;
+    let mut daemon = super::connect()?;
+    let modes = peek(&mut daemon, &target, word, 1)?.modes;
+    let bytes = keys::encode_event(sym, text, &modifiers, &modes, keys::Kind::Press).unwrap_or_default();
+    acted(&mut daemon, &Request::Session(target, Act::Send { bytes, from: proto::env::own_session() }))
+}
+
+const KEYS: &[&str] = &["enter", "esc", "tab", "shift-tab", "up", "down", "left", "right", "ctrl-c"];
+
+/// The key called `name`: its symbol, the text it types and the modifiers held.
+fn named_key(name: &str) -> Option<(keys::Keysym, Option<&'static str>, keys::Modifiers)> {
+    use keys::{Keysym, Modifiers};
+    let plain = Modifiers::default();
+    Some(match name {
+        "enter" => (Keysym::Return, Some("\r"), plain),
+        "esc" => (Keysym::Escape, Some("\x1b"), plain),
+        "tab" => (Keysym::Tab, Some("\t"), plain),
+        "shift-tab" => (Keysym::ISO_Left_Tab, None, Modifiers { shift: true, ..plain }),
+        "up" => (Keysym::Up, None, plain),
+        "down" => (Keysym::Down, None, plain),
+        "left" => (Keysym::Left, None, plain),
+        "right" => (Keysym::Right, None, plain),
+        "ctrl-c" => (Keysym::c, Some("\x03"), Modifiers { ctrl: true, ..plain }),
+        _ => return None,
+    })
 }
 
 fn peek(daemon: &mut proto::Stream, target: &Target, name: &str, rows: u16) -> Result<proto::Screen> {
@@ -398,12 +450,22 @@ fn peek(daemon: &mut proto::Stream, target: &Target, name: &str, rows: u16) -> R
 /// come as blank cells. The last lines are looked for in more rows until there are more of them
 /// than asked: the first of the rows read may begin in the middle of its line.
 pub fn capture(name: &str, options: &[&str]) -> Result<()> {
-    let Some(o) = words::options(options, &[Opt::value(&["-n"]), Opt::flag(&["--rows"])]).filter(|o| o.rest.is_empty()) else { return usage("") };
+    let Some(o) =
+        words::options(options, &[Opt::value(&["-n"]), Opt::flag(&["--rows"]), Opt::flag(&["--json"]), Opt::flag(&["--watch"])]).filter(|o| o.rest.is_empty())
+    else {
+        return usage("");
+    };
     let last = match o.value("-n").map(|n| n.parse::<usize>().map_err(|_| n)).transpose() {
         Ok(last) => last,
         Err(n) => return usage(format!("not a number of lines: {n}")),
     };
+    if o.has("--watch") && !o.has("--json") {
+        return usage("--watch goes with --json");
+    }
     let target = target(name)?;
+    if o.has("--json") {
+        return if o.has("--watch") { super::screen::watch(name, &target, last) } else { super::screen::print(name, &target, last) };
+    }
     let by_rows = o.has("--rows");
     if last == Some(0) {
         return Ok(());

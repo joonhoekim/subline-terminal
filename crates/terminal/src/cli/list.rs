@@ -70,6 +70,7 @@ pub fn to_json(s: &SessionInfo) -> Value {
         "activity_told": activity.is_some_and(|(_, told)| told),
         "status": status(s),
         "parent": s.parent,
+        "folded": s.folded,
         "tail": s.tail,
         "dir": s.dir,
         "said_ms": s.said_ms,
@@ -89,10 +90,17 @@ pub(super) fn all() -> Result<Vec<SessionInfo>> {
 
 fn list_value(list: &[SessionInfo]) -> Value {
     let display = proto::activity::project(list, Some(now_ms()));
+    let mut places = vec![(0, 0); list.len()];
+    for (at, row) in subline_terminal_core::tree::rows(list, false).iter().enumerate() {
+        places[row.index] = (at, row.depth);
+    }
     Value::Array(
         list.iter()
-            .map(|s| {
+            .zip(places)
+            .map(|(s, (at, depth))| {
                 let mut row = to_json(s);
+                row["row"] = json!(at);
+                row["depth"] = json!(depth);
                 let shown = display.get(&s.id).filter(|d| d.state.is_some());
                 row["display_state"] = json!(shown.and_then(|d| d.state).map(|state| state.word()));
                 row["display_source"] = json!(shown.map(|d| d.source));
@@ -161,11 +169,16 @@ pub fn watch() -> Result<()> {
     Err(failed.map_or_else(|| "no daemon".into(), Into::into))
 }
 
+/// A connection, tried for up to 5 s: a daemon being hot restarted answers again soon.
+pub(super) fn connect_again() -> Option<proto::Stream> {
+    (0..50).find_map(|_| super::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok())
+}
+
 /// Gives `each` every list of the sessions the daemon sends a subscriber, until it returns
 /// something, which this returns. When the connection ends (a hot restart) it connects again,
 /// trying for up to 5 s; `None` once no daemon answers.
 pub(super) fn subscribe<T>(mut each: impl FnMut(Vec<SessionInfo>) -> Option<T>) -> Option<T> {
-    while let Some(mut daemon) = (0..50).find_map(|_| super::connect().map_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()) {
+    while let Some(mut daemon) = connect_again() {
         if proto::write(&mut daemon, &Request::Subscribe).is_err() {
             continue;
         }
@@ -217,6 +230,16 @@ mod tests {
         assert_eq!(row["display_state"], "monitoring");
         assert_eq!(row["display_source"], 2);
         assert_eq!(row["display_inferred"], true);
+    }
+
+    #[test]
+    fn a_session_has_its_place_in_the_tree() {
+        let make = |id, parent| SessionInfo { parent, ..session(id, Path::new("."), None, None) };
+        let list = [make(1, None), make(2, None), make(3, Some(SessionId(1))), SessionInfo { folded: true, ..make(4, Some(SessionId(3))) }];
+        let rows = list_value(&list);
+        let places: Vec<_> = rows.as_array().unwrap().iter().map(|r| (r["id"].clone(), r["row"].clone(), r["depth"].clone(), r["folded"].clone())).collect();
+        let place = |id, row, depth, folded| (json!(id), json!(row), json!(depth), json!(folded));
+        assert_eq!(places, [place(1, 0, 0, false), place(2, 3, 0, false), place(3, 1, 1, false), place(4, 2, 2, true)]);
     }
 
     #[test]

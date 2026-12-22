@@ -797,7 +797,7 @@ pub(crate) fn hex_bytes(s: &str) -> Option<[u8; 3]> {
 }
 
 /// Three bytes as `#rrggbb`.
-pub(crate) fn hex_text([r, g, b]: [u8; 3]) -> String {
+pub fn hex_text([r, g, b]: [u8; 3]) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
@@ -859,6 +859,11 @@ impl Config {
             Ok(text) => Self::parse_in(&text, appearance),
             Err(_) => (Self { appearance, ..Self::default() }, Vec::new()),
         }
+    }
+
+    /// The colours a window has in the OS's `appearance`.
+    pub fn colors_in(appearance: Appearance) -> subline_terminal_proto::Colors {
+        Self::load_in(appearance).0.palette.colors()
     }
 
     pub fn parse(text: &str) -> (Self, Vec<String>) {

@@ -41,3 +41,14 @@ fn config_schema_describes_the_settings_and_the_keys() {
     let schema = alone(&["config", "schema"]).unwrap();
     assert!(schema.contains("`window.decorations`") && schema.contains("`keys.select-all`"));
 }
+
+#[test]
+fn config_colors_are_those_of_each_mode() {
+    let dir = Scratch::new("cli-config-colors");
+    configure(&dir, "[colors]\ntheme = \"nord\"\ntheme_light = \"one-light\"\n");
+    let printed = said(terminal().args(["config", "colors"]).env("XDG_CONFIG_HOME", &*dir)).unwrap();
+    let colors: serde_json::Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(colors["dark"]["background"], "#2e3440");
+    assert_eq!(colors["light"]["background"], "#fafafa");
+    assert_eq!(colors["dark"]["palette"].as_array().unwrap().len(), 256);
+}
