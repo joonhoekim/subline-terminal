@@ -567,12 +567,12 @@ impl Picker {
             Some("✓")
         } else if alert {
             Some("!")
+        } else if s.muted && s.ended.is_none() {
+            Some(super::MUTED)
         } else if unseen {
             Some("•")
         } else if s.ended.is_some() {
             Some("×")
-        } else if s.muted {
-            Some(super::MUTED)
         } else if l.style == Style::Gameboy && (self.simple || step < 52.0) {
             match s.progress.map(|p| p.kind) {
                 Some(subline_terminal_proto::ProgressKind::Error) => Some("✕"),
