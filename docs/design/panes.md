@@ -647,6 +647,7 @@ There are two context lines.
 - A notification or a bell from a session that is shown is put up when the window does not have the focus (on Windows the taskbar flashes).
 - When the window has the focus and that session is in a pane that is not focused, there is no banner, and a badge is put on that pane's header and on the sidebar's row. It is cleared when that pane gets the focus.
 - This badge is held by the pane, not by the daemon (the daemon does not keep the bell of an attached session as a badge).
+- The same goes for telling of a session's status ([Status](status.md#telling-the-user-of-a-status)).
 - Telling when a command ends ([Shell integration](shell-integration.md)) is not done when that pane is focused and the window has the focus.
 
 ## Keys

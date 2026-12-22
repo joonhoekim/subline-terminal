@@ -8,6 +8,8 @@ mod helpers;
 #[cfg(unix)]
 mod answers;
 mod attach;
+#[cfg(unix)]
+mod awake;
 mod beside;
 mod bytes;
 mod commands;
@@ -23,7 +25,10 @@ mod pictures;
 #[cfg(unix)]
 mod prompts;
 #[cfg(unix)]
+mod push;
+#[cfg(unix)]
 mod respawn;
 mod screen;
 mod shell;
+mod states;
 mod tree;

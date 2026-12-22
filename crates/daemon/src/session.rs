@@ -4,17 +4,21 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use subline_terminal_proto::{self as proto, SessionInfo, Size};
 
+use crate::{
+    attention::Attention,
+    ids::{ClientId, SessionId},
+    program::Program,
+    pty, text,
+};
 #[cfg(unix)]
 use crate::{
     hot_restart::{SavedSession, SavedTold},
     ids::Source,
     program::Events,
 };
-use crate::{
-    ids::{ClientId, SessionId},
-    program::Program,
-    pty, text,
-};
+
+const QUIET_MS: u64 = 10 * 60_000;
+const LONGEST_MS: u64 = 12 * 3_600_000;
 
 /// A session. What is here stays when its program is replaced; what goes with the program is
 /// in [`Program`].
@@ -47,8 +51,15 @@ pub(crate) struct Session {
     pub(crate) active_ms: u64,
     /// When it last rang or asked for a notification.
     pub(crate) notified_ms: u64,
+    /// When it last put something up for the user itself: a notification, or a bell a window
+    /// showing it rang.
+    pub(crate) told_itself_ms: u64,
     /// It rang while no window showed it.
     pub(crate) bell: bool,
+    /// Another session started it, not the user ([`Session::worker`]).
+    pub(crate) started_by_session: bool,
+    /// What of its state is to be told.
+    pub(crate) attention: Attention,
     /// The last lines of what its terminal shows ([`text::tail`]), as last looked.
     pub(crate) tail: Vec<String>,
     /// What others type waits while a client types.
@@ -90,7 +101,10 @@ impl Session {
             seen_ms: now_ms(),
             active_ms: now_ms(),
             notified_ms: 0,
+            told_itself_ms: 0,
             bell: false,
+            started_by_session: false,
+            attention: Attention::default(),
             tail: Vec::new(),
             hold: None,
             hook_ms: None,
@@ -150,6 +164,45 @@ impl Session {
         for (bytes, user) in self.hold.take().into_iter().flat_map(|hold| hold.kept) {
             self.program.typed(bytes, user);
         }
+    }
+
+    /// Another session started it and is there: that one hears of it, not the user.
+    pub(crate) fn worker(&self) -> bool {
+        self.started_by_session && self.parent.is_some()
+    }
+
+    /// Whether an agent is at work in it, as far as there are signs of it: it told that it is
+    /// busy, or put something out a moment ago when it does not tell. One that hung or whose
+    /// end nobody told leaves off: nothing was put out or told for [`QUIET_MS`], or for
+    /// [`LONGEST_MS`] it only went on putting things out.
+    pub(crate) fn working(&self, now: u64) -> bool {
+        let program = &self.program;
+        let busy = match &program.status {
+            Some((status, _)) => status.state == proto::Activity::Busy,
+            None => {
+                let agent = program.front.name.as_deref().is_some_and(proto::activity::agent);
+                agent && self.state().is_none() && now < self.active_ms.saturating_add(proto::activity::BUSY_MS)
+            }
+        };
+        let told = program.told_by.1.max(self.hook_ms.unwrap_or_default()).max(self.used_ms);
+        busy && program.running() && signs_of_work(told, self.active_ms, now)
+    }
+
+    /// What it does now, as its program told, else (of a program known as an agent) that it
+    /// waits, by its bell or notification. No guess says that it finished.
+    pub(crate) fn state(&self) -> Option<proto::Activity> {
+        let program = &self.program;
+        if let Some((status, _)) = &program.status {
+            return Some(status.state);
+        }
+        let agent = program.running() && program.front.name.as_deref().is_some_and(proto::activity::agent);
+        let rang = self.notified_ms > 0 && self.notified_ms.saturating_add(proto::activity::RANG_MS) >= self.active_ms;
+        (agent && rang).then_some(proto::Activity::Waiting)
+    }
+
+    /// The note its program told with `state`, the one it is at.
+    pub(crate) fn noted(&self, state: proto::Activity) -> String {
+        self.program.status.as_ref().filter(|(status, _)| status.state == state).map(|(status, _)| status.note.clone()).unwrap_or_default()
     }
 
     /// As it is listed, `attached` windows showing it.
@@ -232,6 +285,8 @@ impl Session {
             },
             shown: shown + self.awaited,
             taken: self.program.taken,
+            started_by_session: Some(self.started_by_session),
+            held: self.attention.holds(),
             program: self.program.saved(),
         }
     }
@@ -239,7 +294,25 @@ impl Session {
     /// The session an older daemon handed over, its program telling its events to `events`.
     /// Every field is taken by name, so that one added to [`SavedSession`] is not forgotten.
     pub(crate) fn taken_over(saved: SavedSession, events: &Events) -> Self {
-        let SavedSession { id, name, size, parent, cwd, active_ms, used_ms, seen_ms, notified_ms, bell, program, folded, told, shown, taken } = saved;
+        let SavedSession {
+            id,
+            name,
+            size,
+            parent,
+            cwd,
+            active_ms,
+            used_ms,
+            seen_ms,
+            notified_ms,
+            bell,
+            program,
+            folded,
+            told,
+            shown,
+            taken,
+            started_by_session,
+            held,
+        } = saved;
         let SavedTold { dir, said_ms, by, hook_ms, agents } = told;
         let id = SessionId(id);
         let mut program = Program::taken_over(Source::of(id), size, events, program);
@@ -251,6 +324,9 @@ impl Session {
         session.agents = agents.into_iter().map(|(transcript, resume, cwd, at_ms)| proto::Agent { transcript, resume, cwd, at_ms }).collect();
         (session.active_ms, session.used_ms, session.seen_ms, session.notified_ms) = (active_ms, used_ms, seen_ms, notified_ms);
         (session.bell, session.parent, session.folded, session.cwd) = (bell, parent.map(SessionId), folded, cwd);
+        // A build from before this was handed over did not tell who started it.
+        session.started_by_session = started_by_session.unwrap_or(session.parent.is_some());
+        session.attention = Attention::resumed(session.state(), session.program.told_by.1, held);
         session.look_at_tail();
         session
     }
@@ -268,9 +344,25 @@ pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
+/// Whether a program that is busy still gives signs of it at `now`: it was last told of, or
+/// used, at `told_ms` and put something out at `active_ms`.
+fn signs_of_work(told_ms: u64, active_ms: u64, now: u64) -> bool {
+    now < told_ms.max(active_ms).saturating_add(QUIET_MS) && now < told_ms.saturating_add(LONGEST_MS)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::listed_title;
+    use super::*;
+
+    #[test]
+    fn work_gives_signs_and_a_stuck_program_stops_counting() {
+        let hour = 3_600_000;
+        assert!(signs_of_work(0, 0, QUIET_MS - 1));
+        assert!(!signs_of_work(0, 0, QUIET_MS), "hung: nothing put out and nothing told");
+        assert!(signs_of_work(0, 3 * hour, 3 * hour + 1), "a long command that prints");
+        assert!(!signs_of_work(0, 13 * hour, 13 * hour), "it draws, but nobody told of it for long");
+        assert!(signs_of_work(5 * hour, 13 * hour, 13 * hour));
+    }
 
     #[test]
     fn a_titles_spinner_is_not_in_the_list() {

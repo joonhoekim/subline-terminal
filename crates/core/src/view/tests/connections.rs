@@ -130,3 +130,18 @@ fn a_daemon_that_does_not_come_back_in_time_closes_the_window() {
     rig.view.tick();
     assert!(rig.view.effects().iter().all(|e| !matches!(e, Effect::Close | Effect::Listen(..))), "and left alone");
 }
+
+#[test]
+fn every_connection_is_told_to_be_a_windows_but_those_of_a_view_inside_another_window() {
+    let mut rig = Rig::new(Start::New(None));
+    rig.view.set_size((800, 400));
+    for i in 0..2 {
+        assert!(rig.sent_on(i).contains(&Request::Notifies), "connection {i}");
+    }
+    let mut inside = Rig::not_scaled(Start::New(None), alone(), Abilities::default());
+    inside.view.embed();
+    inside.view.set_size((800, 400));
+    for i in 0..2 {
+        assert!(!inside.sent_on(i).contains(&Request::Notifies), "connection {i}");
+    }
+}

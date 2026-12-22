@@ -157,7 +157,7 @@ impl View {
         let remote = proto::remote::host().is_some();
         let cwd = cwd.filter(|d| remote || d.is_dir());
         match self.panes.all.get_mut(&id).and_then(|p| p.cwd_for.pop_front()).unwrap_or(CwdFor::NewWindow) {
-            CwdFor::NewWindow => self.shared.out.push(Effect::NewWindow { args: vec!["new".into()], cwd: cwd.filter(|_| !remote) }),
+            CwdFor::NewWindow => self.shared.out.push(Effect::NewWindow { args: vec!["new".into()], cwd: cwd.filter(|_| !remote), token: None }),
             CwdFor::Split(placement) => {
                 let cwd = cwd.or_else(|| self.cwd());
                 let parent = self.group_of(id).and_then(|g| self.sidebar.list.by_name(&g).map(|s| s.id));

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(doc)]
 use super::{Act, Request};
 use super::{
-    Decision, Exit, LockInfo, Locker, Over, Pending, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket,
+    Activity, Decision, Exit, LockInfo, Locker, Over, Pending, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket,
     layout::{Place, WindowLayout},
 };
 
@@ -35,10 +35,10 @@ pub enum Notice {
     /// What [`Act::Peek`] saw of session `name`: the screen's `offset` is where it looked,
     /// clamped, and its `history` how far up it can look; None when there is no such session.
     Peek { name: String, screen: Option<Screen> },
-    /// A notification of a session no window shows (to subscribers).
+    /// A notification of a session no window shows (to one window, [`Request::Notifies`]).
     Elsewhere { name: String, title: String, body: String },
     /// A command the shell ran in session `name` ended after `ms` milliseconds (a second or
-    /// more): to the window that owns the session, or to subscribers when none shows it.
+    /// more): to the window that owns the session, or to one window when none shows it.
     CommandEnded { name: String, command: String, status: Option<i32>, ms: u64 },
 
     /// The connection shows session `name` from now on, or the session it shows has that name
@@ -118,6 +118,20 @@ pub enum Notice {
     Asked(Pending),
     /// To the clients that watch the requests: request `id` is no longer held.
     AskOver { id: u64, how: Over },
+    /// Session `id` came to wait, finished or failed and stayed so for a moment, with nobody
+    /// looking at it: to one client that said [`Request::Notifies`], a pane that shows the
+    /// session when there is one, else a window's own connection. `ran_ms` is how long the turn
+    /// that ended was, when its start was told. A `worker` was started by another session.
+    State { id: SessionId, name: String, state: Activity, note: String, ran_ms: Option<u64>, worker: bool },
+    /// The pane on this connection takes the keys and its window comes to the front, with
+    /// `token` where the desktop asks for one.
+    Raise { token: Option<String> },
+    /// No window shows the session to be raised: the client that asked opens one on it.
+    Unshown { name: String, token: Option<String> },
+    /// What became of the message asked to be sent ([`Request::Push`]).
+    Pushed(Pushed),
+    /// Something a setting asks the daemon for could not be done, and why: to one window.
+    Trouble(String),
 }
 
 /// What passed from one session to another ([`Notice::Message`]).
@@ -183,4 +197,15 @@ mod tests {
         assert_eq!(postcard::to_stdvec(&read).unwrap(), bytes);
         assert_eq!(postcard::from_bytes::<Notice>(&bytes).unwrap(), read);
     }
+}
+
+/// What became of a message sent with the command of the settings ([`Notice::Pushed`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Pushed {
+    /// The command took it.
+    Sent,
+    /// It waits its turn, and goes with the others that wait as one.
+    Later,
+    /// It was not sent, and why.
+    Failed(String),
 }

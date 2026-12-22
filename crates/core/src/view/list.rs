@@ -67,8 +67,10 @@ impl View {
             }
             return;
         }
-        let title = if title.is_empty() { self.panes.all.get(&id).map(|p| p.name.clone()).unwrap_or_default() } else { title };
-        self.shared.out.push(Effect::Notify { title, body });
+        let name = self.panes.all.get(&id).map(|p| p.name.clone()).unwrap_or_default();
+        let session = self.told_of(&name);
+        let title = if title.is_empty() { name } else { title };
+        self.shared.out.push(Effect::Notify { title, body, session });
     }
 
     /// Pane `id`'s session cleared away: with others, the pane closes; alone, it shows the

@@ -137,9 +137,10 @@ fn a_session_moves_in_the_list_and_stays_there() {
 }
 
 #[test]
-fn a_subscriber_hears_of_every_change_and_of_sessions_no_window_shows() {
+fn a_window_hears_of_every_change_and_of_sessions_no_window_shows() {
     let daemon = start("subscribe");
     let mut watcher = daemon.client();
+    watcher.send(Request::Notifies);
     watcher.send(Request::Subscribe);
     watcher.until("the sessions at once", |n| matches!(n, Notice::Sessions(s) if s.is_empty()).then_some(()));
     let mut a = attached(&daemon, "a");

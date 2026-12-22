@@ -1,5 +1,7 @@
 //! The session shown: its title, ending and clearing away, going to another, what the daemon refuses.
 
+use proto::settings::States;
+
 use super::*;
 
 #[test]
@@ -203,7 +205,7 @@ fn another_key_calls_the_end_asked_off() {
 
 #[test]
 fn a_long_commands_end_is_told_unless_the_window_is_watching_it() {
-    let told = |rig: &mut Rig| rig.view.effects().into_iter().find_map(|e| if let Effect::Notify { title, body } = e { Some((title, body)) } else { None });
+    let told = |rig: &mut Rig| rig.view.effects().into_iter().find_map(|e| if let Effect::Notify { title, body, .. } = e { Some((title, body)) } else { None });
     let ended = |name: &str, ms| Notice::CommandEnded { name: name.into(), command: "cargo test".into(), status: Some(101), ms };
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());
@@ -354,4 +356,56 @@ fn the_colours_follow_the_os_mode_at_once_and_a_theme_from_the_palette_goes_to_t
     rig.key(&Key { keysym: Keysym::Return, utf8: Some("\r".into()) });
     let text = std::fs::read_to_string(config::path()).unwrap();
     assert!(text.contains("theme = \"paper\"") && text.contains("theme_dark = \"nord\""), "{text}");
+}
+
+#[test]
+fn a_state_a_session_came_to_is_told_as_the_settings_say() {
+    let state = |state, ran_ms, worker| Notice::State { id: SessionId(4), name: "api".into(), state, note: "a note".into(), ran_ms, worker };
+    let told = |rig: &mut Rig| {
+        let effects = rig.view.effects();
+        effects.into_iter().find_map(|e| if let Effect::Notify { title, body, .. } = e { Some(format!("{title}: {body}")) } else { None })
+    };
+    let rig = |config| {
+        let mut rig = Rig::with(Start::New(None), config);
+        rig.attached(&["$ "], Modes::default());
+        rig
+    };
+    let (waits, done) = (state(Activity::Waiting, None, false), state(Activity::Done, Some(45_000), false));
+    let mut all = rig(alone());
+    let words = lang::t();
+    all.window(waits.clone());
+    assert_eq!(told(&mut all), Some(format!("api: {} · a note", words.state_waiting)));
+    all.window(done.clone());
+    assert_eq!(told(&mut all), Some(format!("api: {} · 45.0s · a note", words.state_done)));
+    all.window(state(Activity::Done, Some(29_000), false));
+    assert_eq!(told(&mut all), None, "a short turn");
+    all.window(state(Activity::Waiting, None, true));
+    assert_eq!(told(&mut all), None, "a worker");
+    let mut waiting = rig(config::Config { notify_states: States::Waiting, notify_workers: true, ..alone() });
+    waiting.window(done);
+    assert_eq!(told(&mut waiting), None);
+    waiting.window(state(Activity::Waiting, None, true));
+    assert!(told(&mut waiting).is_some(), "workers too");
+    let mut off = rig(config::Config { notify_states: States::Off, ..alone() });
+    off.window(waits);
+    assert_eq!(told(&mut off), None);
+}
+
+#[test]
+fn a_state_of_a_session_shown_marks_its_pane_while_the_window_is_looked_at() {
+    let mut rig = Rig::sided(Start::New(None));
+    rig.attached(&["$ "], Modes::default());
+    let other = rig.beside("t", &["$ "]);
+    rig.view.focus(true);
+    let first = rig.view.panes.all.keys().copied().find(|id| *id != other).unwrap();
+    rig.view.focus_pane(first);
+    rig.drain();
+    let conn = rig.view.panes.all[&other].conn.id();
+    let state = Notice::State { id: SessionId(4), name: "t".into(), state: Activity::Waiting, note: String::new(), ran_ms: None, worker: false };
+    rig.view.notice(conn, state.clone());
+    assert!(rig.view.panes.all[&other].alerted);
+    assert!(!rig.view.effects().iter().any(|e| matches!(e, Effect::Notify { .. })));
+    rig.view.focus(false);
+    rig.view.notice(conn, state);
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Notify { .. })));
 }

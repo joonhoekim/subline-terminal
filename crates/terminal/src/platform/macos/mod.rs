@@ -45,7 +45,7 @@ use subline_terminal_core::{
     view::{Abilities, BLINK, ConnId, Daemon, Effect, Kept, Primary, TICK, View},
     window::{DEFAULT_SIZE, MIN_SIZE, listen, machine_window, open_with, probe, spawn_detached},
 };
-use subline_terminal_proto::{self as proto, Notice};
+use subline_terminal_proto::{self as proto, Notice, SessionId};
 
 use render::Renderer;
 use view::TermView;
@@ -237,7 +237,7 @@ impl App {
                     return;
                 }
                 Effect::Raise(name) => return view.open_in_this_window(name),
-                Effect::NewWindow { args, cwd } => {
+                Effect::NewWindow { args, cwd, .. } => {
                     let mut cmd = std::process::Command::new("subline-terminal");
                     cmd.args(args);
                     if let Some(path) = cwd {
@@ -248,12 +248,18 @@ impl App {
                     }
                     return;
                 }
-                Effect::OpenMachine(_) | Effect::MoveWindow | Effect::Title(_) | Effect::Topbar(_) | Effect::Menu | Effect::Notify { .. } => return,
+                Effect::OpenMachine(_)
+                | Effect::MoveWindow
+                | Effect::Title(_)
+                | Effect::Topbar(_)
+                | Effect::Menu
+                | Effect::Notify { .. }
+                | Effect::Activate(_) => return,
                 _ => {}
             }
         }
         match effect {
-            Effect::NewWindow { args, cwd } => {
+            Effect::NewWindow { args, cwd, .. } => {
                 let words: Vec<&str> = args.iter().map(String::as_str).collect();
                 if let Some(start) = Start::from_words(&words)
                     && let Err(err) = self.open(start, cwd, None)
@@ -271,6 +277,7 @@ impl App {
                 return;
             }
             Effect::Become(exe, args) => return self.become_(id, exe, args),
+            Effect::Activate(_) => return self.bring(id),
             Effect::Raise(name) => {
                 let there = self.windows.iter_mut().find_map(|(other, w)| (*other != id && w.view.reveal(&name)).then_some(*other));
                 match there {
@@ -316,7 +323,7 @@ impl App {
             }
             Effect::Open(target) => open(&target),
             Effect::Run { setting, words } => open_with(&mut w.view, setting, &words),
-            Effect::Notify { title, body } => notify::post(&title, &body, id),
+            Effect::Notify { title, body, session } => notify::post(&title, &body, id, session),
             Effect::ImeCursor(rect) => w.content.set_cursor(rect),
             Effect::DiscardComposing => w.content.discard_composing(),
             Effect::MoveWindow => {
@@ -347,7 +354,7 @@ impl App {
                     w.view.hold_elapsed(finger, hold);
                 }
             }),
-            Effect::Primary(_) | Effect::NewWindow { .. } | Effect::OpenMachine(_) | Effect::Become(..) | Effect::Raise(_) => {}
+            Effect::Primary(_) | Effect::NewWindow { .. } | Effect::OpenMachine(_) | Effect::Become(..) | Effect::Raise(_) | Effect::Activate(_) => {}
         }
     }
 
@@ -359,6 +366,27 @@ impl App {
             w.ns.makeKeyAndOrderFront(None);
             #[allow(deprecated)]
             NSApplication::sharedApplication(self.mtm).activateIgnoringOtherApps(true);
+        }
+    }
+
+    /// The notification window `id` posted was clicked, of `session` when it was one's: that
+    /// window finds who shows the session, or when it closed another does. With no window left
+    /// one opens on the session.
+    fn clicked(&mut self, id: u64, session: Option<(SessionId, String)>) {
+        let there = if self.windows.contains_key(&id) { Some(id) } else { self.windows.keys().next().copied() };
+        match there {
+            Some(there) => {
+                if let Some(w) = self.windows.get_mut(&there) {
+                    w.view.notification_clicked(session, None);
+                }
+                self.apply(there);
+            }
+            None => {
+                let Some((_, name)) = session else { return };
+                if let Err(err) = self.open(Start::Attach(name), None, None) {
+                    eprintln!("subline-terminal: {err}");
+                }
+            }
         }
     }
 

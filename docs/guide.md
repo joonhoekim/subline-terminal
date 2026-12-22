@@ -61,6 +61,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | The current session (JSON), telling the current session's status | `subline-terminal self`, `subline-terminal status busy\|idle\|waiting\|done\|error [NOTE]`, `status clear` |
 | The status and the note of other sessions (the name, the status and the note, separated by tabs) | `subline-terminal status --of NAME...` |
 | Why the status of other sessions is so (what told it, the guessing rule, whether it is after MARK) | `subline-terminal status --of NAME... --why [--since MARK]` |
+| Sending the user a message, to a phone for one ("Telling your phone" below), a test of that | `subline-terminal push [--title TITLE] TEXT`, `subline-terminal push --test` |
 | The other sessions working in the same git work tree | `subline-terminal peers [--json]` |
 | Waiting for one of several sessions (with `--all`, all of them) to come to a status | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m] [--exit-code]` |
 | Waiting until the program took the text sent (needs the agent's hook) | `subline-terminal wait NAME --taken --since MARK [--timeout 1m]` |
@@ -309,6 +310,52 @@ Copy is Ctrl+Shift+C, paste Ctrl+Shift+V, find Ctrl+Shift+F, the command palette
 Selecting with the keyboard (Ctrl+Shift+Space): a selection cursor appears on the screen and moves as in vi. `h j k l` and the arrow keys, `w b e` (words), `0 ^ $` (the row's start, first character and end), `g G` (the top and the bottom of the scrollback), `H M L` (the top, the middle and the bottom of the screen), Ctrl+U and Ctrl+D (half a screen), PageUp and PageDown. `v` starts a selection by characters and `V` one by rows, and `o` goes to the other end. `y` or Enter copies and ends it, and `Y` copies without the indentation the lines share. Esc clears the selection, and pressed once more ends it. A long selection that goes on into the scrollback works too. It cannot be used while long lines are shown unwrapped (Ctrl+Shift+G).
 
 Telling when a command ends: when a command of the shell ends after taking longer than `notify.command_after` seconds (default 30, 0 turns it off), a notification is shown when the window has no focus or that session is not the focused pane's (the session's name, the command, the exit code, the time taken). It works only in sessions with the shell integration.
+
+Clicking a notification brings the window that shows its session to the front, and when none shows it, a new window opens the session (Linux and macOS).
+
+Telling of sessions' states: when a session comes to wait for you, finishes or stops on an error, a notification is shown (the session's name, the state, the time taken, the note the program gave). It is not shown while you are looking at that session, and a program that sent its own notification at that moment is not told of twice.
+
+- `notify.states`: `off` (none), `waiting` (only when one waits for you), `waiting-done` (the default, also when one finished or stopped on an error).
+- `notify.done_after`: work that took less than this is not told when it finishes (seconds, default 30, 0 tells of all). An error is always told.
+- `notify.workers`: the states of sessions that another session started are told too (default `false`). Off, only the session that started them knows.
+
+Staying awake: with `power.keep_awake = true` the computer does not go to sleep by itself while an agent works (default `false`). Every window may be closed, and the screen may turn off. It ends 30 seconds after the last session finished. A session with no output and nothing told for 10 minutes does not count as at work. Closing the lid or choosing sleep still puts it to sleep. Linux uses `systemd-inhibit` (its `idle` lock, which a desktop has to heed: one that does not still sleeps by its own setting) and macOS `caffeinate`, and when that cannot be done a window's line says why. The setting is that of the computer the sessions run on.
+
+### Telling your phone
+
+To get messages with no window open, put the command that sends them in `push.command`. The daemon runs it when a session waits for you, finishes or stops on an error. When it is not set, nothing is sent.
+
+**What leaves the machine**: the session's name, its state, and the note the program gave with it. Of a message sent with `subline-terminal push`, its title and text. What is on the screen is never sent. The note may hold text an agent wrote, though. Where it goes is up to the command you write.
+
+An example that sends with [ntfy](https://ntfy.sh). Subscribe to the same topic in the ntfy app on the phone. Anyone who knows the topic's name can read it, so use one that is hard to guess.
+
+```toml
+[push]
+command = ["curl", "-fsS", "--max-time", "15", "-H", "Title: {title}", "--data-raw", "{text}", "https://ntfy.sh/YOUR-TOPIC-NAME"]
+```
+
+An example that sends with a script of your own. The message comes on standard input as one line of JSON (`title`, `text`, `state`, `session`).
+
+```toml
+[push]
+command = ["/home/me/bin/tell-me"]
+```
+
+```sh
+#!/bin/sh
+# Adds the message to a file. Put the command that calls the service you want here.
+jq -r '"\(.title): \(.text)"' >> "$HOME/messages.txt"
+```
+
+- `{title}`, `{text}`, `{state}` and `{session}` in an argument become the message's. The environment variables `SUBLINE_TERMINAL_PUSH_TITLE`, `_TEXT`, `_STATE` and `_SESSION` have the same. There is no shell in between, so `~` and `$HOME` are not expanded.
+- Put a placeholder after an option, as above, or after `--` where the program takes that: a session's name or a note that starts with `-` is read as an option otherwise.
+- Give `curl` `--data-raw`, not `-d`, which reads a text that starts with `@` as a file's name.
+- `push.states`: `off`, `waiting`, `waiting-done` (the default). `push.when`: `away` (the default, sent only while nobody is at a window), `always`. `notify.done_after` and `notify.workers` hold here too.
+- `push.away_after`: a focused window that got no key, pointer or touch for this long has nobody at it (minutes, 1 to 120, default 3). With no window focused you count as away at once. A state that came while you seemed to be there and still lasts when you turn out to be away is sent then, once.
+- `subline-terminal push --test` checks the setting. When the message cannot be sent, it says why and ends with 1.
+- A program or a script sends a message of its own with `subline-terminal push [--title TITLE] TEXT`.
+- Up to ten are sent in a minute, and the rest merged into one. The command has 20 seconds. When a state could not be sent, a window's line says why.
+- The settings are those of the computer the sessions run on.
 
 At a shell or chat prompt that accepts bracketed paste, Shift+Enter pastes a single newline. Enter still submits the text. This also works in slc. On the alternate screen, only recognised chat programs get the paste. Programs that use the kitty keyboard protocol handle Shift+Enter themselves. Where bracketed paste is off, Shift+Enter can still act like Enter. Set `input.shift_enter_newline = false` to turn off the shortcut.
 
@@ -993,7 +1040,7 @@ list-end = "Ctrl+X"       # the keys of each screen are here too
 - Supply the edition fonts separately: D2Coding for Classic, Iosevka and Baskerville for Editorial and Editorial Night, NeoDunggeunmo for Workstation and Gameboy, and GalmuriMono11 for Workstation Day. Silence, Garden and Instrument use Iosevka with Helvetica Neue, Georgia and Avenir Next respectively. Install them on the system or put the font files in `fonts` beside `config.toml` and restart the app. Missing fonts fall back to other families.
 - For a separate typeface for titles, press Enter at `ui.font`. The list includes proportional fonts. Press Enter to apply one or pick “Terminal grid” at the top to go back. `ui.scale` scales titles. In the `editorial` and `workstation` sidebars it scales all text relative to the sizes of that style.
 - `language`: `auto` (the default) looks at the first value there is of `LC_ALL`, `LC_MESSAGES` and `LANG`, in that order (ko, ja, and English for the rest). The settings' descriptions (`config schema`) and the words of the CLI are in English.
-- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color` (in their sections above).
+- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `push.away_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color` (in their sections above).
 
 ### Files and environment variables
 
