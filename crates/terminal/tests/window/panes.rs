@@ -233,7 +233,7 @@ fn told_its_size(rig: &Rig, win: &Win, pane: usize) {
 #[test]
 fn dragging_the_border_beside_the_master_resizes_the_panes_at_both_its_sides() {
     let Some((rig, win)) = three_panes("border") else { return };
-    let s = win.state().unwrap();
+    let s = win.now();
     let ((master, master_rows), (top, _)) = (grid(&s, 0), grid(&s, 1));
     let (x, y, _, h) = border(&s, &[]);
     // A quarter down, beside the top of the stack: halfway is where the bottom one's header starts.
@@ -249,7 +249,7 @@ fn dragging_the_border_beside_the_master_resizes_the_panes_at_both_its_sides() {
 #[test]
 fn dragging_the_border_in_the_stack_leaves_the_master_alone() {
     let Some((rig, win)) = three_panes("stack-border") else { return };
-    let s = win.state().unwrap();
+    let s = win.now();
     let (master, (_, top_rows), bottom) = (grid(&s, 0), grid(&s, 1), grid(&s, 2));
     let (x, y, w, _) = border(&s, &[1]);
     // Just above it: the bottom pane's header starts on the line itself.
@@ -263,7 +263,7 @@ fn dragging_the_border_in_the_stack_leaves_the_master_alone() {
 #[test]
 fn a_stack_pane_dragged_by_its_header_to_the_left_edge_takes_a_third_there() {
     let Some((rig, win)) = three_panes("dock") else { return };
-    let s = win.state().unwrap();
+    let s = win.now();
     let names = pane_names(&s);
     let cell_h = f(&s["cell"][1]);
     let rect = |pane: usize| -> Vec<f64> { s["panes"][pane]["rect"].as_array().unwrap().iter().map(f).collect() };

@@ -148,7 +148,7 @@ fn the_menu_of_a_hyperlink_held_opens_it() {
     assert_eq!(menu_words(&m)[0], "링크 열기");
     rig.tap(menu_item(&m, "링크 열기"));
     rig::wait("the hyperlink opened", || (opened(&rig).trim() == "https://hyper.example/").then_some(()));
-    assert!(win.state().unwrap()["copied"].is_null(), "opened, not copied");
+    assert!(win.now()["copied"].is_null(), "opened, not copied");
 }
 
 #[test]

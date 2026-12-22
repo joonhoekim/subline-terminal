@@ -31,7 +31,7 @@ fn parent_of(rig: &Rig, name: &str) -> Option<String> {
 #[test]
 fn a_session_dragged_from_the_list_onto_a_panes_right_side_opens_beside_it() {
     let Some((rig, win)) = listed("lead", &["other"]) else { return };
-    let s = win.state().unwrap();
+    let s = win.now();
     let from = side_row(&s, "other").unwrap();
     let r: Vec<f64> = s["panes"][0]["rect"].as_array().unwrap().iter().map(f).collect();
     let middle = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);

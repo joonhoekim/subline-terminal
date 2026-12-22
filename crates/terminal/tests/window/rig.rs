@@ -384,13 +384,13 @@ impl Rig {
         self.settle();
         let (_, tile) = self.window().expect("a window");
         let target = ((tile[0] + tile[2] / 2.0).round(), (tile[1] + tile[3] / 2.0).round());
-        let mut heard = state_of(&self.probe).unwrap()["pointer"].clone();
+        let mut heard = answer_of(&self.probe)["pointer"].clone();
         // What the window hears next after a move; the same again when it was there already.
         let mut moved = |x: f64| {
             self.pointer_to((x, target.1));
             let deadline = Instant::now() + Duration::from_millis(500);
             loop {
-                let now = state_of(&self.probe).unwrap()["pointer"].clone();
+                let now = answer_of(&self.probe)["pointer"].clone();
                 if now != heard || Instant::now() > deadline {
                     heard = now;
                     return (heard[0].as_f64().unwrap(), heard[1].as_f64().unwrap());
@@ -738,6 +738,12 @@ fn state_of(probe: &Path) -> Option<Value> {
     serde_json::from_str(&line).ok()
 }
 
+/// The state of the window whose probe is at `probe`, as soon as it answers: a busy machine may
+/// keep it from that for longer than one question waits.
+fn answer_of(probe: &Path) -> Value {
+    wait("the window's answer", || state_of(probe))
+}
+
 /// Waits for the state of the window whose probe is at `probe` to pass `f`, and gives it.
 fn until(probe: &Path, what: &str, mut f: impl FnMut(&Value) -> bool) -> Value {
     let mut last = None;
@@ -753,6 +759,11 @@ fn until(probe: &Path, what: &str, mut f: impl FnMut(&Value) -> bool) -> Value {
 impl Win {
     pub fn state(&self) -> Option<Value> {
         state_of(&self.probe)
+    }
+
+    /// The state now.
+    pub fn now(&self) -> Value {
+        answer_of(&self.probe)
     }
 
     /// Waits for the window's state to pass `f`, and gives it.

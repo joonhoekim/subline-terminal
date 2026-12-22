@@ -52,7 +52,7 @@ fn a_finger_across_and_shift_with_the_wheel_move_along_long_lines() {
     rig.type_text("printf 'a%.0s' {1..300}; echo\n");
     win.until("the long line whole", |s| s["screen_cols"].as_u64() >= Some(300) && Win::at_prompt(s));
     rig.locate();
-    let s = win.state().unwrap();
+    let s = win.now();
     let (x, y) = middle(&s);
 
     // A finger across: along the lines, the rows still.

@@ -32,7 +32,7 @@ fn the_topbar_tells_the_session_folder_and_program() {
 #[test]
 fn the_topbars_buttons_open_and_close_what_they_name() {
     let Some((mut rig, win)) = shell_with_topbar("buttons") else { return };
-    let s = win.state().unwrap();
+    let s = win.now();
     rig.tap(top_button(&s, "find"));
     win.until("finding", |s| !s["find"].is_null());
     rig.tap(top_button(&s, "find"));
@@ -98,7 +98,7 @@ fn the_command_history_tells_how_each_command_ended() {
 #[test]
 fn a_command_tapped_in_the_history_is_gone_back_to() {
     let Some((mut rig, win)) = shell_with_two_commands("history-tap") else { return };
-    let s = win.state().unwrap();
+    let s = win.now();
     rig.tap(top_button(&s, "history"));
     let s = win.until("from the topbar", |s| s["commands"][0].as_array().is_some_and(|r| r.len() == 2));
     let r = &s["commands"][2][0];
@@ -115,7 +115,7 @@ fn shell_with_title_bar(name: &str) -> Option<(Rig, Win)> {
 #[test]
 fn the_title_bar_and_the_topbar_come_and_go_with_the_settings() {
     let Some((rig, win)) = shell_with_title_bar("bar") else { return };
-    let s = win.state().unwrap();
+    let s = win.now();
     assert!(!s["close"].is_null(), "a close button");
     let rows = s["rows"].as_u64().unwrap();
     rig.shot("bar");
@@ -130,7 +130,7 @@ fn the_title_bar_and_the_topbar_come_and_go_with_the_settings() {
 #[test]
 fn the_title_bars_button_closes_the_window_and_leaves_the_session() {
     let Some((rig, mut win)) = shell_with_title_bar("bar-close") else { return };
-    let s = win.state().unwrap();
+    let s = win.now();
     let c = &s["close"];
     rig.click((f(&c[0]) + f(&c[2]) / 2.0, f(&c[1]) + f(&c[3]) / 2.0));
     rig::wait("the window to go", || win.gone().then_some(()));
