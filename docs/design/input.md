@@ -118,7 +118,7 @@ A press of the pointer and a tap of a finger are taken by the first of the follo
 - While the program wants the mouse, the underline is drawn only when the pointer moves with Ctrl held.
 - Ctrl+click on a link opens the link even when the program wants the mouse. Ctrl+click where there is no link goes to the program.
 - In a pane that shows slc, Ctrl+click on a file path in the text goes to slc, which opens the file in a tab, while slc says that it takes paths: it writes the hyperlink `slt-paths:` on a cell of its own while a terminal in it has the focus. Without that mark, as with an earlier slc, the window opens the path as anywhere else. The path belongs to the session shown inside slc, and only slc knows that session's folder. Addresses, OSC 8 links and the full path of a picture are opened by the window there too, as slc shows no pictures.
-- A URL and a path are read on across wrapped rows (the row's wrap mark is used). Up to 16 rows are joined upward and downward. An address that goes on below the last row, or past those 16, is no link: without its end it would open something else.
+- A URL and a path are read on across wrapped rows (the row's wrap mark is used). Up to 16 rows are joined upward and downward. An address that goes on below the last row, or past those 16, is no link: without its end it would open something else. So is one cut short with `…`. A line of a table or a border ends an address.
 - The rows that a program such as slc or tmux draws of a terminal inside it have no wrap marks. An address wrapped there would open with the part on one row only, and with the border beside it. slc therefore writes such an address on each of its cells as an OSC 8 link, whole.
 
 ### Web buttons
