@@ -262,7 +262,8 @@ pub enum Act {
     /// What others type into it waits, for a few seconds at most, until this connection says
     /// [`Act::Release`] or ends: what this one types in between is not mixed with theirs. Not
     /// taken while another connection holds it, nor with `unless_draft` while text that the
-    /// user typed, or that was pasted, is not sent. Answered with [`Notice::Held`]; refused when the program has ended.
+    /// user typed, or that was pasted, is not sent. Answered with [`Notice::Held`]; refused when
+    /// the program has ended.
     Hold { unless_draft: bool },
     /// The end of an [`Act::Hold`]: what waited goes to the program.
     Release,

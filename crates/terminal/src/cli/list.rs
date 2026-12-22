@@ -80,6 +80,7 @@ pub fn to_json(s: &SessionInfo) -> Value {
         "permissions": s.permissions,
         "taken_ms": s.taken_ms,
         "muted": s.muted,
+        "background": s.background,
         "out_of_memory": s.out_of_memory,
     })
 }

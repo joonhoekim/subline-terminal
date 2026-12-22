@@ -5,6 +5,7 @@
 mod access;
 mod asks;
 mod changes;
+mod files;
 mod page;
 mod qr;
 mod secret;
@@ -12,6 +13,7 @@ mod server;
 mod store;
 mod terminal;
 mod unread;
+mod work;
 
 use std::{
     io::{self, IsTerminal},
@@ -58,8 +60,9 @@ fn read(words: &[&str]) -> Result<Asked, String> {
     match words {
         ["pair"] => return Ok(Asked::Pair(None)),
         ["pair", "--read-only"] => return Ok(Asked::Pair(Some(May::default()))),
-        ["pair", what @ ..] if what.iter().all(|w| matches!(*w, "--input" | "--answer")) => {
-            return Ok(Asked::Pair(Some(May { input: what.contains(&"--input"), answer: what.contains(&"--answer") })));
+        ["pair", what @ ..] if what.iter().all(|w| matches!(*w, "--input" | "--answer" | "--start")) => {
+            let has = |word| what.contains(&word);
+            return Ok(Asked::Pair(Some(May { input: has("--input"), answer: has("--answer"), start: has("--start") })));
         }
         ["devices"] => return Ok(Asked::Devices),
         ["revoke", "--all"] => return Ok(Asked::RevokeAll),
@@ -73,6 +76,7 @@ fn read(words: &[&str]) -> Result<Asked, String> {
         match *word {
             "--input" => may.input = true,
             "--answer" => may.answer = true,
+            "--start" => may.start = true,
             "--listen" if at.is_none() => at = Some(listen(value()?)?),
             "--origin" => {
                 let text = value()?;
@@ -111,7 +115,11 @@ fn done(asked: Asked) -> io::Result<()> {
             let server = store.server()?.ok_or_else(|| io::Error::other("no page is served: `subline-terminal serve` starts one"))?;
             let may = asked.unwrap_or(server.may);
             if may != may.and(server.may) {
-                let missing = if may.input && !server.may.input { "--input" } else { "--answer" };
+                let missing = match (may.input && !server.may.input, may.answer && !server.may.answer) {
+                    (true, _) => "--input",
+                    (_, true) => "--answer",
+                    _ => "--start",
+                };
                 return Err(io::Error::other(format!("the page is served without {missing}: end it and start it with that first")));
             }
             invite(&store, &server, may)
@@ -119,12 +127,7 @@ fn done(asked: Asked) -> io::Result<()> {
         Asked::Devices => {
             for d in store.devices()? {
                 let days = |ms: u64| ms / (24 * 3600 * 1000);
-                let may = match d.may {
-                    May { input: true, answer: true } => "types and answers",
-                    May { input: true, .. } => "types",
-                    May { answer: true, .. } => "answers",
-                    _ => "reads",
-                };
+                let may = if d.may == May::default() { "reads".to_owned() } else { listed(&d.may.words()) };
                 println!(
                     "{}\t{}\t{may}\tseen {} ago\t{} days left",
                     d.id,
@@ -151,6 +154,15 @@ fn ago(ms: u64) -> String {
     }
 }
 
+/// `a, b and c`.
+fn listed(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
+    }
+}
+
 /// Prints a new link to the page of `server`, that lets one device in.
 fn invite(store: &Store, server: &Server, may: May) -> io::Result<()> {
     let link = format!("{}/{IN_LINK}{}", server.url, store.link(may)?);
@@ -164,12 +176,9 @@ fn invite(store: &Store, server: &Server, may: May) -> io::Result<()> {
         qr::rows(&link).into_iter().flatten().for_each(|row| println!("{row}"));
         println!();
     }
-    let may = match may {
-        May { input: true, answer: true } => "read the sessions, type into them and answer what agents ask",
-        May { input: true, .. } => "read the sessions and type into them",
-        May { answer: true, .. } => "read the sessions and answer what agents ask",
-        _ => "read the sessions",
-    };
+    let more = [(may.input, "type into them"), (may.answer, "answer what agents ask"), (may.start, "start agents in the projects you allowed")];
+    let may: Vec<_> = [(true, "read the sessions")].into_iter().chain(more).filter(|(may, _)| *may).map(|(_, words)| words).collect();
+    let may = listed(&may);
     println!("One device may open it within {} minutes, and then {may}.", LINK_LASTS.as_secs() / 60);
     Ok(())
 }
@@ -186,7 +195,7 @@ fn serve(store: Store, listen: SocketAddr, origins: Vec<Origin>, may: May) -> io
         };
         println!("Serving the sessions on {at} until this command ends (Ctrl+C).");
         if may == May::default() {
-            println!("Devices only read: start it with --input to let them type, with --answer to let them answer what agents ask.");
+            println!("Devices only read: start it with --input to let them type and send files, with --answer to let them answer what agents ask, with --start to let them start agents.");
         }
         let local = at.ip().to_canonical().is_loopback();
         if local && origins.is_empty() {
@@ -200,6 +209,11 @@ fn serve(store: Store, listen: SocketAddr, origins: Vec<Origin>, may: May) -> io
         let server = server::Server::new(store, may, origins)?;
         if may.answer && !server.terminal.holds_requests().await {
             println!("Agents hold no requests while agents.hold_permissions is off: turn it on in the settings to answer them.");
+        }
+        if may.start
+            && let Err(why) = server.terminal.projects().await
+        {
+            println!("Nothing can be started from a phone yet: {}", why.said());
         }
         tokio::select! {
             served = server.run(listener) => served,
@@ -248,12 +262,13 @@ mod tests {
     fn words_it_does_not_know_are_refused() {
         assert_eq!(read(&["revoke", "3"]), Ok(Asked::Revoke(3)));
         let pair = |words: &[&str]| match read(&[&["pair"], words].concat()) {
-            Ok(Asked::Pair(may)) => may.map(|m| (m.input, m.answer)),
+            Ok(Asked::Pair(may)) => may.map(|m| (m.input, m.answer, m.start)),
             other => panic!("{other:?}"),
         };
-        assert_eq!((pair(&[]), pair(&["--read-only"]), pair(&["--input"])), (None, Some((false, false)), Some((true, false))));
-        assert_eq!((pair(&["--answer"]), pair(&["--answer", "--input"])), (Some((false, true)), Some((true, true))));
-        assert!(matches!(read(&["--answer"]), Ok(Asked::Serve { may: May { input: false, answer: true }, .. })), "neither brings the other");
+        assert_eq!((pair(&[]), pair(&["--read-only"]), pair(&["--input"])), (None, Some((false, false, false)), Some((true, false, false))));
+        assert_eq!((pair(&["--answer"]), pair(&["--answer", "--input"])), (Some((false, true, false)), Some((true, true, false))));
+        assert_eq!(pair(&["--start"]), Some((false, false, true)));
+        assert!(matches!(read(&["--answer"]), Ok(Asked::Serve { may: May { input: false, answer: true, start: false }, .. })), "neither brings the other");
         for words in [
             &["--imput"][..],
             &["pair", "x"],

@@ -79,11 +79,11 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Silencing a session and those under it, and undoing that | `subline-terminal mute NAME`, `subline-terminal unmute NAME` |
 | The open windows (the number, `focused` when it has the focus, and the sessions shown, separated by tabs), and bringing one to the front (fails when the desktop does not give it the focus within a second) | `subline-terminal windows [--json]`, `subline-terminal windows front NUMBER` |
 | Getting names no session has (COUNT of them, one without it; each on a line) | `subline-terminal names [COUNT]` |
-| Sending text to a session (with `--file` a file's text, with `--enter` an Enter too, with `--mark` it prints the time `wait --since` takes) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter] [--mark] [--no-wait]` |
+| Sending text to a session (with `--file` a file's text, with `--enter` an Enter too, with `--paste` as a paste where the program asks for one, with `--mark` it prints the time `wait --since` takes) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter \| --paste] [--mark] [--no-wait]` |
 | Sending one key to a session | `subline-terminal send NAME --key KEY` |
 | Reading a session's text (the scrollback too, with `-n` that many of the last lines, with `--rows` the screen's rows as they are) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | Reading the screen with its colours as JSON (with `--watch` a line each time it changes) | `subline-terminal capture NAME --json [-n ROWS] [--watch]` |
-| Seeing the sessions in a phone's browser ([below](#seeing-the-sessions-from-a-phone-serve)) | `subline-terminal serve [--input] [--answer]` |
+| Seeing the sessions in a phone's browser ([below](#seeing-the-sessions-from-a-phone-serve)) | `subline-terminal serve [--input] [--answer] [--start]` |
 | The commands typed in a session (the exit code, the time taken, the command) | `subline-terminal history NAME` |
 | Running one line in a session and waiting for it to end | `subline-terminal exec NAME -- COMMAND...` |
 | Replacing the daemon with the new version on the disk | `subline-terminal daemon restart` |
@@ -653,6 +653,7 @@ subline-terminal say                               # shows the end of the screen
 - `tail` is the session's last lines (up to 4 lines): what the program told with `say`, without it the end of the newest command's output, and the end of the screen when there are no prompt marks. It is what the sidebar shows under a session. `said_ms` is when they were told with `say` (`null` for lines of the screen). When the told status changes to another state after that, the sidebar draws them faint.
 - `dir` is the folder the program told it works in with `status --dir` (the Claude Code hook: the hook's `cwd`). It is apart from the session's folder `cwd`, and is cleared with the told status.
 - `agents` are the agent conversations the program told with `status --transcript PATH --resume CMD` (the Claude Code hook: the transcript and `claude --resume <session_id>`): the last 5 distinct ones, the newest first, `[{ transcript, resume, cwd, at_ms }]`. They stay when the program is changed and through a hot restart. Use them to open an ended session's conversation again elsewhere.
+- `background` is what a program that is done or idle waits for before it goes on by itself, told with `status done --background TEXT` (the Claude Code hook: the background tasks its turn left running), or `null`.
 - `hook_ms` is the last time a hook told the status (`null` when never).
 - `taken_ms` is when a hook last told that a prompt was taken: 0 when none was yet, `null` when no hook has told of the program in front.
 - `permissions` has the numbers of the requests its agent holds for an answer ([below](#answering-a-permission-request-from-elsewhere)).
@@ -694,7 +695,7 @@ subline-terminal say                               # shows the end of the screen
 
 Any agent can call these commands from its own hooks. It runs `status idle ''` and `peers` when it starts, `status busy` and `peers --changed` at every prompt (what is printed goes into the context), `status busy --edited FILE` after writing a file and `status done` when it finishes a turn.
 
-For Claude Code, `subline-terminal hook claude` reads the hook's JSON on standard input. It reports `done` when a turn finishes normally (`Stop`) and `error` on an API failure (`StopFailure`). A late `Stop` leaves an existing `error` in place. It reports `waiting` for permission, an answer or approval of a plan, and `idle` for an idle notification or an interrupted tool. It runs `status clear` when the session ends.
+For Claude Code, `subline-terminal hook claude` reads the hook's JSON on standard input. It reports `done` when a turn finishes normally (`Stop`) and `error` on an API failure (`StopFailure`). A turn that was stopped (`Interrupt`, which Claude Code has from 2.1.335) is `idle`. A late `Stop` leaves an existing `error` in place. It reports `waiting` for permission, an answer or approval of a plan, and `idle` for an idle notification or an interrupted tool. It runs `status clear` when the session ends.
 
 Only an interactive Claude Code in the session's terminal tells its status through the hook. A `claude -p` run inside it or an editor's Claude panel does not. Claude Code also tells its status to the terminal directly (OSC 7501), so the hook covers cases where that does not reach the terminal (inside tmux, an earlier version). The note (the files edited) and `peers` come through the hook only. Put these hooks in `~/.claude/settings.json`.
 
@@ -710,6 +711,7 @@ Only an interactive Claude Code in the session's terminal tells its status throu
     "Notification": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "StopFailure": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "Interrupt": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }]
   }
 }
@@ -804,7 +806,7 @@ subline-terminal skill update                      # brings what is installed to
 
 - `skill install` installs it in the folders the agents found read (`~/.claude/skills` for Claude Code, `~/.freehand/skills` for FreeHand, `~/.agents/skills` for the rest).
 - `skill install DIR` writes `DIR/subline-terminal/SKILL.md`, makes the folders that are missing and prints the path it wrote.
-- A copy of this skill that is there is replaced. The install scripts run `skill update` when a new version is installed. After the setup on Windows, and for a copy in a repository, do it yourself.
+- A copy of this skill that is there is replaced. If you edited it, yours is kept beside it as `SKILL.md.before-subline-terminal` (then `-2` and so on). A copy that is a link stays as it is. The install scripts run `skill update` when a new version is installed. After the setup on Windows, and for a copy in a repository, do it yourself.
 - When `DIR/subline-terminal` holds something that is not this skill, it is left as it is and the command ends with an error.
 - DIR is a folder the agent reads skills from: one under the home folder serves every project, one in a repository serves that repository.
 
@@ -958,8 +960,9 @@ How it attaches is in [Sessions on another machine](design/remote.md).
 
 ```sh
 subline-terminal serve                 # reading alone
-subline-terminal serve --input         # text and keys too
+subline-terminal serve --input         # text, keys and files too
 subline-terminal serve --answer        # answers to agents' permission requests (may go with --input)
+subline-terminal serve --start         # new work in the projects you allowed
 ```
 
 It prints a link and a QR code. Opened once on the phone within 10 minutes, the link lets that browser in for 30 days. The list has the sidebar's order, and pressing a session shows its screen and scrollback. Looking from the phone leaves the size of the window on your desk and its mark of new output as they are.
@@ -973,13 +976,17 @@ By default it listens on this machine's `127.0.0.1:7780` only. Two ways to reach
 
 | To do | The command |
 | --- | --- |
-| Let in one more device (it may do what `serve` was started with, only what is named, or with `--read-only` only read) | `subline-terminal serve pair [--read-only \| [--input] [--answer]]` |
+| Let in one more device (it may do what `serve` was started with, only what is named, or with `--read-only` only read) | `subline-terminal serve pair [--read-only \| [--input] [--answer] [--start]]` |
 | See the devices let in, and what each may do | `subline-terminal serve devices` |
 | Remove a device | `subline-terminal serve revoke (NUMBER \| --all)` |
 
 - A device let in with `--input` can type into every session. That is the same as handing over a shell, so when a phone is lost remove it with `serve revoke`.
 - With `--answer`, and [`agents.hold_permissions`](#answering-a-permission-request-from-elsewhere) on, a session whose agent asks for permission has a card above the input: what it asks in full, and buttons to allow it, deny it with a reason, or answer its question. It can be allowed once you have scrolled to its end. When somebody else was first, the page says how it ended. Without `--answer` the card has no buttons.
+- A lost phone that may start work can have an agent do anything in the projects you allowed, as far as that agent goes without asking. Remove it with `serve revoke`.
 - A lost phone that may answer can allow what your agents ask, and tell them what to do. Remove it too, and look through the permissions the agents have kept.
+- The paper clip beside the input takes a picture or any other file from the phone. It is copied to this machine, and its path is typed into the session, without Enter. A file larger than `remote.upload_limit` megabytes is refused, and one larger than 100 MB always. As with files copied to another machine, only you can read the copy, and it is removed after 7 days.
+- **The place a picture was taken is removed from it**, with the camera, the time and everything else beside the picture itself. In HEIC, AVIF and TIFF pictures and in MP4 and MOV videos the place alone is removed. Any other file is copied as it is, and the page says so of a picture or video.
+- With `--start` the list has **New work**: choose a project, write what to do, and name a new branch if the agent should have a worktree of its own. It needs `slc` (subline-code) on this machine, and you allow each project there first with `slc phone projects add FOLDER --agent NAME`. Nothing is allowed until then.
 - When you send to a session that has text typed at the desk and not sent, the page asks first.
 - A hidden page closes its connection, and goes on when it is seen again. It sends no notifications.
 

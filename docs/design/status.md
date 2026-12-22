@@ -18,10 +18,11 @@ No particular agent is depended on. The ways to tell are the general commands (`
 
 ### The status command
 
-- `subline-terminal status busy|idle|waiting|done|error [NOTE | --edited FILE] [--dir PATH] [--transcript PATH] [--resume CMD]` tells the status of the session this command runs in. The options may come before or after the note.
+- `subline-terminal status busy|idle|waiting|done|error [NOTE | --edited FILE] [--dir PATH] [--transcript PATH] [--resume CMD] [--background TEXT]` tells the status of the session this command runs in. The options may come before or after the note.
 - When no note is given, the note that was there stays.
 - `--edited FILE` makes the note a list of the files edited (`edited file, file, file`, the last three with the newest first). When the note that was there is not of this form, it is dropped. When the file is inside the git work tree of the folder the command was run in, it is written as its path inside that. The path is written as that platform writes it (`src\db.rs` on Windows).
 - `--dir PATH` tells [the folder it works in](#the-folder-it-works-in) with it, and `--transcript PATH` and `--resume CMD` [the agent conversation](#the-agent-conversations). Paths are made absolute from the folder the command was run in.
+- `--background TEXT` tells with done or idle [the work it left running](#work-left-running).
 - `status clear` clears the told status and the folder it works in.
 - The session is known by `SUBLINE_TERMINAL_ID` (the session's number) in the environment. Without it, it is found by the name in `SUBLINE_TERMINAL_SESSION`.
 - When it is run outside a session or that session's program has ended, it prints an error and ends with 1.
@@ -83,6 +84,16 @@ A session lives long, and the agent conversations in it change often (a new conv
 - The session keeps the last 5 distinct conversations, each with the folder it was told in (the folder told, else the session's) and the time. A conversation told again comes to the front with its folder and time changed.
 - `agents` in `self` and `ls --json` shows them, the newest first: `[{ transcript, resume, cwd, at_ms }]`.
 - They are the session's, so they stay when the program is changed ([Changing the program](beside.md#changing-the-program)) and through a hot restart. They are not brought back after a reboot ([Reboot](sessions.md#reboot)).
+
+### Work left running
+
+An agent can end its turn while a build it started goes on, and it works again by itself when that ends. Done alone would look like an agent that waits for its next task.
+
+- A program tells it with `status done --background TEXT` (or idle): TEXT says in a line what it waits for. An empty TEXT takes it back.
+- The status stays done or idle, so `wait` ends as before. `background` in `self` and `ls --json` has the text (`null` for none), and `status --of NAME --why` prints it.
+- The lists show the session as monitoring, not as done, and do not count it among the finished ones.
+- It goes with the next busy, waiting or error, with `status clear`, and with the program. An idle told without it leaves it, as a reminder that the agent rests says nothing of its work.
+- It is handed over to a hot restart.
 
 ## Guessed status
 
@@ -305,6 +316,7 @@ That `send` ended with 0 says the text was typed, not that the program took it. 
   | PostToolUseFailure | busy. idle when the user stopped it |
   | Stop | done. If the hook, the command or OSC 7501 has already reported error, a late Stop leaves that error in place |
   | StopFailure | error |
+  | Interrupt | idle. The user or a program stopped the turn, and no Stop comes |
   | SessionEnd | Clears the told status |
 
 - Last lines:
@@ -312,6 +324,7 @@ That `send` ended with 0 says the text was typed, not that the program took it. 
   - When a turn ends, the end of the last answer (`last_assistant_message`).
   - When it waits for a permission or a question, the text of that notification.
   - When the session starts or ends, they are cleared.
+- At Stop it tells `background_tasks` and `session_crons` of the hook's input as [the work left running](#work-left-running): the description of the first and how many more there are.
 - At SessionStart it prints `peers`, at UserPromptSubmit `peers --changed`.
 - An event that changes the status also tells the `cwd` of the hook's input as [the folder it works in](#the-folder-it-works-in), and `transcript_path` and `claude --resume <session_id>` as [the agent conversation](#the-agent-conversations).
 - The session keeps the last time a hook told its status (`hook_ms` in `self` and `ls --json`, `null` when never). When it is `null`, an agent takes it that there is no hook and tells its status itself.
@@ -358,7 +371,7 @@ That `send` ended with 0 says the text was typed, not that the program took it. 
 - The lines that would change are printed first on standard output, for each file, and the command asks. `--yes` does not ask, and `--dry-run` only prints. When standard input is no terminal, nothing is changed without `--yes` and it ends with 1.
 - Only the text of what is added or taken is written. Comments, indentation and other hooks stay, and a file with the hook put in and taken out is the file it was.
 - The file as it was is kept beside it, with `.before-subline-terminal` after its name. An earlier copy is never replaced: one of another text gets a number after that name, so the file from before the first change stays. The new file replaces the old one once it is written in full, so no agent reads half of one. A file that changed after it was shown, a read-only one and JSON that cannot be read are left as they are. A link stays a link, and the file it leads to is changed.
-- The command is written without a path, `subline-terminal hook NAME`, which stays right after an update that installs elsewhere. One written with a path is recognised too. When nothing is at that path, `--check` counts it as missing and `--install` corrects it.
+- The command is written without a path, `subline-terminal hook NAME`, which stays right after an update that installs elsewhere. One written with a path is recognised too. When nothing is at that path, `--check` counts it as missing and `--install` corrects it. It does so too when the program at that path is of another version, which `--check` learns from its `--version`: one with another protocol cannot tell this daemon anything. When no event calls the hook, `--check` says that it is not set, without the events, so that a hook that was never set can be told from a damaged one.
 - Only a command that is this hook and nothing else is taken out. A script of the user's that calls it is the user's.
 - For Codex, `daemon_auto_start = false` goes into `config.toml` too. A comment above marks it, and it is taken out again only with that mark.
 - OpenCode's plugin folder is written by this program alone, so no copy of it is kept.

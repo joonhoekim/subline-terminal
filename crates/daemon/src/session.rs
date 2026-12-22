@@ -127,8 +127,9 @@ impl Session {
 
     /// What its program tells of itself ([`proto::Act::SetStatus`]) through process `pid`.
     pub(crate) fn told(&mut self, told: proto::Told, pid: Option<u32>) {
-        let proto::Told { status, by, dir, agent, taken } = told;
+        let proto::Told { status, by, dir, agent, taken, background } = told;
         self.program.tell(status, by, dir);
+        self.program.tell_background(background);
         if by == proto::Teller::Hook {
             self.hook_ms = Some(now_ms());
             self.program.hook_told(taken, pid);
@@ -246,6 +247,7 @@ impl Session {
             locks: Vec::new(),
             permissions: Vec::new(),
             taken_ms: program.taken.map(|(ms, _)| ms),
+            background: program.background.clone(),
             muted: self.muted,
             out_of_memory: program.out_of_memory,
         }
@@ -322,6 +324,7 @@ impl Session {
             started_by_session: Some(self.started_by_session),
             held: self.attention.holds(),
             draft: self.program.draft.saved(self.program.front.group),
+            background: self.program.background.clone(),
             muted: self.muted,
             out_of_memory: self.program.out_of_memory,
             agent: self.program.agent.clone(),
@@ -352,6 +355,7 @@ impl Session {
             held,
             draft,
             muted,
+            background,
             out_of_memory,
             agent,
         } = saved;
@@ -361,8 +365,7 @@ impl Session {
         let teller = [proto::Teller::Command, proto::Teller::Report, proto::Teller::Hook].get(by.0 as usize).copied().unwrap_or(proto::Teller::Command);
         (program.dir, program.said_ms, program.told_by) = (dir, said_ms, (teller, by.1));
         program.out_of_memory = out_of_memory;
-        program.taken = taken;
-        (program.taken, program.agent) = (taken, agent);
+        (program.taken, program.agent, program.background) = (taken, agent, background);
         if let Some(draft) = draft {
             program.draft = Draft::taken_over(&draft);
             // Another program that came in front since does not have it.

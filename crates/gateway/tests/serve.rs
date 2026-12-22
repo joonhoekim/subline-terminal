@@ -82,9 +82,17 @@ struct Device {
 
 impl Served {
     fn start(name: &str, args: &[&str]) -> Self {
+        Self::with(name, args, |c| c)
+    }
+
+    /// `prepare` is given the command before it runs.
+    fn with(name: &str, args: &[&str], prepare: impl FnOnce(&mut Command) -> &mut Command) -> Self {
         let daemon = Daemon::start(&format!("web-{name}"), &program("subline-terminald", "subline-terminald")).of_this_protocol();
         program("subline-terminal", "subline-terminal");
-        let mut child = daemon.command(GATEWAY, &["--listen", "127.0.0.1:0"]).args(args).stdout(Stdio::piped()).spawn().unwrap();
+        let mut command = daemon.command(GATEWAY, &["--listen", "127.0.0.1:0"]);
+        command.args(args).stdout(Stdio::piped());
+        prepare(&mut command);
+        let mut child = command.spawn().unwrap();
         let out = BufReader::new(child.stdout.take().unwrap());
         let (tx, said) = mpsc::channel();
         std::thread::spawn(move || out.lines().map_while(Result::ok).for_each(|line| drop(tx.send(line))));
@@ -247,7 +255,7 @@ fn the_page_is_open_and_the_sessions_are_not() {
         assert!(page.headers.contains(header), "{header} in {}", page.headers);
     }
     assert!(!page.body.contains("<style") && !page.body.contains("style=") && !page.body.contains("http://") && !page.body.contains("https://"));
-    for path in ["/app.js", "/screen.js", "/card.js", "/visible.js", "/words.js", "/style.css", "/icon.svg"] {
+    for path in ["/app.js", "/screen.js", "/card.js", "/visible.js", "/files.js", "/work.js", "/words.js", "/style.css", "/icon.svg"] {
         assert_eq!(s.ask(&format!("GET {path}"), &[], "").status, 200, "{path}");
     }
     assert_eq!(s.ask("GET /../Cargo.toml", &[], "").status, 404);
@@ -724,4 +732,186 @@ fn a_request_with_a_link_that_lets_a_device_in_is_not_allowed_unseen() {
     assert_eq!(answer(json!("allow")).json()["refused"], "covered");
     assert_eq!(answer(json!({ "deny": "" })).status, 200);
     assert_eq!(decided(&mut hook), Some(Decision::Deny(String::new())));
+}
+
+/// A picture as a phone takes it, with a place in it.
+fn taken_here() -> Vec<u8> {
+    let xmp = b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta exif:GPSLatitude='37,33.99N'/>";
+    [&b"\xff\xd8\xff\xe1"[..], &(xmp.len() as u16 + 2).to_be_bytes(), xmp, b"\xff\xda\0\x02drawn\xff\xd9"].concat()
+}
+
+/// `bytes` sent as file `name`, with these headers in place of the ones a page sends.
+fn send_file(s: &Served, d: &Device, name: &str, bytes: &[u8], other: &[(&str, &str)]) -> Answer {
+    let origin = s.origin();
+    let mut headers = vec![
+        ("Origin", origin.as_str()),
+        ("Content-Type", "application/octet-stream"),
+        ("Cookie", &d.cookie),
+        ("X-Subline-Key", &d.key),
+        ("X-Subline-Name", name),
+    ];
+    headers.retain(|(name, _)| !other.iter().any(|(o, _)| o == name));
+    headers.extend(other.iter().filter(|(_, value)| !value.is_empty()));
+    let mut head = format!("POST /api/file HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n", s.port);
+    if !other.iter().any(|(name, _)| *name == "Content-Length") {
+        head += &format!("Content-Length: {}\r\n", bytes.len());
+    }
+    for (name, value) in headers {
+        head += &format!("{name}: {value}\r\n");
+    }
+    let mut stream = s.send(&format!("{head}\r\n"));
+    // One that is refused may be cut off before all of it is sent.
+    let _ = stream.write_all(bytes);
+    Answer::read(stream)
+}
+
+#[test]
+fn a_picture_is_kept_privately_without_its_place_and_its_path_is_pasted() {
+    let folder = subline_terminal_testkit::Scratch::new("web-files");
+    let s = Served::with("files", &["--input"], |c| c.env("TMPDIR", &*folder));
+    let d = s.pair(&s.token());
+    s.stream(&d, "").until("the greeting", |m| m["type"] == "hello" && m["file_limit"] == 100 << 20);
+    let sent = send_file(&s, &d, "..%2F..%2F%ED%95%9C%20%24(id)%E2%80%AE'.jpg", &taken_here(), &[]);
+    assert_eq!((sent.status, &sent.json()["place_removed"]), (200, &json!(true)), "{}", sent.body);
+    let word = sent.json()["word"].as_str().unwrap().to_owned();
+    assert!(word.starts_with(&format!("'{}/slt-upload-", folder.display())) && word.ends_with("/한 $(id)_'\\''.jpg'"), "{word}");
+    let kept: Vec<PathBuf> = std::fs::read_dir(&*folder).unwrap().map(|e| e.unwrap().path()).collect();
+    let [only] = kept.as_slice() else { panic!("{kept:?}") };
+    let file = std::fs::read_dir(only).unwrap().next().unwrap().unwrap().path();
+    assert_eq!(std::fs::read(&file).unwrap(), b"\xff\xd8\xff\xda\0\x02drawn\xff\xd9");
+    let mode = |p: &Path| std::os::unix::fs::PermissionsExt::mode(&p.metadata().unwrap().permissions()) & 0o777;
+    assert_eq!((mode(only), mode(&file)), (0o700, 0o600));
+
+    // The word goes in as a paste where the program asked for them, and nothing sends it.
+    s.cli(&["run", "-d", "--name", "agent", "--", "sh", "-c", "printf '\\033[?2004h'; stty -echo -icanon; echo ready; cat -v"]);
+    s.shows("agent", "ready");
+    let id = s.session("agent");
+    let input = |body: Value| s.post("/api/input", Some(&d), &body).status;
+    assert_eq!(input(json!({ "session": id, "text": "/tmp/a.jpg", "paste": true })), 200);
+    s.shows("agent", "^[[200~/tmp/a.jpg^[[201~");
+    for wrong in [json!({ "session": id, "text": "x", "paste": true, "enter": true }), json!({ "session": id, "key": "enter", "paste": true })] {
+        assert_eq!(input(wrong), 400);
+    }
+    assert_eq!(send_file(&s, &d, "notes.txt", b"plain", &[]).json()["place_removed"], false);
+}
+
+#[test]
+fn a_file_is_taken_only_whole_within_the_limit_and_from_a_device_that_types() {
+    let folder = subline_terminal_testkit::Scratch::new("web-files-refused");
+    let config = folder.join("config/subline-terminal");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::create_dir(folder.join("tmp")).unwrap();
+    std::fs::write(config.join("config.toml"), "[remote]\nupload_limit = 1\n").unwrap();
+    let s = Served::with("files-refused", &["--input", "--answer"], |c| c.env("TMPDIR", folder.join("tmp")).env("XDG_CONFIG_HOME", folder.join("config")));
+    let d = s.pair(&s.token());
+    let link = s.gateway(&["pair", "--answer"]).1;
+    let answers = s.pair(link.split_once("#pair=").unwrap().1.split_whitespace().next().unwrap());
+    assert_eq!(send_file(&s, &answers, "a", b"x", &[]).status, 403);
+    let wrong = Device { key: "x".into(), ..d.clone() };
+    assert_eq!(send_file(&s, &wrong, "a", b"x", &[]).status, 401);
+    for (other, status) in [
+        (("Origin", "http://evil.example"), 403),
+        (("Origin", ""), 403),
+        (("Content-Type", "text/plain"), 415),
+        (("X-Subline-Name", ""), 400),
+        (("X-Subline-Name", "%f"), 400),
+        // Said to be larger than it may be, it is refused before it is sent.
+        (("Content-Length", "1048577"), 413),
+    ] {
+        assert_eq!(send_file(&s, &d, "a", b"x", &[other]).status, status, "{other:?}");
+    }
+    // Without a length it is counted as it comes.
+    let long = format!("100001\r\n{}\r\n0\r\n\r\n", "x".repeat(0x100001));
+    assert_eq!(send_file(&s, &d, "a", long.as_bytes(), &[("Content-Length", ""), ("Transfer-Encoding", "chunked")]).status, 413);
+    // Removed while it sends.
+    let gone = s.pair(s.gateway(&["pair"]).1.split_once("#pair=").unwrap().1.split_whitespace().next().unwrap());
+    let number = s.gateway(&["devices"]).1.lines().last().unwrap().split('\t').next().unwrap().to_owned();
+    let head = format!(
+        "POST /api/file HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nOrigin: {}\r\nContent-Type: application/octet-stream\r\n\
+         Cookie: {}\r\nX-Subline-Key: {}\r\nX-Subline-Name: a\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n",
+        s.port,
+        s.origin(),
+        gone.cookie,
+        gone.key
+    );
+    let mut stream = s.send(&head);
+    // The server asks for the body once it let the device in.
+    let mut asked = [0; 25];
+    stream.read_exact(&mut asked).unwrap();
+    assert_eq!(&asked, b"HTTP/1.1 100 Continue\r\n\r\n");
+    stream.write_all(b"ab").unwrap();
+    s.gateway(&["revoke", &number]);
+    stream.write_all(b"cd").unwrap();
+    assert_eq!(Answer::read(stream).status, 401);
+    let damaged = send_file(&s, &d, "a.jpg", &taken_here()[..20], &[]);
+    assert_eq!((damaged.status, damaged.json()["refused"].as_str()), (422, Some("damaged")));
+    assert_eq!(std::fs::read_dir(folder.join("tmp")).unwrap().count(), 0, "nothing of them is kept");
+}
+
+/// A stand-in for `slc` in `folder`, first on the PATH the server is given.
+fn with_slc(folder: &Path, script: &str) -> impl FnOnce(&mut Command) -> &mut Command {
+    let slc = folder.join("slc");
+    std::fs::write(&slc, format!("#!/bin/sh\ncd '{}'\n{script}\n", folder.display())).unwrap();
+    std::fs::set_permissions(&slc, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", folder.display(), std::env::var("PATH").unwrap());
+    move |c| c.env("PATH", path).env("SUBLINE_TERMINAL_ID", "7")
+}
+
+#[test]
+fn work_starts_only_from_a_device_that_may_and_only_as_slc_lists_it() {
+    let folder = subline_terminal_testkit::Scratch::new("web-work");
+    let slc = with_slc(
+        &folder,
+        r##"case "$*" in
+  'phone projects --json') echo '[{"id":"ab12","project":"shop","agent":"claude"}]' ;;
+  'phone start ab12 --json --branch fix/cart') cat > told; echo "${SUBLINE_TERMINAL_ID-none}" > session; echo '{"session":12,"notes":["Setup command not run"]}' ;;
+  *) echo "slc: no such project http://x/#pair=secret" >&2; exit 1 ;;
+esac"##,
+    );
+    let s = Served::with("work", &["--input", "--start"], slc);
+    let d = s.pair(&s.token());
+    let link = s.gateway(&["pair", "--input"]).1;
+    let types = s.pair(link.split_once("#pair=").unwrap().1.split_whitespace().next().unwrap());
+    s.stream(&types, "").until("the greeting", |m| m["type"] == "hello" && m["start"] == false);
+    s.stream(&d, "").until("the greeting", |m| m["type"] == "hello" && m["start"] == true);
+    let work = json!({ "project": "ab12", "branch": "fix/cart", "text": "fix\n--it $(id)" });
+    for path in ["/api/projects", "/api/start"] {
+        let refused = s.post(path, Some(&types), &work);
+        assert_eq!((refused.status, refused.json()["refused"].as_str()), (403, Some("start")));
+        assert_eq!(s.post(path, None, &work).status, 401);
+    }
+    assert!(!folder.join("told").exists());
+
+    assert_eq!(s.post("/api/projects", Some(&d), &json!({})).json()["projects"][0]["project"], "shop");
+    let begun = s.post("/api/start", Some(&d), &work);
+    assert_eq!((begun.status, begun.json()), (200, json!({ "session": 12, "notes": ["Setup command not run"] })));
+    assert_eq!(std::fs::read_to_string(folder.join("told")).unwrap(), "fix\n--it $(id)");
+    assert_eq!(std::fs::read_to_string(folder.join("session")).unwrap(), "none\n", "it is no command of the session `serve` runs in");
+    s.until("Device 1 started an agent in session 12");
+
+    for (wrong, status) in [
+        (json!({ "project": "--help", "text": "x" }), 400),
+        (json!({ "project": "ab12", "text": " " }), 400),
+        (json!({ "project": "ab12", "text": "a\u{1b}b" }), 400),
+        (json!({ "project": "ab12", "text": "x", "branch": "--force" }), 400),
+        (json!({ "project": "ab12", "text": "x", "branch": "a b" }), 400),
+        (json!({ "project": "ab12", "text": "x", "agent": "sh" }), 400),
+        (json!({ "project": "zz", "text": "x" }), 409),
+    ] {
+        let refused = s.post("/api/start", Some(&d), &wrong);
+        assert_eq!(refused.status, status, "{wrong}");
+        assert!(!refused.body.contains("secret") && !refused.body.contains("slc: "), "{}", refused.body);
+    }
+    s.gateway(&["revoke", "1"]);
+    assert_eq!(s.post("/api/start", Some(&d), &work).status, 401);
+}
+
+#[test]
+fn without_slc_the_page_says_what_is_missing() {
+    let folder = subline_terminal_testkit::Scratch::new("web-no-slc");
+    let s = Served::with("no-slc", &["--start"], |c| c.env("PATH", &*folder));
+    let d = s.pair(&s.token());
+    s.until("Nothing can be started from a phone yet: slc");
+    let refused = s.post("/api/projects", Some(&d), &json!({}));
+    assert_eq!((refused.status, refused.json()["refused"].as_str()), (409, Some("slc")));
 }

@@ -70,14 +70,15 @@ Sessions
                                               nothing until unmuted; the list still marks them
   unmute NAME                                 takes that back
   names [COUNT]                               COUNT names that no session has, 1 when not given
-  send NAME (TEXT | --file PATH) [--enter [--now | --no-wait]] [--mark] [--wait [500ms]]
-      [--timeout 1m]
+  send NAME (TEXT | --file PATH) [--enter [--now | --no-wait] | --paste] [--mark]
+      [--wait [500ms]] [--timeout 1m]
                                               types TEXT, or the file's text (- for stdin), into a
                                               session; --enter types Enter after it and tells on
                                               stderr what it found, --mark prints the time for
                                               wait --since, --now does not heed what the user is
                                               typing. With that in the way for a minute it types
-                                              nothing and ends with 3, with --no-wait at once
+                                              nothing and ends with 3, with --no-wait at once.
+                                              --paste types it as a paste and no Enter
   send NAME --key KEY                         a key: enter, esc, tab, shift-tab, up, down, left,
                                               right or ctrl-c
   capture NAME [-n LINES] [--rows]            a session's text by lines, or by the screen's rows
@@ -130,6 +131,7 @@ The session a command runs in
                                               and with it the folder it works in, the agent
                                               conversation it runs and the command that opens
                                               that again
+  status done|idle --background TEXT          at rest, and it goes on when TEXT is over
   status clear                                takes that back
   say [TEXT...]                               the session's last line in the sidebar
   peers [--changed | --json]                  the other sessions in the same git work tree
@@ -173,19 +175,21 @@ Another machine
                                               the sessions' programs listen on, as they change
 
 A phone's browser
-  serve [--input] [--answer] [--listen ADDRESS[:PORT]] [--origin URL]...
+  serve [--input] [--answer] [--start] [--listen ADDRESS[:PORT]] [--origin URL]...
                                               a page with the sessions, on 127.0.0.1:7780 until it
                                               is stopped; prints a link and its QR code that let one
-                                              device in. Devices read; --input lets them type too,
-                                              --answer lets them answer what agents ask permission
-                                              for (with agents.hold_permissions on).
+                                              device in. Devices read; --input lets them type and
+                                              send files too, --answer lets them answer what agents
+                                              ask permission for (with agents.hold_permissions on),
+                                              --start lets them start an agent in the projects
+                                              allowed with slc phone projects (with slc installed).
                                               To reach it from a phone, carry the port over ssh
                                               (ssh -L 7780:127.0.0.1:7780 HOST), or have a private
                                               network serve it with TLS (a VPN's own HTTPS proxy)
                                               and name that address with --origin https://NAME.
                                               --listen on a private network's address goes without
                                               TLS: only where the network itself encrypts
-  serve pair [--read-only | [--input] [--answer]]
+  serve pair [--read-only | [--input] [--answer] [--start]]
                                               another link, for one more device, which may do all
                                               the page was started with, or only what is named
   serve devices                               the devices let in, and what each may do
@@ -736,7 +740,7 @@ mod tests {
         let new = command_usage("new").unwrap();
         assert_eq!(new.lines().count(), 3, "{new}");
         let send = command_usage("send").unwrap();
-        assert!(send.lines().count() == 10 && send.contains("types TEXT, or the file's text"), "the lines it goes on in: {send}");
+        assert!(send.lines().count() == 11 && send.contains("types TEXT, or the file's text"), "the lines it goes on in: {send}");
         assert!(command_usage("daemon").unwrap().lines().count() >= 6);
         assert!(command_usage("help").is_some() && command_usage("--version").is_some());
         assert_eq!(command_usage("nothing"), None);

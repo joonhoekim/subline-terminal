@@ -208,6 +208,7 @@ fn beside(input: &Value, resume: &str) -> Beside {
         transcript: text(input, "transcript_path"),
         resume: text(input, "session_id").map(|id| format!("{resume} {id}")),
         taken: false,
+        background: None,
     }
 }
 

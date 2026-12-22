@@ -5,6 +5,8 @@ pub fn file(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/" => ("text/html; charset=utf-8", include_bytes!("page/index.html")),
         "/app.js" => ("text/javascript; charset=utf-8", include_bytes!("page/app.js")),
         "/card.js" => ("text/javascript; charset=utf-8", include_bytes!("page/card.js")),
+        "/files.js" => ("text/javascript; charset=utf-8", include_bytes!("page/files.js")),
+        "/work.js" => ("text/javascript; charset=utf-8", include_bytes!("page/work.js")),
         "/visible.js" => ("text/javascript; charset=utf-8", include_bytes!("page/visible.js")),
         "/screen.js" => ("text/javascript; charset=utf-8", include_bytes!("page/screen.js")),
         "/words.js" => ("text/javascript; charset=utf-8", include_bytes!("page/words.js")),

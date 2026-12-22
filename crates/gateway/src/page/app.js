@@ -1,9 +1,11 @@
 // The page: letting the browser in, the sessions, one session and what is typed into it.
 
 import { Card } from "./card.js";
+import { NotTaken, saidOf, sendFile } from "./files.js";
 import { Screen } from "./screen.js";
 import { put } from "./visible.js";
 import { language, words } from "./words.js";
+import { Work } from "./work.js";
 
 const $ = (id) => document.getElementById(id);
 const KEY = "subline-key";
@@ -22,6 +24,10 @@ let open = null;
 let rows = FIRST_ROWS;
 let mayType = false;
 let mayAnswer = false;
+let mayStart = false;
+let fileLimit = 0;
+/** The session begun from here, until the list has it. */
+let begun = null;
 /** The requests of the open session by number, as last told, and those answered from here. */
 const asks = new Map();
 const answered = new Map();
@@ -160,6 +166,8 @@ function out() {
   pressed = false;
   box.value = "";
   noAsks();
+  upload?.abort();
+  work.clear();
   list();
   screen.clear();
   start("pair");
@@ -175,7 +183,10 @@ function take(message) {
       mayType = message.input;
       mayAnswer = message.answer;
       paint(message.colors);
-      $("may").textContent = mayType ? (mayAnswer ? words.mayBoth : words.typing) : mayAnswer ? words.mayAnswer : words.reading;
+      mayStart = message.start;
+      fileLimit = message.file_limit;
+      $("new-work").hidden = !mayStart;
+      $("may").textContent = words.may(mayType, mayAnswer, mayStart);
       about();
       break;
     case "sessions":
@@ -367,9 +378,10 @@ function about() {
   const at = $("doing");
   at.replaceChildren();
   if (s) put($("name"), title(s));
+  if (s && begun === open) begun = null;
   const state = s && doing(s);
   if (state) at.append(mark(state));
-  at.append(!s ? words.gone : s.state === "ended" ? words.ended(s.exit_code) : detail(s));
+  at.append(!s ? (begun === open ? words.workStarting : words.gone) : s.state === "ended" ? words.ended(s.exit_code) : detail(s));
   asked(s);
   screen.keep(() => {
     $("reply").hidden = !mayType || !s || s.state === "ended" || card.writes;
@@ -639,6 +651,84 @@ $("reply").addEventListener("mousedown", (e) => {
   if (e.target !== box && document.activeElement === box) e.preventDefault();
 });
 
+/* Files */
+
+/** What stops the files on their way. */
+let upload = null;
+let sentFor = 0;
+
+function onItsWay(text, stops) {
+  clearTimeout(sentFor);
+  screen.keep(() => {
+    $("sending").hidden = !text;
+    $("sending-text").textContent = text ?? "";
+    $("sending-stop").hidden = !stops;
+  });
+  if (text && !stops) sentFor = setTimeout(() => onItsWay(null), 8000);
+}
+
+/** Once the page is connected: choosing a file hides it, and it comes back while it connects. */
+async function whenConnected() {
+  for (let i = 0; i < 100 && !connected; i++) await new Promise((done) => setTimeout(done, 100));
+}
+
+/** Sends `files` and has their paths typed into the session they were chosen in. */
+async function attach(files) {
+  if (!files.length || upload) return;
+  const session = open;
+  const mine = (upload = new AbortController());
+  $("attach").disabled = true;
+  trouble(null);
+  try {
+    const told = [];
+    for (const [i, file] of files.entries()) {
+      if (open === session) onItsWay(words.fileSending(file.name, i + 1, files.length), true);
+      told.push(await sendFile(file, { key: recall(KEY) ?? "", limit: fileLimit, signal: mine.signal }));
+    }
+    await whenConnected();
+    if (mine.signal.aborted) throw new NotTaken(words.fileStopped);
+    if (open !== session) return;
+    onItsWay(null);
+    // As one paste, which agents read as files; the space keeps what is written next apart.
+    if (!(await type({ text: told.map((t) => t.word).join(" "), paste: true }))) return;
+    if (await type({ text: " " })) onItsWay(saidOf(files, told));
+  } catch (e) {
+    if (e.status === 401) return void out();
+    if (open !== session) return;
+    onItsWay(null);
+    trouble(e instanceof NotTaken ? e.message : words.unsure);
+  } finally {
+    upload = null;
+    $("attach").disabled = false;
+  }
+}
+$("attach").addEventListener("click", () => $("files").click());
+$("sending-stop").addEventListener("click", () => upload?.abort());
+$("files").addEventListener("change", () => {
+  const chosen = [...$("files").files];
+  // The same file can be chosen again.
+  $("files").value = "";
+  attach(chosen);
+});
+
+/* New work */
+
+const work = new Work(ask, (session, notes) => {
+  begun = session;
+  // One that went elsewhere meanwhile is not called back.
+  if (app.dataset.view !== "work") return;
+  history.replaceState(history.state, "", `#s${session}`);
+  route();
+  if (notes?.length) note(notes.join(" · "));
+});
+const toList = () => (history.state?.fromList ? history.back() : location.replace("#"));
+$("work-back").addEventListener("click", toList);
+$("new-work").addEventListener("click", () => {
+  if (location.hash === "#new") return;
+  open === null ? history.pushState({ fromList: true }, "", "#new") : history.replaceState(history.state, "", "#new");
+  route();
+});
+
 /* The text's size and wrapping */
 
 const options = (shown) => {
@@ -674,13 +764,18 @@ function route() {
     screen.clear();
     noAsks();
     trouble(null);
+    // Its words are of the session that was open.
+    upload?.abort();
+    onItsWay(null);
     options(false);
     box.value = drafts.get(open) ?? "";
     $("name").textContent = "";
     $("doing").textContent = "";
     newest();
   }
-  app.dataset.view = open === null ? "list" : "session";
+  const working = location.hash === "#new";
+  if (working && app.dataset.view !== "work") work.show();
+  app.dataset.view = working ? "work" : open === null ? "list" : "session";
   screen.fit();
   grow();
   list();
@@ -688,11 +783,8 @@ function route() {
   connect();
 }
 
-$("back").addEventListener("click", () => {
-  // Back in the history when the list is there, so that Back does not come here again.
-  if (history.state?.fromList) history.back();
-  else location.replace("#");
-});
+// Back in the history when the list is there, so that Back does not come here again.
+$("back").addEventListener("click", toList);
 $("sessions").addEventListener("click", (e) => {
   const a = e.target.closest("a");
   if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -741,6 +833,14 @@ for (const [id, word] of [
   ["unchosen-text", "choose"],
   ["anyway", "anyway"],
   ["link", "connecting"],
+  ["sending-stop", "stop"],
+  ["new-work", "work"],
+  ["work-title", "work"],
+  ["work-where", "workWhere"],
+  ["work-what", "workWhat"],
+  ["work-branch-is", "workBranch"],
+  ["work-branch-hint", "workBranchHint"],
+  ["work-start", "workStart"],
 ]) {
   $(id).textContent = words[word];
 }
@@ -750,6 +850,8 @@ for (const [id, word] of [
   ["smaller", "smaller"],
   ["larger", "larger"],
   ["with-enter", "withEnter"],
+  ["attach", "attach"],
+  ["work-back", "back"],
   ["keys", "keys"],
   ["words", "write"],
   ["ask-fold", "askFold"],

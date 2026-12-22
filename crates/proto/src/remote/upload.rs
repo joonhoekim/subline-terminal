@@ -251,15 +251,27 @@ fn receive_in(base: &Path, from: &mut impl Read) -> io::Result<PathBuf> {
     let mut eight = [0; 8];
     from.read_exact(&mut eight)?;
     let size = u64::from_le_bytes(eight);
+    put(base, &String::from_utf8_lossy(&name), &mut from.take(size), size)
+}
+
+/// `bytes` in a private folder of their own in the system's temporary folder, as [`receive`]
+/// keeps a file, and the path: for a file that came another way than from a window.
+pub fn keep(name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    let base = std::env::temp_dir();
+    clean(&base, FOLDER, KEPT);
+    put(&base, name, &mut &bytes[..], bytes.len() as u64)
+}
+
+fn put(base: &Path, name: &str, from: &mut impl Read, size: u64) -> io::Result<PathBuf> {
     let folder = private_folder(base, FOLDER)?;
-    let path = folder.join(plain(&String::from_utf8_lossy(&name)));
+    let path = folder.join(plain(name));
     let written = (|| {
         let mut options = File::options();
         options.write(true).create_new(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let mut file = options.open(&path)?;
-        if io::copy(&mut from.take(size), &mut file)? != size {
+        if io::copy(from, &mut file)? != size {
             return Err(io::Error::other("the file did not come whole"));
         }
         file.flush()
@@ -297,12 +309,27 @@ pub(super) fn private_folder(base: &Path, prefix: &str) -> io::Result<PathBuf> {
     Err(io::Error::other(format!("no new folder in {}", base.display())))
 }
 
+/// `path` as one word of the shell it is typed into: PowerShell's when it is a path of Windows,
+/// which may be another machine's.
+pub fn quoted(path: &str) -> String {
+    if path.bytes().all(|b| b.is_ascii_alphanumeric() || b"/_-.+:".contains(&b)) {
+        return path.to_owned();
+    }
+    format!("'{}'", path.replace('\'', if path.starts_with('/') { "'\\''" } else { "''" }))
+}
+
+/// Whether `c` shows nothing or turns the direction of the text around it, so that a name would
+/// read as another.
+fn misleads(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
 /// `name` as one a file can have in the folder it is put in: no way out of the folder, nothing
 /// a terminal or a file system takes as anything but a letter, and not too long, its extension
 /// kept.
 pub(super) fn plain(name: &str) -> String {
-    let name: String =
-        name.rsplit(['/', '\\']).next().unwrap_or_default().chars().map(|c| if c.is_control() || "<>:\"|?*".contains(c) { '_' } else { c }).collect();
+    let unfit = |c: char| c.is_control() || misleads(c) || "<>:\"|?*".contains(c);
+    let name: String = name.rsplit(['/', '\\']).next().unwrap_or_default().chars().map(|c| if unfit(c) { '_' } else { c }).collect();
     let name = name.trim_end_matches([' ', '.']);
     if name.is_empty() {
         return "file".into();
@@ -357,9 +384,14 @@ mod tests {
     #[test]
     fn a_file_received_is_private_and_stays_in_its_folder_whatever_its_name() {
         let base = Scratch::new("receive");
-        for (name, kept) in
-            [("a b.png", "a b.png"), ("../../etc/passwd", "passwd"), ("..", "file"), ("C:\\x\\한글.txt", "한글.txt"), ("a\x1b[2J\n.png", "a_[2J_.png")]
-        {
+        for (name, kept) in [
+            ("a b.png", "a b.png"),
+            ("../../etc/passwd", "passwd"),
+            ("..", "file"),
+            ("C:\\x\\한글.txt", "한글.txt"),
+            ("a\x1b[2J\n.png", "a_[2J_.png"),
+            ("a\u{202e}gnp.sh", "a_gnp.sh"),
+        ] {
             let path = receive_in(&base, &mut sent(name, b"data", 4).as_slice()).unwrap();
             assert_eq!(path.file_name().unwrap(), kept, "{name:?}");
             assert_eq!(path.parent().unwrap().parent().unwrap(), &*base, "{name:?}");
