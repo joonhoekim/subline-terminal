@@ -31,6 +31,7 @@ use crate::{
 mod actions;
 mod appearance;
 mod arrange;
+mod asking;
 mod attachments;
 mod conn;
 mod context;
@@ -38,6 +39,7 @@ mod drag;
 mod draw;
 mod effect;
 mod embedded;
+mod far;
 mod flow;
 mod folding;
 mod fresh;
@@ -276,8 +278,11 @@ pub struct View {
     /// How the window stands with that machine.
     link: lost::Link,
     health: health::Health,
-    /// A machine being reached to open a window on: the connection its answer comes on.
-    reaching: Option<(ConnId, String)>,
+    /// A machine being reached to open a window on.
+    reaching: Option<(conn::Apart<Result<(), String>>, String)>,
+    /// What ssh asks, the first shown.
+    asking: std::collections::VecDeque<asking::Asked>,
+    far: far::Far,
     shown: Shown,
     /// Frames drawn.
     frames: u64,
@@ -379,6 +384,8 @@ impl View {
             link: lost::Link::default(),
             health: health::Health::default(),
             reaching: None,
+            asking: Default::default(),
+            far: Default::default(),
             frames: 0,
             size,
             focused: false,
@@ -584,8 +591,10 @@ impl View {
         self.tick_link();
         self.tick_health();
         self.tick_uploads();
+        self.tick_far();
         self.reload();
         self.tell_presence();
+        self.tell_visible();
         self.ask_browse();
         self.told_lapsed();
         self.offered_picture();

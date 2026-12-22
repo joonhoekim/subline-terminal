@@ -58,7 +58,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 있는 세션에 창으로 붙기 | `subline-terminal attach NAME` |
 | 지금 터미널(VS Code 등) 안에서 붙기 | `subline-terminal attach --here [--create] NAME` |
 | 셸 대신 프로그램을 도는 세션 (`--name`이 없으면 이름은 프로그램 파일 이름) | `subline-terminal run [--name NAME] [--] PROGRAM [ARGS...]` |
-| 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [--parent NAME] [NAME]`, `subline-terminal run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]` |
+| 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [--parent NAME] [--cwd FOLDER] [NAME]`, `subline-terminal run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]` |
 | 지금 세션 옆의 pane에 세션 띄우기 (이름을 찍는다, 아래 "프로그램이 옆에 띄우기") | `subline-terminal run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] NAME` |
 | 지금 세션을 보이는 창의 pane 배치 (아래 "프로그램이 옆에 띄우기") | `subline-terminal layout [--arrange] [--of NAME] [--json]` |
 | Claude Code의 teammate를 옆의 pane에 (macOS, Linux, 아래 "Claude Code의 agent teams") | `subline-terminal claude [ARGS...]` |
@@ -182,6 +182,7 @@ fold_viewed = true        # 목록에서 새 창에 연 세션의 pane을 이 �
 - 옆에 띄운 세션은 사이드바에서 부른 세션 아래에 보인다(`ls --json`의 `parent`, 부른 세션의 id). 부른 세션이 끝나면 맨 위로 나온다([사이드바의 트리](#사이드바의-트리)).
 - `--of NAME`은 부른 세션 대신 NAME의 세션 옆에 띄운다. 세션 밖의 프로그램(다른 앱의 에이전트, 스크립트)이 사용자가 창에 보이는 세션 옆에 띄울 때 쓴다. 세션 안에서 불러도 `--of`의 세션이 기준이다. 그 세션이 없으면 아무것도 만들지 않고 1로 끝난다.
 - 창 없이 만드는 세션(`new -d`, `run -d`)은 `--parent NAME`으로 NAME의 세션 아래에 둔다. 그 세션이 없거나 끝났으면 만들지 않고 1로 끝난다.
+- `new -d`에 `--cwd FOLDER`를 주면 세션이 그 폴더에서 시작한다. `remote HOST`와 쓰면 그 기계의 절대 경로다.
 
 ```sh
 # 세션 밖에서: 창에 보이는 ws 옆에 dev 서버를, ws의 pane 아래 12행에 로그를, ws 아래(목록)에 테스트를
@@ -392,7 +393,7 @@ slc의 맨 윗줄에서 Shift를 누른 채 왼쪽 버튼을 클릭하면 slc에
 
 스크롤: Shift+PageUp·PageDown은 한 화면씩, Shift+Home·End는 맨 위·맨 아래로 간다(전체 화면 프로그램에서는 프로그램에 간다). 위를 보는 동안 출력이 오면 오른쪽 아래에 "새 출력 ↓"이 뜬다. 스크롤하는 동안 오른쪽 가장자리에 스크롤바가 보이고(프롬프트와 찾은 곳에 눈금), 끌 수 있다. 휠 한 칸에 움직이는 행은 `scroll.lines`(기본 3), 마우스를 받거나 전체 화면인 프로그램에 보내는 단계는 `scroll.program_lines`(기본 3)다.
 
-새 출력의 시작: 세션을 보지 않는 동안 온 출력이 있으면, 돌아왔을 때 그 첫 행 위에 가는 선이 보인다. 화면보다 위에 있으면 command palette의 `new-output`이 그 자리로 간다. 스크롤바에도 눈금이 있다. 그 세션에 글을 치면 사라진다. `scroll.mark_new = false`면 긋지 않는다.
+새 출력의 시작: 보았을 리 없는 출력이 있으면, 돌아왔을 때 그 첫 행 위에 가는 선이 보인다. 그 세션을 띄운 창이 하나도 보이지 않는 동안, 또는 포커스가 있는 창을 `push.away_after` 동안 쓰지 않은 사이에 온 출력이다. 포커스가 없어도 보이는 창에는 긋지 않는다. 창이 가려졌다고(다른 작업 공간에 있을 때 등) 데스크톱이 알려 주지 않을 때도 긋지 않는다. 화면보다 위에 있으면 command palette의 `new-output`이 그 자리로 간다. 스크롤바에도 눈금이 있다. 그 세션에 글을 치면 사라진다. `scroll.mark_new = false`면 긋지 않는다.
 
 찾기는 히스토리와 화면 전체에서 행마다 찾는다. 찾는 말이 소문자뿐이면 대소문자를 가리지 않는다. 찾는 동안 Ctrl+S는 대소문자를 늘 가리게, Ctrl+R은 찾는 말을 정규식으로 읽게 한다. 다시 누르면 돌아온다. 틀린 정규식이면 찾기 줄에 이유가 보인다. 찾는 데 너무 오래 걸리면 거기까지 찾은 것만 보이고 그렇다고 알린다. 마지막 명령의 출력 복사는 출력이 화면을 넘어도 통째로 복사한다.
 
@@ -500,6 +501,7 @@ Ctrl+클릭(손가락은 길게 눌러 [링크 열기])이 화면의 글을 연�
 - 경로 뒤의 위치: `src/main.rs:12:5`, `src/main.rs:12`, `index.ts(12,5)`, `README.md#L12`, `File "app.py", line 12`.
 - 문장 속의 경로: 백틱·따옴표·괄호로 싸인 것은 그 안만 본다. 뒤에 붙은 조사와 문장 부호는 뗀다(`apps/page.tsx에서는` → `apps/page.tsx`).
 - 편집기에서 그 줄로 열려면 `open.file`에 `{line}`·`{col}`을 쓴다(위치가 없으면 1).
+- 다른 기계의 창(`remote HOST`)에서는 그 기계의 파일을 가져와 읽기 전용으로 연다 ([다른 기계의 세션](#다른-기계의-세션-remote)).
 
   ```toml
   [open]
@@ -916,15 +918,25 @@ VS Code의 기본 터미널로 쓰려면 `settings.json`에 프로필을 둔다(
 subline-terminal remote myserver                 # 그 기계의 세션을 보이는 창
 subline-terminal remote myserver attach work     # 그 기계의 세션 work를 보이는 창
 subline-terminal remote myserver ls              # 그 기계의 세션 목록
+subline-terminal remote --list --check           # 기계의 목록, 답하는지와 버전
 ```
 
 - HOST는 `ssh HOST`에 쓰는 이름이다(`~/.ssh/config`의 Host, `user@host`). 처음 한 번은 명령을 친 터미널에서 접속하므로, 비밀번호나 호스트 키를 거기서 묻는다.
-- 창에서는 상단바 왼쪽의 모니터 단추나 사이드바 맨 아래의 [⇄ 원격]을 누르고 호스트를 고르거나 친다(`user@host`, 포트가 다르면 `ssh://user@host:포트`, 키나 점프 호스트가 필요하면 `~/.ssh/config`에 Host로 적어 두고 그 이름). command palette에 호스트 이름을 쳐도 된다. 이전에 붙은 기계와 `~/.ssh/config`의 Host가 나오고, 목록에 없으면 `user@host`를 그대로 친다. 창에서 붙을 때는 터미널이 없으므로 ssh 키나 에이전트가 있어야 한다. 못 붙으면 그 이유가 그 기계의 줄에 뜨고, 주소를 고쳐 다시 고를 수 있다.
+- 창에서는 상단바 왼쪽의 모니터 단추나 사이드바 맨 아래의 [⇄ 원격]을 누르고 호스트를 고르거나 친다(`user@host`, 포트가 다르면 `ssh://user@host:포트`, 키나 점프 호스트가 필요하면 `~/.ssh/config`에 Host로 적어 두고 그 이름). command palette에 호스트 이름을 쳐도 된다. 이전에 붙은 기계와 `~/.ssh/config`의 Host가 나오고, 목록에 없으면 `user@host`를 그대로 친다. ssh가 묻는 것(비밀번호, 키의 암호, 일회용 코드, 처음 보는 호스트 키)은 창 아래쪽에서 묻는다. 답을 치고 Enter를 누르거나, Esc로 그만둔다. 못 붙으면 그 이유가 그 기계의 줄에 뜨고, 주소를 고쳐 다시 고를 수 있다.
 - 다른 기계의 창은 상단바 왼쪽에 강조색으로 `⇄ HOST`가 보이고, 사이드바의 제목도 `⇄ HOST`다.
 - 원격 접속을 끝내려면 `⇄ HOST`를 누르고 "원격 연결 닫기"를 고른다. 그 창이 이 기계의 창으로 바뀌고 ssh 연결도 끊긴다. 원격의 세션은 그 기계에 남아 있어, 다시 붙으면 이어서 본다.
 - 그 기계에는 같은 버전의 subline-terminal이 ssh 명령의 PATH에 있어야 한다(`ssh HOST subline-terminal --version`이 되어야 한다). 데몬이 없으면 띄우고, 그 기계에 새로 설치한 것이 있으면 그것으로 핫 리스타트한다.
-- 새 세션은 그 기계의 홈 폴더에서, 그 기계 데몬의 환경으로 시작한다. 이 기계의 환경 변수와 폴더는 가지 않는다.
-- 연결이 끊기면(절전, 네트워크 끊김) 창은 마지막 화면을 둔 채 아래쪽에 그렇다고 보이고 스스로 다시 붙는다. Enter나 그 줄을 누르면 바로 시도한다. 그동안 친 것은 보내지 않는다. 세션은 그 기계에 남고, 그동안 끝난 세션은 다시 붙었을 때 이름을 알린다. ssh가 비밀번호를 물어야 하면 Enter를 누를 때까지 묻지 않는다.
+- 새 세션은 그 기계의 홈 폴더에서, 그 기계 데몬의 환경으로 시작한다. 이 기계의 환경 변수와 폴더는 가지 않는다. 그 기계의 폴더는 command palette의 "폴더를 골라 새 세션"으로 고른다.
+- 경로를 Ctrl+클릭하면 그 기계의 파일을 가져와 복사본을 읽기 전용으로 연다(`remote.fetch_limit` MB까지, 기본 20). 무언가를 실행할 수 있는 종류의 파일이면 먼저 묻는다. 그 자리에서 고치려면 편집기의 원격 모드를 정한다. 파일은 `open.remote_file`, 원격 창 열기의 "폴더를 편집기에서 열기"는 `open.remote_folder`다.
+
+  ```toml
+  [open]
+  remote_file = "code --remote ssh-remote+{host} --goto {}:{line}:{col}"
+  remote_folder = "code --remote ssh-remote+{host} {}"
+  ```
+
+- 그 기계의 세션에서 띄운 서버: 연결을 받기 시작하면 창 아래쪽이 그 포트를 여기에 열지 묻는다. 그 줄을 누르거나, 원격 창 열기에서 "포트 N 포워딩"을 고르거나, 거기에 번호를 친다. 그러면 세션의 글에 있는 `http://localhost:N`이 여기에서 열린다. 이 기계에서만 열 수 있고, 그 번호를 이미 쓰고 있으면 다른 번호로 연다. 터미널에서는 `remote myserver --ports`, `--forward 5173`(Ctrl+C까지), `--stop 5173`이다. 서버를 알아채는 것은 그 기계가 Linux일 때 된다.
+- 연결이 끊기면(절전, 네트워크 끊김) 창은 마지막 화면을 둔 채 아래쪽에 그렇다고 보이고 스스로 다시 붙는다. Enter나 그 줄을 누르면 바로 시도한다. 그동안 친 것은 보내지 않는다. 세션은 그 기계에 남고, 그동안 끝난 세션은 다시 붙었을 때 이름을 알린다. ssh가 비밀번호를 물어야 하면 Enter를 누를 때까지 묻지 않고, 누르면 창에서 묻는다.
 - 느린 회선에서는 ssh 설정의 `Compression yes`가 오가는 양을 크게 줄인다.
 - 휴대폰의 브라우저에서는 [`serve`](#휴대폰에서-보기-serve)를 쓴다.
 - 휴대폰의 ssh 앱에서는 `ssh -t HOST subline-terminal attach --here NAME`을 쓴다([다른 터미널 안에서 붙기](#다른-터미널-안에서-붙기-vs-code-등)).
@@ -1073,7 +1085,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 - 커서: `cursor.style`(`block`, `beam`, `underline`)과 `cursor.blink`는 프로그램이 모양을 고르지 않았을 때의 커서다. 편집기처럼 스스로 고른 프로그램의 것은 그대로다. `cursor.opacity`(0.1~1)는 어느 커서에나 든다.
 - 링크를 여는 클릭: `links.click`은 `ctrl`(기본, Ctrl+클릭), `plain`(그냥 클릭도. 마우스를 받는 프로그램에서는 Ctrl+클릭만), `menu`(오른쪽 버튼의 메뉴에서만)다.
 - 스크롤백의 크기: `scroll.history`(100~100000행, 기본 10000)는 세션마다 지니는 행 수다. 한 행은 칸마다 24바이트를 써서, 100칸 너비의 세션이 10000행을 채우면 24 MB, 100000행이면 240 MB다. 열린 세션에도 곧 든다. 줄여도 이미 지닌 행은 지우지 않고, 그만큼이 새 행으로 밀려날 때까지 늘리지 않는다.
-- 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다), `window.topbar`(상단바를 보일지, 기본 `true`), `wrap`(긴 줄을 다음 행으로 접을지, 기본 `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `push.away_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color`(위의 해당 절).
+- 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다), `window.topbar`(상단바를 보일지, 기본 `true`), `wrap`(긴 줄을 다음 행으로 접을지, 기본 `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `push.away_after`, `paste.confirm`, `remote.upload_limit`, `remote.fetch_limit`, `remote.offer_ports`, `open.remote_file`, `open.remote_folder`, `hints.style`, `hints.color`(위의 해당 절).
 
 ### 파일과 환경 변수
 

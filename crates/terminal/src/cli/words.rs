@@ -24,9 +24,19 @@ fn named(word: &&str) -> bool {
     !word.starts_with('-')
 }
 
-/// The words after `new -d`: `[--parent NAME] [NAME]`, in either order.
-pub fn new_words<'a>(words: &'a [&'a str]) -> Option<(Option<&'a str>, Option<&'a str>)> {
-    const SPEC: &[Opt] = &[Opt::value(&["--parent"])];
+/// What the words after `new -d` ask.
+#[derive(Debug, Default, PartialEq)]
+pub struct NewWords<'a> {
+    pub parent: Option<&'a str>,
+    /// The folder it starts in.
+    pub cwd: Option<&'a str>,
+    pub name: Option<&'a str>,
+}
+
+/// The words after `new -d`: `--parent NAME`, `--cwd FOLDER` and the session's name, in any
+/// order.
+pub fn new_words<'a>(words: &'a [&'a str]) -> Option<NewWords<'a>> {
+    const SPEC: &[Opt] = &[Opt::value(&["--parent"]), Opt::value(&["--cwd"])];
     let (first, words) = match words {
         [name, rest @ ..] if named(name) => (Some(*name), rest),
         _ => (None, words),
@@ -37,7 +47,7 @@ pub fn new_words<'a>(words: &'a [&'a str]) -> Option<(Option<&'a str>, Option<&'
         (None, [name]) if named(name) => Some(*name),
         _ => return None,
     };
-    Some((o.value("--parent"), name))
+    Some(NewWords { parent: o.value("--parent"), cwd: o.value("--cwd"), name })
 }
 
 /// What the words after `attach` ask when it shows a session beside.
@@ -83,12 +93,13 @@ mod tests {
 
     #[test]
     fn new_d_and_attach_beside_take_their_options_in_any_order() {
-        assert_eq!(new_words(&[]), Some((None, None)));
-        assert_eq!(new_words(&["s"]), Some((None, Some("s"))));
-        assert_eq!(new_words(&["--parent", "p"]), Some((Some("p"), None)));
-        assert_eq!(new_words(&["--parent", "p", "s"]), Some((Some("p"), Some("s"))));
-        assert_eq!(new_words(&["s", "--parent", "p"]), Some((Some("p"), Some("s"))));
+        assert_eq!(new_words(&[]), Some(NewWords::default()));
+        assert_eq!(new_words(&["s"]), Some(NewWords { name: Some("s"), ..Default::default() }));
+        assert_eq!(new_words(&["--parent", "p"]), Some(NewWords { parent: Some("p"), ..Default::default() }));
+        assert_eq!(new_words(&["--parent", "p", "s"]), Some(NewWords { parent: Some("p"), name: Some("s"), ..Default::default() }));
+        assert_eq!(new_words(&["s", "--parent", "p"]), Some(NewWords { parent: Some("p"), name: Some("s"), ..Default::default() }));
         assert_eq!(new_words(&["--parent"]), None, "no session named --parent");
+        assert_eq!(new_words(&["--cwd", "/a b", "s"]), Some(NewWords { cwd: Some("/a b"), name: Some("s"), ..Default::default() }));
         assert_eq!(new_words(&["--parent", "p", "--x"]), None);
         assert_eq!(beside_words(&["--beside", "w"]), Some(BesideWords { name: "w", ..Default::default() }));
         let all = BesideWords { focus: true, of: Some("ws"), side: Some("left"), size: Some("40c"), name: "w" };
@@ -106,8 +117,8 @@ mod tests {
 
     #[test]
     fn an_option_given_again_is_skipped_and_the_first_kept() {
-        assert_eq!(new_words(&["--parent", "p", "--parent", "q", "s"]), Some((Some("p"), Some("s"))));
-        assert_eq!(new_words(&["s", "--parent", "p", "--parent", "q"]), Some((Some("p"), Some("s"))));
+        assert_eq!(new_words(&["--parent", "p", "--parent", "q", "s"]), Some(NewWords { parent: Some("p"), name: Some("s"), ..Default::default() }));
+        assert_eq!(new_words(&["s", "--parent", "p", "--parent", "q"]), Some(NewWords { parent: Some("p"), name: Some("s"), ..Default::default() }));
         let twice = BesideWords { focus: true, of: Some("a"), name: "w", ..Default::default() };
         assert_eq!(beside_words(&["--beside", "--of", "a", "--focus", "--beside", "--of", "b", "--focus", "w"]), Some(twice));
         assert_eq!(layout_words(&["--json", "--of", "a", "--json", "--of", "b"]), Some(LayoutWords { arrange: false, of: Some("a"), json: true }));

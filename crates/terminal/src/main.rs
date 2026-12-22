@@ -40,7 +40,8 @@ Windows
                                               does not give it the keys within a second
 
 Sessions
-  new -d [--parent NAME] [NAME]               a new session without a window; prints its name
+  new -d [--parent NAME] [--cwd FOLDER] [NAME]
+                                              a new session without a window; prints its name
   run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]
                                               as run, without a window; prints its name
   run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME]
@@ -146,12 +147,23 @@ The session a command runs in
 Another machine
   remote HOST [COMMAND...]                    COMMAND, or a window when none is given, on the
                                               sessions of HOST's daemon, through ssh
+  remote --list [--check] [--json] [HOST...]  the machines reached before and those of ssh's
+                                              settings: whether an ssh connection is up and the
+                                              version there; --check reaches each first, asking
+                                              for no password
+  remote HOST --ports [--json]                the ports the programs of HOST's sessions listen on,
+                                              and those open here
+  remote HOST --forward PORT [--local PORT]   HOST's PORT opened on this machine's loopback until
+                                              Ctrl+C, on another port when that one is taken
+  remote HOST --stop PORT                     HOST's PORT open here no more
   remote HOST --relay                         this machine's end of the connections to HOST,
                                               which remote starts
   proxy                                       the other machine's end of a connection: joins
                                               standard input and output to the daemon
   proxy --check | --receive                   how long the machine has been up; a file a window
                                               sends, kept in the temporary folder, and its path
+  proxy --files | --ports                     a file or the folders a window asks for; the ports
+                                              the sessions' programs listen on, as they change
 
 A phone's browser
   serve [--input] [--answer] [--listen ADDRESS[:PORT]] [--origin URL]...
@@ -262,6 +274,10 @@ fn help_asked<'a>(words: &[&'a str]) -> Option<Option<&'a str>> {
 }
 
 fn main() {
+    // ssh starts its askpass program with the question alone.
+    if let (Some(window), Some(said), None) = (std::env::var_os(proto::remote::ask::VAR), std::env::args_os().nth(1), std::env::args_os().nth(2)) {
+        std::process::exit(proto::remote::ask::pass(&window, &said.to_string_lossy()));
+    }
     #[cfg(unix)]
     if cli::tmux::called_as_tmux(std::env::args_os().next().as_deref()) {
         let args: Vec<String> = std::env::args().skip(1).collect();
@@ -306,7 +322,7 @@ fn main() {
     }
     let result = match words.as_slice() {
         ["new", "-d" | "--detached", rest @ ..] => match new_words(rest) {
-            Some((parent, name)) => sessions::detached(name.map(str::to_owned), None, parent).map(done),
+            Some(new) => sessions::folder(new.cwd).and_then(|cwd| sessions::detached(new.name.map(str::to_owned), None, new.parent, cwd)).map(done),
             None => usage(&words),
         },
         // Without -d or --beside, it is a window's.
@@ -314,7 +330,9 @@ fn main() {
             Some(RunWords { beside: true, focus, of, side, size, name, command, .. }) => {
                 beside::place(side.as_deref(), size.as_deref()).and_then(|place| beside::run(name, command, focus, of.as_deref(), place)).map(done)
             }
-            Some(RunWords { detached: true, parent, name, command, .. }) => sessions::detached(name, Some(command), parent.as_deref()).map(done),
+            Some(RunWords { detached: true, parent, name, command, .. }) => {
+                sessions::detached(name, Some(command), parent.as_deref(), proto::remote::here()).map(done)
+            }
             _ => usage(&words),
         },
         ["attach", rest @ ..] if rest.contains(&"--beside") => match beside_words(rest) {
@@ -435,13 +453,21 @@ fn main() {
         ["capture", name, options @ ..] => sessions::capture(name, options).map(done),
         ["history", name] => sessions::history(name).map(done),
         ["exec", name, "--", line @ ..] if !line.is_empty() => sessions::exec(name, &line.join(" ")),
+        ["remote", "--list", rest @ ..] => cli::remote_list::list(rest).unwrap_or_else(|| usage(&words)),
         ["remote", host, "--relay"] => proto::remote::relay(host).map(done).map_err(Into::into),
+        ["remote", host, "--ports", rest @ ..] if !host.starts_with('-') => cli::remote_ports::list(host, rest).unwrap_or_else(|| usage(&words)),
+        ["remote", host, "--forward", port, rest @ ..] if !host.starts_with('-') => {
+            cli::remote_ports::forward(host, port, rest).unwrap_or_else(|| usage(&words))
+        }
+        ["remote", host, "--stop", port] if !host.starts_with('-') => cli::remote_ports::stop(host, port).unwrap_or_else(|| usage(&words)),
         ["remote", host, rest @ ..] if !host.starts_with('-') => cli::remote::run(host, rest),
         ["proxy"] => proto::remote::proxy().map(done).map_err(Into::into),
         ["proxy", "--check"] => {
             proto::remote::check();
             Ok(0)
         }
+        ["proxy", "--files"] => proto::remote::files::serve(&mut std::io::stdin().lock(), &mut std::io::stdout().lock()).map(done).map_err(Into::into),
+        ["proxy", "--ports"] => proto::remote::ports::tell(&mut std::io::stdout().lock()).map(done).map_err(Into::into),
         ["proxy", "--receive"] => proto::remote::upload::receive(&mut std::io::stdin().lock())
             .map(|path| {
                 println!("{}", path.display());
@@ -694,7 +720,7 @@ mod tests {
         assert_eq!(help_asked(&["help", "claude"]), Some(Some("claude")));
         assert!(Start::from_words(&["new", "--help"]).is_some(), "which is why help is read first");
         let new = command_usage("new").unwrap();
-        assert_eq!(new.lines().count(), 2, "{new}");
+        assert_eq!(new.lines().count(), 3, "{new}");
         let send = command_usage("send").unwrap();
         assert!(send.lines().count() == 10 && send.contains("types TEXT, or the file's text"), "the lines it goes on in: {send}");
         assert!(command_usage("daemon").unwrap().lines().count() >= 6);

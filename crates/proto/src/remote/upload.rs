@@ -66,8 +66,8 @@ pub enum Trouble {
 /// How far a copy is, shared with the window that shows it.
 #[derive(Debug, Default)]
 pub struct Progress {
-    sent: AtomicU64,
-    total: AtomicU64,
+    pub(super) sent: AtomicU64,
+    pub(super) total: AtomicU64,
     /// Which file is being copied, from 0.
     at: AtomicUsize,
     cancelled: AtomicBool,
@@ -88,13 +88,26 @@ impl Progress {
     /// Ends the copy: the machine drops what it has of the file.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
+        self.end();
+    }
+
+    /// Ends its ssh, if that has not ended.
+    pub(super) fn end(&self) {
         if let Some(ssh) = &mut *self.ssh.lock().unwrap_or_else(|e| e.into_inner()) {
             let _ = ssh.kill();
         }
     }
 
+    /// The ssh that copies, for `cancel` to end.
+    pub(super) fn runs(&self, ssh: Child) {
+        *self.ssh.lock().unwrap_or_else(|e| e.into_inner()) = Some(ssh);
+        if self.cancelled() {
+            self.cancel();
+        }
+    }
+
     /// Waits for the ssh to end, which `cancel` can still make it do: whether it ended well.
-    fn ended(&self) -> bool {
+    pub(super) fn ended(&self) -> bool {
         loop {
             {
                 let mut ssh = self.ssh.lock().unwrap_or_else(|e| e.into_inner());
@@ -110,7 +123,7 @@ impl Progress {
         }
     }
 
-    fn cancelled(&self) -> bool {
+    pub(super) fn cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
 }
@@ -160,10 +173,7 @@ fn send_one(host: &str, content: &Content, size: u64, progress: &Progress) -> Re
     let (Some(mut to), Some(out), Some(err)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
         return Err(refused("ssh: no pipes".into()));
     };
-    *progress.ssh.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
-    if progress.cancelled() {
-        progress.cancel();
-    }
+    progress.runs(child);
     let (answer, said) = (read_apart(Some(out)), read_apart(Some(err)));
     let sent = write(&mut to, &name, &mut from, size, progress);
     drop(to);
@@ -183,13 +193,13 @@ fn send_one(host: &str, content: &Content, size: u64, progress: &Progress) -> Re
     Err(refused(why(&said, host)))
 }
 
-/// Why `host` took no file, from what ssh or the machine wrote.
-fn why(said: &str, host: &str) -> String {
+/// Why `host` did not do what it was asked for a file, from what ssh or the machine wrote.
+pub(super) fn why(said: &str, host: &str) -> String {
     // One that does not know `--receive` tells its usage.
     if said.lines().any(|l| l.starts_with("usage: ")) {
-        return format!("the {PROGRAM} of {host} is too old to take files");
+        return format!("the {PROGRAM} of {host} is too old for this");
     }
-    last_line(said).unwrap_or_else(|| format!("{host} took no file"))
+    last_line(said).unwrap_or_else(|| format!("{host} did not answer"))
 }
 
 enum Sent {
@@ -241,7 +251,7 @@ fn receive_in(base: &Path, from: &mut impl Read) -> io::Result<PathBuf> {
     let mut eight = [0; 8];
     from.read_exact(&mut eight)?;
     let size = u64::from_le_bytes(eight);
-    let folder = private_folder(base)?;
+    let folder = private_folder(base, FOLDER)?;
     let path = folder.join(plain(&String::from_utf8_lossy(&name)));
     let written = (|| {
         let mut options = File::options();
@@ -263,8 +273,8 @@ fn receive_in(base: &Path, from: &mut impl Read) -> io::Result<PathBuf> {
     }
 }
 
-/// A new folder in `base` that only its owner can look into.
-fn private_folder(base: &Path) -> io::Result<PathBuf> {
+/// A new folder in `base`, its name beginning with `prefix`, that only its owner can look into.
+pub(super) fn private_folder(base: &Path, prefix: &str) -> io::Result<PathBuf> {
     #[cfg(unix)]
     let builder = {
         let mut builder = std::fs::DirBuilder::new();
@@ -276,7 +286,7 @@ fn private_folder(base: &Path) -> io::Result<PathBuf> {
     let builder = std::fs::DirBuilder::new();
     for attempt in 0..100u32 {
         let at = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-        let path = base.join(format!("{FOLDER}{at:x}-{:x}-{attempt}", std::process::id()));
+        let path = base.join(format!("{prefix}{at:x}-{:x}-{attempt}", std::process::id()));
         // One that is there already is another's, whoever made it.
         match builder.create(&path) {
             Ok(()) => return Ok(path),
@@ -290,7 +300,7 @@ fn private_folder(base: &Path) -> io::Result<PathBuf> {
 /// `name` as one a file can have in the folder it is put in: no way out of the folder, nothing
 /// a terminal or a file system takes as anything but a letter, and not too long, its extension
 /// kept.
-fn plain(name: &str) -> String {
+pub(super) fn plain(name: &str) -> String {
     let name: String =
         name.rsplit(['/', '\\']).next().unwrap_or_default().chars().map(|c| if c.is_control() || "<>:\"|?*".contains(c) { '_' } else { c }).collect();
     let name = name.trim_end_matches([' ', '.']);
@@ -340,7 +350,7 @@ mod tests {
     #[test]
     fn why_no_file_was_taken_is_the_last_line_said_or_that_the_machine_is_older() {
         assert_eq!(why("Warning: added\nHost key verification failed.\n\n", "box"), "Host key verification failed.");
-        assert_eq!(why("", "box"), "box took no file");
+        assert_eq!(why("", "box"), "box did not answer");
         assert!(why("usage: subline-terminal proxy ...\n  proxy   the other machine's end\n", "box").contains("too old"));
     }
 

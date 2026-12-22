@@ -41,8 +41,7 @@ impl View {
 
     /// A notice the daemon sent on connection `conn`: dropped when the window no longer holds it.
     pub(super) fn notice(&mut self, conn: ConnId, notice: Notice) {
-        if self.reaching.as_ref().is_some_and(|(id, _)| *id == conn) {
-            self.reach_failed(notice);
+        if notice == Notice::Bell && self.ssh_asks(conn) {
         } else if self.conns.window.is(conn) {
             self.daemon_heard();
             self.window_notice(notice);
@@ -377,10 +376,15 @@ impl View {
     /// takes the window's place, or the client on PATH whose daemon now runs; else the window
     /// connects again. A connection the window no longer holds ended as it was closed.
     pub(super) fn conn_ended(&mut self, conn: ConnId) {
-        if self.reaching.as_ref().is_some_and(|(id, _)| *id == conn) {
-            return self.reached();
+        self.asked_no_more(conn);
+        if let Some((work, host)) = self.reaching.take_if(|(work, _)| work.id == conn) {
+            return match work.came() {
+                Some(Ok(())) => self.reached(host),
+                Some(Err(why)) => self.reach_failed(host, why),
+                None => self.reach_failed(host, "ssh ended".into()),
+            };
         }
-        if self.try_ended(conn) || self.upload_ended(conn) || self.send_ended(conn) {
+        if self.try_ended(conn) || self.upload_ended(conn) || self.send_ended(conn) || self.far_ended(conn) {
             return;
         }
         if !self.conns.window.is(conn) && self.pane_of(conn).is_none() {
@@ -448,12 +452,17 @@ impl View {
     /// comes.
     pub(super) fn open_machine(&mut self, host: String) {
         match self.conns.reach(&host, &mut self.shared.out) {
-            Ok(id) => {
+            Ok(work) => {
+                // One reached before for another window is let go.
+                if let Some((before, _)) = self.reaching.take() {
+                    before.talk.cancel();
+                    self.asked_given_up(before.id);
+                }
                 match self.remote_dialog() {
                     Some(dialog) => dialog.reach = Some(Reach::Going(host.clone())),
                     None => self.tell((lang::t().reaching)(&host), Tone::Look, REACHING_FOR),
                 }
-                self.reaching = Some((id, host));
+                self.reaching = Some((work, host));
             }
             Err(err) => self.failed((lang::t().machine_failed)(&host, &err.to_string())),
         }
@@ -462,9 +471,7 @@ impl View {
 
     /// What the machine being reached said: why it could not be, on its row of the remote
     /// dialog while that is up, else on the window's line.
-    fn reach_failed(&mut self, notice: Notice) {
-        let Notice::Error(why) = notice else { return };
-        let Some((_, host)) = self.reaching.take() else { return };
+    fn reach_failed(&mut self, host: String, why: String) {
         match self.remote_dialog() {
             Some(dialog) => {
                 crate::window::error(&(lang::t().machine_failed)(&host, &why));
@@ -477,8 +484,7 @@ impl View {
 
     /// The machine being reached was, saying nothing: the window on it is opened, and the
     /// remote dialog goes.
-    fn reached(&mut self) {
-        let Some((_, host)) = self.reaching.take() else { return };
+    fn reached(&mut self, host: String) {
         if self.shared.told.as_ref().is_some_and(|t| t.words == (lang::t().reaching)(&host)) {
             self.shared.told = None;
         }

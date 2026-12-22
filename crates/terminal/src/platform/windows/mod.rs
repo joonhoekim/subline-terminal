@@ -751,8 +751,13 @@ fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LR
         .map(|()| 0),
         WM_SIZE if wparam as u32 != SIZE_MINIMIZED => {
             let client = ((lparam & 0xffff) as u32, ((lparam >> 16) & 0xffff) as u32);
-            with_app(|app| app.resized(client)).map(|()| 0)
+            with_app(|app| {
+                app.view.visible(true);
+                app.resized(client);
+            })
+            .map(|()| 0)
         }
+        WM_SIZE => with_app(|app| app.view.visible(false)).map(|()| 0),
         WM_DPICHANGED => {
             with_app(|app| app.set_dpi((wparam & 0xffff) as u32))?;
             // Safety: the rectangle Windows suggests, in the message.

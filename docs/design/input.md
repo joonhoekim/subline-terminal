@@ -183,6 +183,10 @@ It is done in this order.
 - When the program in front is `ssh` (or `mosh`, `mosh-client`), relative paths are not looked at. This is because the session's folder is this machine's and the text is another machine's.
 - Whether a path is absolute is judged by the platform's rules. On Windows the form `C:\…` is an absolute path.
 
+### Paths on another machine
+
+On a window on another machine the text is that machine's. What looks like a path is a link, and a press asks that machine for the file ([Sessions on another machine](remote.md#files-and-folders-there)).
+
 ## hints
 
 `hints` (default Ctrl+Shift+E, on macOS also Cmd+Shift+E) finds the spots that can be chosen on the screen that shows, puts labels on them and takes the keys.
