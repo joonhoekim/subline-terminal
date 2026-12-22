@@ -8,6 +8,8 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 
 | What | Now |
 | --- | --- |
+| Waiting for input in the Find window test | In `finding_goes_to_each_match_and_esc_stops`, the search returned four matches for `needle` before the final character of `needle-` arrived. Wait for both the query and the match count. |
+| Cancelling a queued command | After SIGTERM was sent to a `lock` process last seen waiting, it exited with status 143 but two test servers kept their ports open. Check cancellation just before and after acquisition with a runner that starts child processes. Make it clear whether the command started and which processes can outlive the lock. |
 | More image formats | Check SVG rendering with external resources disabled and bounded memory. Evaluate AVIF and HEIC decoders on each supported platform. Leave unsupported links available to the program. |
 | Image links in narrow panes | When there is no free space next to a link or below it, the link stays visible on its own. Explore a temporary preview on hover or long press without changing the program's grid. A label alone needs the program to supply the destination through OSC 8. |
 | Image previews behind a multiplexer | Some programs check the graphics protocol in `TERM_PROGRAM` without querying the terminal. Direct sessions and slc can display the preview. Check whether the program can place, move and remove pictures inside one pane before advertising the same capability through a multiplexer. |
@@ -52,6 +54,8 @@ Change drawing and layout as each design needs. Choose the next experiment from 
 They are not decided, and are not implemented before they are.
 
 A program can report several tasks in one session. The daemon drops [OSC 7501](design/status.md#osc-7501) reports with an `id`, so a client can only list agents with separate sessions. It could expose these tasks under their session and keep the session’s own status and input unchanged.
+
+A user may prefer to delegate through `slc task` in slc and open a neighbouring pane in a terminal window. Both can show the same session. Consider how a program in that session could read the user's preference and keep using the same method for work in progress as windows open and close.
 
 An optional workspace window could reuse the terminal's themes, input and panes. Each worktree would keep its own tabs for terminal layouts, files and diffs. A session tree can span worktrees, so switching worktrees would restore the selected tab and focus independently of the session hierarchy. The ordinary terminal window would keep its sidebar and have no tabs.
 
