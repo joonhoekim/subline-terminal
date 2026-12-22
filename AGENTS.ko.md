@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | `crates/proto` | — | 데몬과 클라이언트가 맞춰야 하는 것. 프로토콜(메시지와 `VERSION`, 버전이 다른 둘이 함께 쓰는 메시지, 길이를 앞에 붙인 postcard 프레임, 넘기는 배치의 형식, 그림 칸의 표시), 소켓 경로, 클라이언트의 연결(데몬에 붙기·띄우기·핫 리스타트 요청), 다른 기계의 데몬에 ssh로 붙기(중계, `proxy`), 세션에 주는 환경, 명령 줄을 낱말로 읽고 프로그램을 PATH에서 찾는 규칙, 화면의 링크·주소·파일 경로 찾기(`links.rs`), 세션 이름 후보, 셸 연동 스크립트 |
 | `crates/daemon` | `subline-terminald` | 세션을 소유한다. 아래 표 |
-| `crates/surface` | — (패키지 `subline-terminal-surface`) | 창과 렌더러에 독립적인 화면 조작. 키와 붙여넣기(`keys.rs`), 마우스 보고와 휠(`mouse.rs`), 선택과 복사(`selection.rs`), 스크롤 물리와 기록 위치, 세로 스크롤바 계산(`scroll.rs`), 그림 셀 좌표(`picture.rs`), 결합 글자와 조판(`glyphs.rs`, `font.rs`), 팔레트(`palette.rs`), 셀 도형과 장식(`boxes.rs`, `decoration.rs`) |
+| `crates/surface` | — (패키지 `subline-terminal-surface`) | 창과 렌더러에 독립적인 화면 조작. 키와 붙여넣기(`keys.rs`), 마우스 보고와 휠(`mouse.rs`), 붙여넣는 글에서 보이지 않는 문자 빼기(`hidden.rs`), 선택과 복사(`selection.rs`), 스크롤 물리와 기록 위치, 세로 스크롤바 계산(`scroll.rs`), 그림 셀 좌표(`picture.rs`), 결합 글자와 조판(`glyphs.rs`, `font.rs`), 팔레트(`palette.rs`), 셀 도형과 장식(`boxes.rs`, `decoration.rs`) |
 | `crates/core` | — (패키지 `subline-terminal-core`) | 창에 의존하지 않는 core. 창 시스템과 OS의 크레이트를 쓰지 않는 라이브러리다. 아래 표 |
 | `crates/terminal` | `subline-terminal`, Windows의 `subline-terminalw` | 바이너리. `main.rs`는 명령 줄을 읽어 넘기기만 한다. 창을 열지 않는 명령은 `cli/`, 플랫폼마다의 창은 `platform/`. 아래 표 |
 | `crates/gateway` | `subline-terminal-gateway` | 휴대폰 브라우저의 페이지(`serve`, [설계](docs/design/web.ko.md)). `subline-terminal`의 명령을 불러 세션에 닿고, 데몬의 프로토콜은 쓰지 않는다. 서버(`server.rs`), 요청의 검사(`access.rs`), 기기와 링크(`store.rs`), 명령 실행(`terminal.rs`), 페이지(`page/`) |
@@ -31,10 +31,10 @@
 
 | 맡는 일 | 자리 |
 | --- | --- |
-| 세션(프로그램이 바뀌어도 그대로인 것)과 그 프로그램(PTY의 프로세스, 출력을 읽어 넣는 터미널, 입력하고 보내지 않은 글), 셸 띄우기, 스레드가 함께 쓰는 것의 잠금 | `session.rs`, `program.rs`, `draft.rs`, `shell.rs`, `ids.rs`, `sync.rs` |
+| 세션(프로그램이 바뀌어도 그대로인 것)과 그 프로그램(PTY의 프로세스, 출력을 읽어 넣는 터미널, 입력하고 보내지 않은 글, hook으로 알린 에이전트의 프로세스들), 셸 띄우기, 사용자가 돌아왔을 때 새 출력이 시작하는 자리, 메모리가 모자라 끝난 것 알아보기, 스레드가 함께 쓰는 것의 잠금 | `session.rs`, `program.rs`, `draft.rs`, `agent.rs`, `shell.rs`, `returning.rs`, `memory.rs`, `ids.rs`, `sync.rs` |
 | PTY, PTY를 읽어 `alacritty_terminal::Term`에 넣는 루프 | `pty.rs`, Windows는 `pty_windows.rs`, `event_loop.rs` |
 | 해석기가 버리는 것을 출력에서 알아보기(알림, 상태, 프롬프트), 질의의 답, 그림 | `output.rs`, `scan.rs`, `answers.rs`, `pictures/` |
-| 화면 자르기, 줄을 글로 읽기(프롬프트, 명령 이력, 마지막 줄들), 바이트로 붙은 클라이언트 | `screen.rs`, `text.rs`, `tap.rs` |
+| 화면 자르기, 줄을 글로 읽기(프롬프트, 명령 이력, 마지막 줄들), 히스토리에서 찾기, 바이트로 붙은 클라이언트 | `screen.rs`, `text.rs`, `find.rs`, `tap.rs` |
 | 클라이언트와 세션, 요청과 이벤트가 그것들에 하는 일, 옆에 띄우기와 창에 배치 묻기, 닫힌 창의 배치, 클라이언트가 쥔 잠금과 권한 요청 | `daemon/`, `server.rs`, `layouts.rs`, `locks.rs`, `permissions.rs` |
 | 핫 리스타트: 넘기는 상태의 형식과 exec, 터미널을 다시 그리는 바이트 | `hot_restart/`, `daemon/hot_restart.rs`, `dump.rs` |
 | 데몬 테스트(주제마다 파일 하나, 함께 쓰는 것은 `helpers.rs`) | `tests/sessions/` |
@@ -57,8 +57,8 @@
 
 | 맡는 일 | 자리 |
 | --- | --- |
-| 창을 열지 않는 명령: 세션을 만들고 읽고 끝내기, 상태(`ls --json`, `status`, `say`, `peers`, `wait`), 에이전트의 권한 요청에 답하기(`permissions`, `answer`), 에이전트 인계 메모(`msg`), `hook`, `skill`, `config`, `prompt`, tmux 호환, `attach --here`, 옆에 띄우기, `layout`, `remote`(다른 기계의 데몬에 ssh로) | `cli/` |
-| Wayland의 창(smithay-client-toolkit), GLES, text-input-v3, 클립보드, 포인터 모양, 터치패드 핀치, 분수 배율, 알림(D-Bus, `zbus`), 데스크톱의 앱으로 링크 열기 | `platform/linux/` |
+| 창을 열지 않는 명령: 세션을 만들고 읽고 끝내기, 상태(`ls --json`, `status`, `say`, `peers`, `wait`), 에이전트의 권한 요청에 답하기(`permissions`, `answer`), 에이전트 인계 메모(`msg`), `hook`, `skill`, `config`, `prompt`, tmux 호환, `attach --here`, 옆에 띄우기, `layout`, 열린 창(`windows`), `remote`(다른 기계의 데몬에 ssh로) | `cli/` |
+| Wayland의 창(smithay-client-toolkit), GLES, text-input-v3, 클립보드, 포인터 모양, 터치패드 핀치, 분수 배율, 알림과 데스크톱의 밝기 모드(D-Bus, `zbus`), 데스크톱의 앱으로 링크 열기 | `platform/linux/` |
 | AppKit의 창(objc2, 한 프로세스에 창 여럿), Metal, 입력기 클라이언트, 메뉴 막대, 알림 | `platform/macos/` |
 | macOS 호스트에 내장하는 터미널 뷰와 로컬 데몬 연결 | `lib.rs`, `platform/macos/{embedded,local}.rs` |
 | Win32의 창, Direct3D 11, IMM32, 클립보드, 정밀 터치패드 | `platform/windows/` |

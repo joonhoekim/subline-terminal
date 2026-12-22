@@ -144,6 +144,7 @@ impl Settings {
     fn hold(&mut self, doc: DocumentMut, config: config::Config) {
         self.theme = Theme::of(&doc, self.appearance);
         self.doc = doc;
+        self.clashes = config.keys.clashes();
         self.config = config;
     }
 

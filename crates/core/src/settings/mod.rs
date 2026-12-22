@@ -22,7 +22,7 @@ mod file;
 mod gallery;
 mod themes;
 
-use std::{cell::Cell, path::PathBuf};
+use std::{cell::Cell, collections::HashMap, path::PathBuf};
 
 use subline_terminal_proto::activity::{Motion, MotionStyle, TextEffect};
 use toml_edit::{DocumentMut, Item, Value};
@@ -74,6 +74,8 @@ pub(crate) enum Group {
     Start,
     Programs,
     Colors,
+    /// The text on the screen, the cursor, the wheel, selecting and pasting.
+    Terminal,
     Window,
     Prompt,
     Agents,
@@ -99,7 +101,8 @@ const APPEARANCE: &[&str] = &[
 ];
 
 impl Group {
-    const ALL: [Self; 9] = [Self::Appearance, Self::Start, Self::Programs, Self::Colors, Self::Window, Self::Prompt, Self::Agents, Self::Language, Self::Keys];
+    const ALL: [Self; 10] =
+        [Self::Appearance, Self::Start, Self::Programs, Self::Colors, Self::Terminal, Self::Window, Self::Prompt, Self::Agents, Self::Language, Self::Keys];
 
     /// The group the setting at `key` is listed in, by the table it is in.
     fn of(key: &str) -> Self {
@@ -109,7 +112,8 @@ impl Group {
         match key.split('.').next() {
             Some("keys") => Self::Keys,
             Some("colors") => Self::Colors,
-            Some("window" | "wrap" | "sessions" | "hints" | "panes") => Self::Window,
+            Some("text" | "cursor" | "wrap" | "scroll" | "selection" | "links" | "hints" | "input" | "paste") => Self::Terminal,
+            Some("window" | "sessions" | "panes") => Self::Window,
             Some("prompt") => Self::Prompt,
             Some("agents") => Self::Agents,
             Some("language") => Self::Language,
@@ -125,6 +129,7 @@ impl Group {
             Self::Programs => t().group_programs,
             Self::Appearance => t().group_appearance,
             Self::Colors => t().group_colors,
+            Self::Terminal => t().group_terminal,
             Self::Window => t().group_window,
             Self::Prompt => t().group_prompt,
             Self::Agents => t().group_agents,
@@ -230,6 +235,8 @@ pub(crate) enum Hit {
     Value(usize),
     Step(usize, i32),
     ClearSearch,
+    /// The keys that share a combination listed alone, or every setting again.
+    Clashes,
     /// A line of the list at the left.
     Section(Section),
     /// A colour of a palette's line: the entry, and which of its eight.
@@ -292,6 +299,10 @@ pub(crate) struct Settings {
     motion: Option<Motion>,
     motion_shown: Cell<bool>,
     entries: Vec<Entry>,
+    /// The keys' names in `[keys]` that share a combination, each with the others.
+    clashes: HashMap<&'static str, Vec<&'static str>>,
+    /// Those alone are listed, while there are any.
+    clashes_only: bool,
     query: String,
     /// Into the entries found.
     selected: usize,
@@ -380,11 +391,14 @@ impl Settings {
             Ok(doc) => (doc, None),
             Err(why) => (DocumentMut::default(), Some(why)),
         };
+        let config = config::Config::parse(&doc.to_string()).0;
         Self {
             path,
             theme: Theme::of(&doc, appearance),
             appearance,
-            config: config::Config::parse(&doc.to_string()).0,
+            clashes: config.keys.clashes(),
+            clashes_only: false,
+            config,
             motion: None,
             motion_shown: Cell::new(false),
             doc,
@@ -407,7 +421,7 @@ impl Settings {
     fn found(&self) -> Vec<usize> {
         let q = tui::query(&self.query);
         if q.is_empty() {
-            return (0..self.entries.len()).collect();
+            return (0..self.entries.len()).filter(|&i| !self.only_clashes() || self.clash(&self.entries[i]).is_some()).collect();
         }
         let term = self.query.trim();
         if term.contains('.')
@@ -438,6 +452,26 @@ impl Settings {
             .collect();
         found.sort_by_key(|&(s, i)| (-s, i));
         found.into_iter().map(|(_, i)| i).collect()
+    }
+
+    /// The names in `[keys]` of the others that share a combination with the key `e` is.
+    fn clash(&self, e: &Entry) -> Option<&[&'static str]> {
+        self.clashes.get(e.key.strip_prefix("keys.")?).map(Vec::as_slice)
+    }
+
+    /// Only the keys that share a combination are listed: until none does.
+    fn only_clashes(&self) -> bool {
+        self.clashes_only && !self.clashes.is_empty() && self.query.is_empty()
+    }
+
+    /// The keys that share a combination listed alone, the one chosen kept, or every setting.
+    fn toggle_clashes(&mut self) {
+        let now = self.found().get(self.selected).copied();
+        self.query.clear();
+        self.clashes_only = !self.clashes_only && !self.clashes.is_empty();
+        self.selected = self.found().iter().position(|i| Some(*i) == now).unwrap_or(0);
+        self.turned.follows = true;
+        self.line_error = None;
     }
 
     fn chosen(&self) -> Option<&Entry> {
@@ -533,6 +567,7 @@ impl Settings {
     /// The first entry of `section` chosen, out of a search.
     fn go_to(&mut self, section: Section) {
         self.query.clear();
+        self.clashes_only = false;
         self.selected = self.found().iter().position(|&i| section.holds(&self.entries[i])).unwrap_or(0);
         (self.editing, self.recording, self.line_error) = (None, false, None);
         self.turned.follows = true;
@@ -712,6 +747,10 @@ impl Settings {
                 self.clear_search();
                 None
             }
+            Hit::Clashes => {
+                self.toggle_clashes();
+                None
+            }
             Hit::Section(section) => {
                 self.go_to(section);
                 None
@@ -802,6 +841,10 @@ impl Settings {
         match self.keymap.local(Place::Settings, sym, m) {
             Some(Local::SettingsDefault) => return self.default(),
             Some(Local::SettingsOff) => return self.off(),
+            Some(Local::SettingsClashes) => {
+                self.toggle_clashes();
+                return None;
+            }
             _ => {}
         }
         match sym {
@@ -813,6 +856,7 @@ impl Settings {
             Keysym::Right => return self.nudge(1),
             Keysym::Return | Keysym::KP_Enter => return self.edit(),
             Keysym::Escape if !self.query.is_empty() => self.clear_search(),
+            Keysym::Escape if self.only_clashes() => self.toggle_clashes(),
             Keysym::Escape => return Some(Done::Close),
             Keysym::BackSpace => {
                 self.query.pop();
@@ -992,6 +1036,34 @@ mod tests {
         assert!(std::fs::read_to_string(&path).unwrap().contains("find = []"));
         key(&mut s, Keysym::Delete, None, Modifiers::default());
         assert!(!std::fs::read_to_string(&path).unwrap().contains("find ="), "Delete: the default back");
+    }
+
+    #[test]
+    fn keys_that_share_a_combination_are_marked_and_listed_alone_until_none_does() {
+        let (mut s, _) = page("[keys]\nhints = \"Ctrl+Shift+F\"\n");
+        choose(&mut s, "keys.find");
+        let shown = |s: &Settings, cols| {
+            let mut c = Canvas::<Hit>::new(cols, 30);
+            s.draw(&mut c, 3);
+            c.cells.chunks(cols).map(|row| row.iter().map(|cell| cell.c).collect::<String>() + "\n").collect::<String>()
+        };
+        for cols in [60, 120] {
+            assert!(shown(&s, cols).contains("⚠ keys.hints"), "{cols}: {}", shown(&s, cols));
+        }
+        let ctrl = Modifiers { ctrl: true, ..Default::default() };
+        key(&mut s, Keysym::k, Some("\u{b}"), ctrl);
+        let listed = |s: &Settings| s.found().iter().map(|&i| s.entries[i].key.clone()).collect::<Vec<_>>();
+        let mut both = listed(&s);
+        both.sort();
+        assert_eq!(both, ["keys.find", "keys.hints"]);
+        assert_eq!(s.chosen().unwrap().key, "keys.find", "the one chosen stays");
+        assert!(shown(&s, 120).contains("hints") && shown(&s, 120).contains("find"), "whatever category it is in");
+        key(&mut s, Keysym::Escape, None, Modifiers::default());
+        assert_eq!(listed(&s).len(), s.entries.len());
+        s.act(Hit::Clashes);
+        key(&mut s, Keysym::x, Some("\u{18}"), ctrl);
+        assert_eq!(listed(&s).len(), s.entries.len(), "one turned off, and none shares");
+        assert!(!shown(&s, 120).contains('⚠'));
     }
 
     /// The colour at `wanted` typed anew.

@@ -1,6 +1,8 @@
 //! What the terminal does with keys of its own, and the key combinations that do it: the
 //! defaults, changed or turned off in `[keys]`.
 
+use std::collections::HashMap;
+
 use crate::keys::{Keysym, Modifiers};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +84,12 @@ pub enum Action {
     Help,
     MoveSessionUp,
     MoveSessionDown,
+    ResetTerminal,
+    MuteSession,
+    CopySessionName,
+    CopySessionId,
+    CopyContext,
+    NewOutput,
 }
 
 impl Action {
@@ -130,6 +138,7 @@ pub(crate) enum Local {
     SettingsSessions,
     SettingsThemeCopy,
     SettingsThemeRename,
+    SettingsClashes,
     SettingsColorUp,
     SettingsColorDown,
     SettingsColorLess,
@@ -140,6 +149,8 @@ pub(crate) enum Local {
     HistoryInsert,
     FindOlder,
     FindNewer,
+    FindRegex,
+    FindCase,
     ResizeLeft,
     ResizeRight,
     ResizeUp,
@@ -175,10 +186,11 @@ impl Local {
             | Local::SettingsAllFonts
             | Local::SettingsSessions
             | Local::SettingsThemeCopy
-            | Local::SettingsThemeRename => Place::Settings,
+            | Local::SettingsThemeRename
+            | Local::SettingsClashes => Place::Settings,
             Local::SettingsColorUp | Local::SettingsColorDown | Local::SettingsColorLess | Local::SettingsColorMore => Place::Color,
             Local::HistoryCopy | Local::HistoryCopyCommand | Local::HistoryCopyBoth | Local::HistoryInsert => Place::History,
-            Local::FindOlder | Local::FindNewer => Place::Find,
+            Local::FindOlder | Local::FindNewer | Local::FindRegex | Local::FindCase => Place::Find,
             Local::ResizeLeft
             | Local::ResizeRight
             | Local::ResizeUp
@@ -240,7 +252,9 @@ impl Action {
         use Action::*;
         match self {
             NewWindow | SelectMode | SendSelection | ToggleWrap | ClearHistory | Find | OpenScrollback | EndSession | RenameSession | MoveSessionUp
-            | MoveSessionDown | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow => true,
+            | MoveSessionDown | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow | ResetTerminal | MuteSession | CopyContext => {
+                true
+            }
             _ => matches!(self.category(), Category::History | Category::Line),
         }
     }
@@ -249,12 +263,13 @@ impl Action {
         use Action::*;
         match self {
             NewSession | Sessions | NextSession | PreviousSession | GoTo(_) | LastSession | NextWaiting | RenameSession | EndSession | MoveSessionUp
-            | MoveSessionDown | Sidebar => Category::Sessions,
+            | MoveSessionDown | Sidebar | MuteSession | CopySessionName | CopySessionId => Category::Sessions,
             Split | SplitRight | SplitDown | SplitLeft | SplitUp | FocusLeft | FocusRight | FocusUp | FocusDown | NextPane | PreviousPane | PromotePane
             | MovePaneLeft | MovePaneRight | MovePaneUp | MovePaneDown | ResizePanes | EqualizePanes | RetilePanes | ArrangePanes | TransposePanes
             | ZoomPane | FoldPane | FoldPanes | ViewPanes | ClosePane | PaneToWindow => Category::Panes,
-            ScrollPageUp | ScrollPageDown | ScrollTop | ScrollBottom | ToggleWrap | ClearHistory | Find | Hints | OpenScrollback => Category::Screen,
-            Copy | CopyWithoutIndent | SendSelection | Paste | SelectAll | SelectMode => Category::Selection,
+            ScrollPageUp | ScrollPageDown | ScrollTop | ScrollBottom | ToggleWrap | ClearHistory | Find | Hints | OpenScrollback | NewOutput
+            | ResetTerminal => Category::Screen,
+            Copy | CopyWithoutIndent | CopyContext | SendSelection | Paste | SelectAll | SelectMode => Category::Selection,
             History | PreviousCommand | NextCommand | CopyOutput | OpenOutput => Category::History,
             LineStart | LineEnd | WordBack | WordForward | DeleteToLineStart | DeleteToLineEnd | DeleteWordForward => Category::Line,
             NewWindow | CloseWindow | FontBigger | FontSmaller | FontReset | Palette | Remote | OpenConfig | Help => Category::Window,
@@ -329,6 +344,12 @@ pub(crate) const LOCALS: &[Binding<Local>] = &[
         &["Ctrl+Enter"],
     ),
     Binding::new(
+        Local::SettingsClashes,
+        "settings-conflicts",
+        "In the settings: lists only the keys that share a combination with another, or every setting again",
+        &["Ctrl+K"],
+    ),
+    Binding::new(
         Local::SettingsDefault,
         "settings-default",
         "In the settings: puts the default back; in their color themes, removes the theme chosen, one of your own, pressed twice",
@@ -385,6 +406,13 @@ pub(crate) const LOCALS: &[Binding<Local>] = &[
     ),
     Binding::new(Local::FindOlder, "find-older", "While finding: goes to the match before, the older", &["Enter"]),
     Binding::new(Local::FindNewer, "find-newer", "While finding: goes to the match after, the newer", &["Shift+Enter"]),
+    Binding::new(Local::FindRegex, "find-regex", "While finding: takes what is typed for a regular expression, or for words again", &["Ctrl+R"]),
+    Binding::new(
+        Local::FindCase,
+        "find-case",
+        "While finding: matches the case as typed, or either case again where only small letters are typed",
+        &["Ctrl+S"],
+    ),
     Binding::new(
         Local::ResizeLeft,
         "resize-left",
@@ -448,6 +476,10 @@ const MOVE_SESSION_DOWN: &str = "Moves it a place down";
 const HELP: &str = "Shows what the terminal is and its keys over the window";
 const PANE_TO_WINDOW: &str = "Shows the focused pane's session in a new window and closes the pane";
 
+const COPY_CONTEXT: &str = "Copies the last 200 rows of the history and the screen as plain text, wrapped lines whole";
+const RESET_TERMINAL: &str = "Puts the terminal's modes back after a program ended without doing so: the mouse and the keys are the shell's again, the main screen and the cursor show. The history and what runs stay";
+const MUTE_SESSION: &str = "Stops the notifications, bells and states of the session shown and of those under it in the list, or lets them through again. The list goes on showing them";
+
 /// Each action's name in `[keys]`, what it does, and its keys unless the file says. The menu bar
 /// tags its items by the place of their row.
 #[cfg(target_os = "macos")]
@@ -499,6 +531,12 @@ const ROWS: &[Binding<Action>] = &[
     Binding::new(Action::LastSession, "last-session", "Shows the session this window showed before here; again, back", &[]),
     Binding::new(Action::OpenOutput, "open-output", "Opens the output of the last command shown in open.file's program, written to a file (in the command history, the output of the command chosen)", &["Ctrl+Shift+O"]),
     Binding::new(Action::OpenScrollback, "open-scrollback", "Opens the whole history and the screen in open.file's program, written to a file", &[]),
+    Binding::new(Action::NewOutput, "new-output", "Scrolls to where the output that came while you were away begins, until you type", &[]),
+    Binding::new(Action::CopyContext, "copy-context", COPY_CONTEXT, &[]),
+    Binding::new(Action::ResetTerminal, "reset-terminal", RESET_TERMINAL, &[]),
+    Binding::new(Action::MuteSession, "mute-session", MUTE_SESSION, &[]),
+    Binding::new(Action::CopySessionName, "copy-session-name", "Copies the name of the session shown", &[]),
+    Binding::new(Action::CopySessionId, "copy-session-id", "Copies the number of the session shown as the commands take it (#12), which stays when it is renamed", &[]),
     Binding::new(Action::Hints, "hints", "Labels every link, path of a file and git hash on the screen with a letter or two: typing them opens the link or file and copies the hash, with Shift copies whichever; any other key stops", &["Ctrl+Shift+E"]).cmd(&["Cmd+Shift+E"]),
     Binding::new(Action::SelectMode, "select-mode", "Selects with the keys: a cursor moves over the screen and the history as vi does (h j k l, w b e, 0 ^ $, g G, H M L, Ctrl+U Ctrl+D), v selects by characters and V by lines, o goes to the other end, y or Enter copies, Esc ends", &["Ctrl+Shift+Space"]),
     Binding::new(Action::Split, "split", SPLIT, &["Ctrl+Shift+D"]),
@@ -693,6 +731,12 @@ impl Combo {
         SHIFTED.iter().find(|(plain, _)| *plain == key).map(|(_, shifted)| *shifted)
     }
 
+    /// Whether one press may be both.
+    fn overlaps(&self, other: &Self) -> bool {
+        let held = |c: &Self| Modifiers { ctrl: c.ctrl, shift: c.shift, alt: c.alt, logo: c.logo, ..Default::default() };
+        self.matches(other.key, &held(other)) || other.matches(self.key, &held(self))
+    }
+
     pub(crate) fn matches(&self, sym: Keysym, m: &Modifiers) -> bool {
         if (self.ctrl, self.shift, self.alt, self.logo) != (m.ctrl, m.shift, m.alt, m.logo) {
             return false;
@@ -771,6 +815,42 @@ impl Keymap {
         self.locals.iter().find(|(c, l)| l.place() == place && c.matches(sym, m)).map(|(_, l)| *l)
     }
 
+    /// The names in `[keys]` that share a combination with another where both are listened to,
+    /// each with those others: of two only one is done. A screen's own key meets the actions
+    /// and the keys of its screen; while the panes are resized no action is listened to. A pair
+    /// the default keys share is meant to: the screen's own key goes first there.
+    pub(crate) fn clashes(&self) -> HashMap<&'static str, Vec<&'static str>> {
+        let meant = Self::default().shared();
+        let mut out: HashMap<&'static str, Vec<&'static str>> = HashMap::new();
+        for pair in self.shared().into_iter().filter(|pair| !meant.contains(pair)) {
+            let (_, name, other) = pair;
+            for (of, with) in [(name, other), (other, name)] {
+                let all = out.entry(of).or_default();
+                if !all.contains(&with) {
+                    all.push(with);
+                }
+            }
+        }
+        out
+    }
+
+    /// The pairs of names that share a combination, each with the first one's.
+    fn shared(&self) -> Vec<(Combo, &'static str, &'static str)> {
+        let actions = ACTIONS.iter().flat_map(|b| self.actions.iter().filter(|(_, a)| *a == b.action).map(|(c, _)| (*c, b.name, None)));
+        let locals = LOCALS.iter().flat_map(|b| self.locals.iter().filter(|(_, l)| *l == b.action).map(|(c, l)| (*c, b.name, Some(l.place()))));
+        let all: Vec<(Combo, &'static str, Option<Place>)> = actions.chain(locals).collect();
+        let meet = |a: Option<Place>, b: Option<Place>| match (a, b) {
+            (None, place) | (place, None) => place != Some(Place::Resize),
+            (a, b) => a == b,
+        };
+        let mut out = Vec::new();
+        for (i, (combo, name, place)) in all.iter().enumerate() {
+            let shares = all[i + 1..].iter().filter(|(other, other_name, at)| name != other_name && meet(*place, *at) && combo.overlaps(other));
+            out.extend(shares.map(|(_, other_name, _)| (*combo, *name, *other_name)));
+        }
+        out
+    }
+
     /// The combinations that do `action`, first the one the screens show.
     pub fn combos(&self, action: Action) -> impl Iterator<Item = &Combo> {
         self.actions.iter().filter(move |(_, a)| *a == action).map(|(c, _)| c)
@@ -802,6 +882,28 @@ mod tests {
 
     fn mods(ctrl: bool, shift: bool) -> Modifiers {
         Modifiers { ctrl, shift, ..Default::default() }
+    }
+
+    #[test]
+    fn keys_that_share_a_combination_where_both_are_listened_to_are_told() {
+        let mut k = Keymap::default();
+        assert_eq!(k.clashes(), HashMap::new(), "none as they come");
+        let combo = |text| vec![Combo::parse(text).unwrap()];
+        k.set(Action::Hints, combo("Ctrl+Shift+f"));
+        k.set(Action::SplitUp, combo("Ctrl++"));
+        let clashes = k.clashes();
+        assert_eq!((&clashes["hints"], &clashes["find"]), (&vec!["find"], &vec!["hints"]), "whatever the letter's case");
+        assert_eq!(clashes["split-up"], ["font-bigger"]);
+        let mut k = Keymap::default();
+        k.set_local(Local::ListRename, combo("Ctrl+N"));
+        k.set_local(Local::HistoryCopy, combo("Ctrl+N"));
+        assert_eq!(k.clashes(), HashMap::from([("list-new", vec!["list-rename"]), ("list-rename", vec!["list-new"])]), "not on another screen");
+        k = Keymap::default();
+        k.set(Action::Hints, combo("Ctrl+Left"));
+        assert_eq!(k.clashes(), HashMap::new(), "resizing listens to no action");
+        k.set(Action::Hints, combo("Ctrl+Tab"));
+        assert_eq!(k.clashes()["hints"], ["next-session", "settings-sessions"], "with both of a pair that is meant to share");
+        assert_eq!(k.clashes()["next-session"], ["hints"]);
     }
 
     #[cfg(target_os = "macos")]

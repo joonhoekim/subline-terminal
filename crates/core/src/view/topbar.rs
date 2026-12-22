@@ -205,7 +205,10 @@ impl View {
             (Some(program), Some(far)) => Some(format!("{program} {far}")),
             (program, far) => program.or(far),
         };
-        let ended = pane.ended.or(info.and_then(|i| i.ended)).map(|exit| (lang::t().ended_bar)(exit.code));
+        let ended = pane.ended.or(info.and_then(|i| i.ended)).map(|exit| {
+            let words = (lang::t().ended_bar)(exit.code);
+            if info.is_some_and(|i| i.out_of_memory) { format!("{words} · {}", lang::t().out_of_memory) } else { words }
+        });
         let alone = (self.alone() && self.titled().is_none()).then(|| {
             let order = self.panes.tree.panes();
             (lang::t().alone_mark)(order.iter().position(|p| *p == self.panes.focus).unwrap_or_default() + 1, order.len())

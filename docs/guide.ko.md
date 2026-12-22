@@ -76,6 +76,8 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 세션 끝내기 | `subline-terminal kill NAME` |
 | 한 git 작업 트리의 세션을 모두 끝내기 (세션의 폴더나 알린 일하는 폴더가 PATH가 든 작업 트리 안인 것, 끝낸 이름을 찍는다) | `subline-terminal kill --tree PATH` |
 | 세션의 이름 바꾸기 (다른 세션의 이름이면 거절한다) | `subline-terminal rename NAME NEW` |
+| 세션과 그 아래 세션의 알림 끄기, 다시 켜기 | `subline-terminal mute NAME`, `subline-terminal unmute NAME` |
+| 열린 창 보기 (번호, 포커스가 있으면 `focused`, 보이는 세션을 탭으로 나눠), 한 창을 앞으로 가져오기(1초 안에 데스크톱이 포커스를 주지 않으면 실패) | `subline-terminal windows [--json]`, `subline-terminal windows front NUMBER` |
 | 어느 세션에도 없는 이름 얻기 (COUNT개, 없으면 하나. 한 줄에 하나씩) | `subline-terminal names [COUNT]` |
 | 세션에 글 보내기 (`--file`이면 파일의 글, `--enter`면 Enter까지, `--mark`면 `wait --since`가 받는 시각을 찍는다) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter] [--mark] [--no-wait]` |
 | 세션에 키 하나 보내기 | `subline-terminal send NAME --key KEY` |
@@ -318,6 +320,12 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 
 끝난 명령 알림: 셸의 명령이 `notify.command_after`초(기본 30, 0이면 끔)보다 오래 걸려 끝나면, 창에 포커스가 없거나 그 세션이 포커스된 pane의 것이 아닐 때 알림을 띄운다(세션 이름, 명령, 종료 코드, 걸린 시간). 셸 연동이 있는 세션에서만 된다.
 
+알림 끄기: 사이드바에서 세션을 오른쪽 버튼으로 눌러 [알림 끄기], command palette의 `mute-session`(포커스된 pane의 세션), 또는 `subline-terminal mute NAME`. 그 세션과 그 아래 세션이 벨, 알림, 상태, 끝난 명령을 알리지 않고 휴대폰으로도 보내지 않는다. 그 세션들이 기다리는 질문도, 권한 요청도 알리지 않고 사이드바와 목록에만 보인다. 사이드바에는 상태와 벨 표시가 그대로 보이고, 끈 세션의 행에는 안 본 출력 표시 자리에 `⊘`가 붙는다. 세션 안에서 `push`를 직접 부른 메시지는 간다. 데몬이 기억하므로 창을 닫아도, 데몬을 새 버전으로 바꿔도 그대로다.
+
+메모리 부족: 메모리가 모자라 커널이 세션의 프로그램을 끝내면 창의 줄에 30초 동안 그렇다고 보이고, 그 세션을 보이던 창은 알림도 띄운다. `ls`에는 `ended (out of memory)`로, `ls --json`에는 `out_of_memory`로 남는다. Linux(cgroup v2)에서만 알고, 세션을 시작한 프로그램이 직접 끝난 때만 안다. 셸 안에서 돌던 명령만 끝난 것은 셸이 알린다.
+
+데몬이 답하지 않을 때: 창이 데몬에 붙어 있는데 10초 넘게 답이 없으면 창의 줄에 알린다. 답이 오면 사라진다. 바쁜 데몬은 화면을 보내고 있으므로 알리지 않는다.
+
 알림을 누르면 그 세션을 보이는 창이 앞으로 오고, 보이는 창이 없으면 새 창이 그 세션을 연다(Linux와 macOS).
 
 세션 상태 알림: 세션이 답을 기다리게 되거나, 일을 마치거나, 오류로 멈추면 알림을 띄운다(세션 이름, 상태, 걸린 시간, 프로그램이 준 메모). 그 세션을 보고 있으면 띄우지 않고, 프로그램이 그 순간에 직접 알림을 보냈으면 다시 알리지 않는다.
@@ -370,15 +378,23 @@ bracketed paste를 켠 셸이나 대화 프로그램의 입력란에서 Shift+En
 
 스크롤은 픽셀 단위이고 관성이 있다. 두 손가락으로 핀치하면 글자 크기가 아니라 보기만 확대한다(핀치 확대. 열 × 행은 그대로).
 
-선택: 마우스로 끌면 글자, 두 번 누르면 낱말, 세 번 누르면 행 단위다. 손가락은 길게 눌러 끈다. 고른 글은 주 선택(primary)이 되고 가운데 클릭이 그것을 붙인다. Ctrl+Insert·Shift+Insert도 복사·붙여넣기이고, Ctrl+Shift+A는 화면 전체를 고른다. 오른쪽 버튼(손가락은 길게 눌렀다 놓기)은 그 자리에 [링크 열기](링크 위일 때)·[복사](고른 것이 있을 때)·[들여쓰기 없이 복사](고른 행들에 공통 들여쓰기가 있을 때. command palette의 `copy-without-indent`도 같다)·[세션에 보내기…](고른 것이 있을 때)·[붙여넣기]·[새 창]·[새 pane]·[오른쪽에 나누기]·[아래에 나누기]가 든 메뉴를 띄운다. pane이 둘 이상이면 [master로](auto와 master stack에서)·[한 pane만 보기](또는 [모든 pane 보기])·[pane 닫기]도 든다. 다른 곳을 누르거나 키를 치거나 휠을 굴리면 닫힌다.
+선택: 마우스로 끌면 글자, 두 번 누르면 낱말, 세 번 누르면 행 단위다. 손가락은 길게 눌러 끈다. 고른 글은 주 선택(primary)이 되고 가운데 클릭이 그것을 붙인다. `selection.copy = true`면 버튼을 놓을 때 클립보드에도 복사한다. 아무것도 고르지 않은 클릭과 빈 칸만 고른 것은 클립보드를 바꾸지 않는다. Ctrl+Insert·Shift+Insert도 복사·붙여넣기이고, Ctrl+Shift+A는 화면 전체를 고른다. 오른쪽 버튼(손가락은 길게 눌렀다 놓기)은 그 자리에 [링크 열기]·[링크 복사]나 [경로 복사](링크 위일 때)·[복사](고른 것이 있을 때)·[들여쓰기 없이 복사](고른 행들에 공통 들여쓰기가 있을 때. command palette의 `copy-without-indent`도 같다)·[세션에 보내기…](고른 것이 있을 때)·[붙여넣기]·[새 창]·[새 pane]·[오른쪽에 나누기]·[아래에 나누기]가 든 메뉴를 띄운다. pane이 둘 이상이면 [master로](auto와 master stack에서)·[한 pane만 보기](또는 [모든 pane 보기])·[pane 닫기]도 든다. 다른 곳을 누르거나 키를 치거나 휠을 굴리면 닫힌다.
+
+세션 복사: 사이드바에서 세션을 오른쪽 버튼으로 누르면 [이름 복사]와 [번호 복사]가 있다. 번호는 명령이 받는 `#N`으로 복사한다. command palette에서는 `copy-session-name`과 `copy-session-id`다. `copy-context`는 포커스된 pane의 마지막 200행을 한 번에 복사한다. 접힌 줄은 한 줄로 잇고 앞뒤의 빈 행은 뺀다.
+
+붙여넣기: 붙여넣는 글에서 보이지 않는 문자를 빼고, 몇 개를 뺐는지 창의 줄에 알린다. 폭이 없는 공백, 글의 방향을 바꾸는 문자, 태그 문자가 그것이다. 이어 붙인 이모지와, 페르시아어나 힌디어처럼 이음 문자가 있어야 하는 글은 그대로다. `paste.strip_hidden = false`면 빼지 않는다.
+
+터미널 되돌리기: 프로그램이 비정상으로 끝나 마우스를 움직이면 글자가 찍히거나 키가 이상하게 들어가면 command palette의 `reset-terminal`을 쓴다. 프로그램이 켜 둔 마우스·키보드 모드, 전체 화면, 글자 속성을 되돌리고 화면의 글과 스크롤백은 그대로 둔다. 도는 프로그램에는 아무것도 보내지 않는다.
 
 고른 글을 세션에 보내기: 오른쪽 버튼 메뉴의 [세션에 보내기…], command palette의 `send-selection`(기본 키는 없다), 키보드로 선택하는 중의 `s`는 세션을 고르도록 사이드바에 키를 준다. 방향키나 검색으로 찾고 Enter나 누르기로 보낸다. Esc는 그만둔다. 글은 어느 세션의 것인지와 함께 인용으로 붙고 Enter는 치지 않는다. 이어서 창이 그 세션을 보여 주므로 무엇을 할지 덧붙이면 된다. 답을 기다리는 세션, bracketed paste를 켜지 않은 세션, slc가 도는 세션에는 붙이지 않고 까닭을 문맥 줄에 알린다. slc 안에서는 slc의 `H`가 이 일을 한다.
 
 slc의 맨 윗줄에서 Shift를 누른 채 왼쪽 버튼을 클릭하면 slc에 Shift가 전달되어 탭 구간을 선택할 수 있다. 다른 줄에서는 평소처럼 터미널의 텍스트를 선택한다.
 
-스크롤: Shift+PageUp·PageDown은 한 화면씩, Shift+Home·End는 맨 위·맨 아래로 간다(전체 화면 프로그램에서는 프로그램에 간다). 위를 보는 동안 출력이 오면 오른쪽 아래에 "새 출력 ↓"이 뜬다. 스크롤하는 동안 오른쪽 가장자리에 스크롤바가 보이고(프롬프트와 찾은 곳에 눈금), 끌 수 있다.
+스크롤: Shift+PageUp·PageDown은 한 화면씩, Shift+Home·End는 맨 위·맨 아래로 간다(전체 화면 프로그램에서는 프로그램에 간다). 위를 보는 동안 출력이 오면 오른쪽 아래에 "새 출력 ↓"이 뜬다. 스크롤하는 동안 오른쪽 가장자리에 스크롤바가 보이고(프롬프트와 찾은 곳에 눈금), 끌 수 있다. 휠 한 칸에 움직이는 행은 `scroll.lines`(기본 3), 마우스를 받거나 전체 화면인 프로그램에 보내는 단계는 `scroll.program_lines`(기본 3)다.
 
-찾기는 히스토리와 화면 전체에서 행마다 찾는다. 찾는 말이 소문자뿐이면 대소문자를 가리지 않는다. 정규식은 아니다. 마지막 명령의 출력 복사는 출력이 화면을 넘어도 통째로 복사한다.
+새 출력의 시작: 세션을 보지 않는 동안 온 출력이 있으면, 돌아왔을 때 그 첫 행 위에 가는 선이 보인다. 화면보다 위에 있으면 command palette의 `new-output`이 그 자리로 간다. 스크롤바에도 눈금이 있다. 그 세션에 글을 치면 사라진다. `scroll.mark_new = false`면 긋지 않는다.
+
+찾기는 히스토리와 화면 전체에서 행마다 찾는다. 찾는 말이 소문자뿐이면 대소문자를 가리지 않는다. 찾는 동안 Ctrl+S는 대소문자를 늘 가리게, Ctrl+R은 찾는 말을 정규식으로 읽게 한다. 다시 누르면 돌아온다. 틀린 정규식이면 찾기 줄에 이유가 보인다. 찾는 데 너무 오래 걸리면 거기까지 찾은 것만 보이고 그렇다고 알린다. 마지막 명령의 출력 복사는 출력이 화면을 넘어도 통째로 복사한다.
 
 긴 줄을 편 동안(Ctrl+Shift+G)은 옆으로 스크롤한다: 손가락(처음 간 방향으로 축이 고정된다), Shift+휠, 가로 휠. 치는 동안은 커서를, 찾을 때는 찾은 곳을 따라간다. 옆으로 옮긴 동안 아래쪽에 가로 스크롤바가 보이고 끌 수 있다. `wrap = false`면 창이 편 채로 열린다. 프로그램이 스스로 나눠 찍은 줄과 전체 화면 프로그램은 펴지지 않고, 2000칸을 넘는 줄은 잘린다.
 
@@ -598,7 +614,7 @@ subline-terminal history work                 # 친 명령들
 - 셸이 종료 코드를 알리지 않은 줄은 성공으로 치지 않고 오류로 끝난다: 주석만 있는 줄처럼 아무것도 실행하지 않은 줄, 이전 버전의 연동이 붙은 채 떠 있는 셸의 줄이 그렇다. 새 세션의 셸에는 지금 버전의 연동이 붙는다.
 - 프롬프트는 셸 연동(OSC 133)이 알려 주므로, `exec`·`history`는 연동이 있는 셸(bash, PowerShell)의 세션에서만 된다. 연동이 없는 셸이면 `exec`는 5초 뒤 "shows no prompts"로 끝난다.
 - 그 세션에서 명령이 아직 돌고 있거나, 전체 화면 프로그램(vim, less)이 떠 있거나, 셸이 끝났으면 `exec`는 치지 않고 끝난다(친 글이 그 프로그램에 가기 때문이다). 사용자와 프로그램이 같은 세션에 동시에 치면 글이 섞이므로 세션을 나눈다.
-- 명령의 출력이 스크롤백(10000행)보다 길면 그 명령의 프롬프트가 밀려 나가 어떻게 끝났는지 알 수 없다. `exec`는 그렇다고 말하고 끝난다.
+- 명령의 출력이 스크롤백(`scroll.history`, 기본 10000행)보다 길면 그 명령의 프롬프트가 밀려 나가 어떻게 끝났는지 알 수 없다. `exec`는 그렇다고 말하고 끝난다.
 - `capture`는 줄 단위로 출력한다: 터미널이 여러 행으로 접은 긴 줄도 한 줄이고, `-n`은 그 줄을 센다. 세션이 좁아도 프로그램이 출력한 줄 그대로 읽힌다. `--rows`를 붙이면 화면의 행 그대로 출력하고 `-n`은 행을 센다.
 - `capture`·`history`·`exec`는 세션에 붙지 않는다: 창의 수도 세션 크기도 그대로다.
 
@@ -1026,7 +1042,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 
   macOS에서 Dock으로 띄운 앱의 `PATH`는 짧다: 찾지 못하는 프로그램은 전체 경로로 쓴다.
 - 색 테마: catppuccin-mocha(기본)·macchiato·frappe·latte, dracula, nord, gruvbox-dark·light, solarized-dark·light, tokyo-night·storm·day, one-dark·light, rose-pine·moon·dawn, everforest·light, kanagawa, nightfox, night-owl, ayu-dark·light, github-dark·light, material, 그리고 이 프로젝트가 만든 golden-tree-dark·light(숲의 초록 바탕에 금빛 글씨), paper·paper-dark(흰 종이, 검은 종이), newsprint·newsprint-dark(회색 신문지, 숯빛 신문지). 설정 파일 옆 `colors/NAME.toml`로 더한다.
-- OS의 밝기 모드 따르기: `colors.theme_light`·`colors.theme_dark`에 테마를 적으면 OS가 밝은 모드일 때와 어두운 모드일 때 그 테마를 쓰고, 모드가 바뀌면 열린 창이 곧 따른다. 적지 않은 쪽과 모드를 모를 때는 `colors.theme`이다. 모드를 읽는 것은 macOS와 Windows이고, Linux는 아직 읽지 않아 늘 `colors.theme`이다. 짝으로 쓸 만한 것: paper나 newsprint와 golden-tree-dark, golden-tree-light와 golden-tree-dark, catppuccin-latte와 catppuccin-mocha, solarized-light와 solarized-dark, github-light와 github-dark.
+- OS의 밝기 모드 따르기: `colors.theme_light`·`colors.theme_dark`에 테마를 적으면 OS가 밝은 모드일 때와 어두운 모드일 때 그 테마를 쓰고, 모드가 바뀌면 열린 창이 곧 따른다. 적지 않은 쪽과 모드를 모를 때는 `colors.theme`이다. Linux에서는 데스크톱 포털(xdg-desktop-portal)이 모드를 알린다. 포털이 없거나 선호가 없다고 답하면 `colors.theme`이다. 짝으로 쓸 만한 것: paper나 newsprint와 golden-tree-dark, golden-tree-light와 golden-tree-dark, catppuccin-latte와 catppuccin-mocha, solarized-light와 solarized-dark, github-light와 github-dark.
 
   ```toml
   [colors]
@@ -1041,7 +1057,8 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 - 색 테마 목록(colors.theme에서 Enter)에서 Ctrl+D는 고른 테마를 친 이름의 내 테마로 복사하고, Ctrl+R은 내 테마의 이름을 바꾸고, Ctrl+X·Delete(두 번)는 내 테마를 지운다. 쓰고 있는 테마의 이름을 바꾸면 설정 파일도 따르고, 지우면 바탕이 된 테마로 돌아간다. 실어 둔 테마는 복사만 된다.
 - 설정에서 값을 누르면 바로 편집한다. 숫자 옆의 −와 +로 한 단계씩 바꾼다. ▼는 목록이 열리는 항목이다. 목록에서 ●는 저장한 값, 세로선은 지금 살펴보는 후보다.
 - `gameboy`처럼 디자인 이름을 입력하면 관련 설정이 먼저 보인다. `ui.style`처럼 점이 들어간 키를 정확히 입력하면 그 항목만 보인다. Esc나 검색 줄의 ×로 검색을 지워도 고른 항목은 그대로다.
-- 설정 페이지가 넓으면(104칸~) 왼쪽에 묶음(모양·시작·프로그램·색·창·프롬프트·에이전트·언어·키)이 늘어서고 목록은 고른 묶음만 보인다. 키 묶음의 항목을 고르면 키 아래에 분류(세션·세션 목록·pane·화면과 스크롤·선택과 복사·명령 기록·줄 편집·창·설정 페이지)가 펴지고, 목록은 고른 분류만 보인다. Tab·Shift+Tab이 다음·이전 묶음으로 가고 키 묶음에서는 분류를 하나씩 거친다. 찾기는 전체에서 찾는다. 모양에서는 항목 이름과 값을 보여 주고 검색하면 파일의 키도 함께 표시한다. 아래 키 줄은 고른 줄에서 되는 것만 보이고, 오른쪽 위의 파일 경로를 누르면 설정 파일이 열린다.
+- 설정 페이지가 넓으면(104칸~) 왼쪽에 묶음(모양·시작·프로그램·색·텍스트와 마우스·창·프롬프트·에이전트·언어·키)이 늘어서고 목록은 고른 묶음만 보인다. 키 묶음의 항목을 고르면 키 아래에 분류(세션·세션 목록·pane·화면과 스크롤·선택과 복사·명령 기록·줄 편집·창·설정 페이지)가 펴지고, 목록은 고른 분류만 보인다. Tab·Shift+Tab이 다음·이전 묶음으로 가고 키 묶음에서는 분류를 하나씩 거친다. 찾기는 전체에서 찾는다. 모양에서는 항목 이름과 값을 보여 주고 검색하면 파일의 키도 함께 표시한다. 아래 키 줄은 고른 줄에서 되는 것만 보이고, 오른쪽 위의 파일 경로를 누르면 설정 파일이 열린다.
+- 두 동작이 같은 키를 쓰면 키 묶음의 그 항목에 겹치는 동작의 이름이 보인다. 겹치는 것이 있는 동안 설정 페이지 위의 단추나 Ctrl+K가 그 항목만 추려 보이고, 다시 누르면 모두 보인다.
 - 설정 페이지의 목록과 테마·글꼴 목록은 휠(트랙패드 두 손가락, 손가락 끌기)로 넘기고, 오른쪽 변의 스크롤바가 어디쯤인지 보인다. 고른 줄은 그대로 있고, 키를 누르면 고른 줄이 다시 보인다.
 - 설정 페이지에서 바꾸면 곧 파일에 쓴다. 파일의 주석과 순서는 그대로 둔다. 거절된 값은 친 그대로 남고 이유가 옆에 보인다. ←→는 숫자와 고르기를 바꾸고, Enter는 값을 치거나 누를 키를 받는다. 고를 것이 셋을 넘는 설정은 Enter로 목록을 열어 고른다.
 - 색 테마 목록에서 미리보기(Ctrl+P, 찾는 말이 비었으면 P)를 켜면 고르는 대로 창 전체가 그 테마의 색이 된다. 파일에는 쓰지 않는다. Enter는 그 테마를 쓰고, Esc나 목록을 나가면 원래 색으로 돌아간다. 창이 넓으면(100칸~) 목록 옆에 예시 패널(프롬프트, ls, git diff, 컴파일 오류, git log)이 붙는다.
@@ -1050,6 +1067,10 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 - 에디션의 글꼴은 별도로 준비한다. Classic은 D2Coding, Editorial과 Editorial Night는 Iosevka와 Baskerville, Workstation과 Gameboy는 NeoDunggeunmo, Workstation Day는 GalmuriMono11을 쓴다. Silence, Garden, Instrument는 본문에 Iosevka를, 제목에 각각 Helvetica Neue, Georgia, Avenir Next를 쓴다. 시스템에 설치하거나 `config.toml` 옆의 `fonts` 폴더에 글꼴 파일을 넣고 앱을 다시 연다. 없는 글꼴은 다른 글꼴로 표시한다.
 - 제목에 다른 글꼴을 쓰려면 `ui.font`에서 Enter를 누른다. 비례폭을 포함한 모든 글꼴이 보인다. Enter로 적용하고, 본문 글꼴로 돌아가려면 맨 위의 “터미널 그리드”를 고른다. `ui.scale`은 제목 크기의 배율이다. `editorial`과 `workstation` 사이드바에서는 스타일의 기본 크기를 기준으로 모든 글자를 조정한다.
 - `language`: `auto`(기본)는 `LC_ALL`, `LC_MESSAGES`, `LANG` 순으로 처음 있는 값을 본다(ko, ja, 그 밖은 영어). 설정의 설명(`config schema`)과 CLI의 말은 영어다.
+- 읽기 쉬운 색: `text.minimum_contrast`(1~21, 기본 1)를 올리면 글자와 바탕의 대비(WCAG)가 그보다 낮은 글자를 더 밝거나 어둡게 그린다. 보통 글은 4.5가 흔한 기준이다. 그림, 블록 문자, powerline 도형의 색은 바꾸지 않는다. 1이면 프로그램이 고른 색 그대로다.
+- 커서: `cursor.style`(`block`, `beam`, `underline`)과 `cursor.blink`는 프로그램이 모양을 고르지 않았을 때의 커서다. 편집기처럼 스스로 고른 프로그램의 것은 그대로다. `cursor.opacity`(0.1~1)는 어느 커서에나 든다.
+- 링크를 여는 클릭: `links.click`은 `ctrl`(기본, Ctrl+클릭), `plain`(그냥 클릭도. 마우스를 받는 프로그램에서는 Ctrl+클릭만), `menu`(오른쪽 버튼의 메뉴에서만)다.
+- 스크롤백의 크기: `scroll.history`(100~100000행, 기본 10000)는 세션마다 지니는 행 수다. 한 행은 칸마다 24바이트를 써서, 100칸 너비의 세션이 10000행을 채우면 24 MB, 100000행이면 240 MB다. 열린 세션에도 곧 든다. 줄여도 이미 지닌 행은 지우지 않고, 그만큼이 새 행으로 밀려날 때까지 늘리지 않는다.
 - 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다), `window.topbar`(상단바를 보일지, 기본 `true`), `wrap`(긴 줄을 다음 행으로 접을지, 기본 `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `push.away_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color`(위의 해당 절).
 
 ### 파일과 환경 변수

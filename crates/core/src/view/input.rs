@@ -154,7 +154,7 @@ impl View {
     /// A key while a paste is asked about: Enter pastes it, another lets it go; neither is
     /// typed.
     fn paste_answered(&mut self, event: &Key) {
-        if let Some(text) = self.pane_mut().pending_paste.take()
+        if let Some((text, _)) = self.pane_mut().pending_paste.take()
             && matches!(event.keysym, Keysym::Return | Keysym::KP_Enter)
         {
             self.paste_now(self.panes.focus, text);
@@ -206,6 +206,8 @@ impl View {
                 Action::Copy
                     | Action::Paste
                     | Action::SelectAll
+                    | Action::CopyContext
+                    | Action::ResetTerminal
                     | Action::SelectMode
                     | Action::Hints
                     | Action::Find
@@ -405,8 +407,8 @@ impl View {
         }
         if let Some(find) = &mut pane.find {
             find.query.push_str(&String::from_utf8_lossy(&bytes));
-            let query = find.query.clone();
-            return pane.send(Request::Find { query });
+            let ask = find.ask();
+            return pane.send(ask);
         }
         pane.back_to_live(&self.shared, &place);
         pane.follow_cursor = match bytes.iter().any(|b| matches!(b, b'\r' | b'\n')) {
@@ -449,7 +451,7 @@ impl View {
     /// Pasted text as the program expects it ([`keys::pasted`]), and inside brackets when it
     /// asked for them. Text of many lines going to the session waits to be asked about as the
     /// settings say (`paste.confirm`); a middle click's does not. It goes to the pane it was
-    /// asked for in.
+    /// asked for in. Characters that show nothing are taken out of it, and the window says so.
     pub fn paste(&mut self, text: String) {
         if self.viewer.is_some() {
             self.paste_to = None;
@@ -457,6 +459,7 @@ impl View {
         }
         let (id, from) = self.paste_to.take().unwrap_or((self.panes.focus, PasteSource::Clipboard));
         let text = keys::pasted(&text);
+        let (text, hidden) = if self.shared.config.strip_hidden { hidden::stripped(&text) } else { (text, 0) };
         let to_session = self.pastes_to_session(id);
         let Some(pane) = self.panes.all.get_mut(&id) else { return };
         let bracketed = to_session && pane.bracketed();
@@ -466,8 +469,11 @@ impl View {
             config::PasteConfirm::Unbracketed => !bracketed,
         };
         if to_session && asks && from != PasteSource::Primary && text.contains('\r') {
-            pane.pending_paste = Some(text);
+            pane.pending_paste = Some((text, hidden));
             return self.changed();
+        }
+        if hidden > 0 {
+            self.tell((lang::t().hidden_removed)(hidden), Tone::Look, TOLD_FOR);
         }
         self.paste_now(id, text);
     }

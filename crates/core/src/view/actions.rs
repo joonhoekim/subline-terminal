@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// How many rows `copy-context` takes: what a command and its answer fill, and no whole history.
+const CONTEXT_ROWS: u16 = 200;
+
 impl View {
     /// Does what a key of the terminal's own asks; false leaves the key to the program.
     pub(super) fn perform(&mut self, action: bindings::Action) -> bool {
@@ -92,6 +95,19 @@ impl View {
             Action::OpenOutput => self.ask_output(OutputTo::File),
             Action::OpenScrollback => self.ask_scrollback(),
             Action::ClearHistory => self.clear_history(),
+            Action::NewOutput => self.go_to_new_output(),
+            Action::CopyContext => self.ask_text(TextFor::Clipboard, CONTEXT_ROWS),
+            Action::ResetTerminal => {
+                let name = self.pane().name.clone();
+                self.conns.window.send(&Request::named(name, Act::Reset));
+            }
+            Action::MuteSession => self.toggle_mute(&self.pane().name.clone()),
+            Action::CopySessionName => self.shared.set_clipboard(self.panes.focused().name.clone()),
+            Action::CopySessionId => {
+                if let Some(id) = self.shown_info().map(|s| s.id) {
+                    self.shared.set_clipboard(format!("#{id}"));
+                }
+            }
 
             Action::ScrollPageUp | Action::ScrollPageDown | Action::ScrollTop | Action::ScrollBottom if alt_screen => return false,
             Action::ScrollPageUp => self.scroll_pages(-1.0),
@@ -164,10 +180,10 @@ impl View {
 
     /// Finding begins, or ends.
     fn toggle_find(&mut self) {
-        let pane = self.pane_mut();
+        let (pane, shared) = self.parts();
         pane.find = match pane.find.take() {
             Some(_) => None,
-            None => Some(find::Find::default()),
+            None => Some(find::Find { by: shared.find_by, ..Default::default() }),
         };
         self.changed();
     }
@@ -226,13 +242,26 @@ impl View {
 
     /// The whole history and the screen asked for, to be opened as a file.
     fn ask_scrollback(&mut self) {
-        let pane = self.pane_mut();
-        if let Some(screen) = &pane.screen {
+        if let Some(screen) = &self.pane().screen {
             let rows = (screen.history + screen.rows as usize).min(u16::MAX as usize) as u16;
-            pane.scrollback_asked = true;
-            let name = pane.name.clone();
-            pane.send(Request::named(name, Act::Peek { offset: 0, rows }));
+            self.ask_text(TextFor::File, rows);
         }
+    }
+
+    /// The last `rows` of the history and the screen asked for, to go `to` the clipboard or a file.
+    fn ask_text(&mut self, to: TextFor, rows: u16) {
+        let pane = self.pane_mut();
+        pane.text_for = Some(to);
+        let name = pane.name.clone();
+        pane.send(Request::named(name, Act::Peek { offset: 0, rows }));
+    }
+
+    /// Session `name` tells the user nothing from here on, or does again; the window says which.
+    pub(super) fn toggle_mute(&mut self, name: &str) {
+        let Some(muted) = self.sidebar.list.by_name(name).map(|s| s.muted) else { return };
+        self.conns.window.send(&Request::named(name, Act::Mute(!muted)));
+        let words = if muted { lang::t().unmuted } else { lang::t().muted };
+        self.tell(words(name), Tone::Look, TOLD_FOR);
     }
 
     fn clear_history(&mut self) {

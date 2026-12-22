@@ -221,6 +221,12 @@ impl Settings {
         self.editing.is_some() && self.chosen().is_some_and(|e| matches!(e.kind, Kind::Color { .. } | Kind::Colors))
     }
 
+    /// What the window shows that is not written, asked for again: the theme or the font tried
+    /// from the list, or the colour being typed over the theme in use now.
+    pub(crate) fn preview_again(&self) -> Option<Done> {
+        self.previewed().or_else(|| self.tinted(false, None))
+    }
+
     /// What the window is asked when `done` asks nothing else: the colours with the one being
     /// typed, once it reads as a colour, or its own again when the typing ended (`was`).
     pub(super) fn tinted(&self, was: bool, done: Option<Done>) -> Option<Done> {

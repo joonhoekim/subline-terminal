@@ -7,6 +7,8 @@ use std::fmt::Write;
 
 use subline_terminal_proto::IMAGE_CELL;
 
+use crate::screen::UNCHOSEN;
+
 use alacritty_terminal::{
     Term,
     grid::Charsets,
@@ -87,6 +89,17 @@ pub(crate) fn sgr(cell: &Cell) -> String {
     }
     out.push('m');
     out
+}
+
+/// The cursor's shape as DECSCUSR numbers it: 0 while the program has not chosen one.
+pub(crate) fn cursor_style<T>(term: &Term<T>) -> i32 {
+    let style = term.cursor_style();
+    match style.shape {
+        UNCHOSEN => 0,
+        CursorShape::Underline => 4 - i32::from(style.blinking),
+        CursorShape::Beam => 6 - i32::from(style.blinking),
+        _ => 2 - i32::from(style.blinking),
+    }
 }
 
 const STYLE: Flags =
@@ -187,13 +200,11 @@ pub fn dump<T>(term: &Term<T>, title: &str, reader: For) -> Vec<u8> {
     let cursor = grid.cursor.point;
     let _ = write!(out, "\x1b[{};{}H", cursor.line.0 + 1, cursor.column.0 + 1);
     out.push_str(&sgr(&grid.cursor.template));
-    let style = term.cursor_style();
-    let shape = match style.shape {
-        CursorShape::Underline => 4,
-        CursorShape::Beam => 6,
-        _ => 2,
-    } - style.blinking as i32;
+    let shape = cursor_style(term);
     let _ = write!(out, "\x1b[{shape} q");
+    if shape == 0 && term.cursor_style().blinking {
+        out.push_str("\x1b[?12h");
+    }
     for (m, on) in [
         (TermMode::APP_CURSOR, "\x1b[?1h"),
         (TermMode::APP_KEYPAD, "\x1b="),
@@ -306,6 +317,26 @@ mod tests {
         assert_eq!((outer.colors()[3], outer.colors()[257]), (None, None));
         assert_eq!(outer.grid().cursor.charsets, before.grid().cursor.charsets);
         assert_eq!(outer.grid().cursor.point, at, "the shell goes on below");
+    }
+
+    #[test]
+    fn a_cursor_no_program_shaped_goes_across_as_one() {
+        let told = |input: &str| {
+            let mut t = Term::new(crate::program::configured(100), &TermSize::new(20, 4), VoidListener);
+            Processor::<StdSyncHandler>::new().advance(&mut t, input.as_bytes());
+            t
+        };
+        let round = |input: &str| told(std::str::from_utf8(&dump(&told(input), "", For::Daemon)).unwrap());
+        for (input, shape, number) in
+            [("", UNCHOSEN, 0), ("\x1b[5 q", CursorShape::Beam, 5), ("\x1b[5 q\x1b[0 q", UNCHOSEN, 0), ("\x1b[2 q", CursorShape::Block, 2)]
+        {
+            let again = round(input);
+            assert_eq!((again.cursor_style().shape, cursor_style(&again)), (shape, number), "{input:?}");
+        }
+        // Blinking turned on with no shape chosen, and off again as every curses program does.
+        assert!(round("\x1b[?12h").cursor_style().blinking);
+        let off = round("\x1b[?12h\x1b[?12l").cursor_style();
+        assert_eq!((off.shape, off.blinking), (UNCHOSEN, false));
     }
 
     #[test]
