@@ -138,6 +138,10 @@ The session a command runs in
 Another machine
   remote HOST [COMMAND...]                    COMMAND, or a window when none is given, on the
                                               sessions of HOST's daemon, through ssh
+  remote --list [--check] [--json] [HOST...]  the machines reached before and those of ssh's
+                                              settings: whether an ssh connection is up and the
+                                              version there; --check reaches each first, asking
+                                              for no password
   remote HOST --relay                         this machine's end of the connections to HOST,
                                               which remote starts
   proxy                                       the other machine's end of a connection: joins
@@ -418,6 +422,7 @@ fn main() {
         ["capture", name, options @ ..] => sessions::capture(name, options).map(done),
         ["history", name] => sessions::history(name).map(done),
         ["exec", name, "--", line @ ..] if !line.is_empty() => sessions::exec(name, &line.join(" ")),
+        ["remote", "--list", rest @ ..] => cli::remote_list::list(rest).unwrap_or_else(|| usage(&words)),
         ["remote", host, "--relay"] => proto::remote::relay(host).map(done).map_err(Into::into),
         ["remote", host, rest @ ..] if !host.starts_with('-') => cli::remote::run(host, rest),
         ["proxy"] => proto::remote::proxy().map(done).map_err(Into::into),

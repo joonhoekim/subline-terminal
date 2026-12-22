@@ -130,3 +130,35 @@ fn a_relay_let_go_ends_as_soon_as_nothing_uses_it() {
     std::fs::write(relay.join("let-go"), "").unwrap();
     subline_terminal_testkit::wait("the relay to end", || (!relay.join("sock").exists()).then_some(()));
 }
+
+#[test]
+fn the_machines_reached_are_listed_with_their_version_and_a_check_says_which_are_not() {
+    let there = there("remote-list");
+    let here = Here::new(&there, "[ -e \"$XDG_CONFIG_HOME/cut\" ] && { echo 'ssh: no route' >&2; exit 255; }");
+    let list = |args: &[&str]| {
+        let command = here.remote(&[]);
+        let mut words = Command::new(command.get_program());
+        words.args(["remote", "--list"]).args(args).current_dir(here.dir.join("work")).env("HOME", &*here.dir);
+        for (name, value) in command.get_envs() {
+            match value {
+                Some(value) => words.env(name, value),
+                None => words.env_remove(name),
+            };
+        }
+        words
+    };
+    let json = |out: &str| serde_json::from_str::<serde_json::Value>(out).unwrap();
+    assert_eq!(json(&said(&mut list(&["--json"])).unwrap()), serde_json::json!([]), "none reached yet");
+    said(&mut here.remote(&["ls"])).unwrap();
+    let told = json(&said(&mut list(&["--json"])).unwrap());
+    let one = &told[0];
+    assert_eq!((one["host"].as_str(), one["compatible"].as_bool()), (Some(here.host.as_str()), Some(true)), "{told}");
+    assert!(one["reached"].is_u64() && one["version"].is_string() && one.get("reachable").is_none(), "{told}");
+    let checked = json(&said(&mut list(&["--check", "--json", &here.host])).unwrap());
+    assert_eq!((checked[0]["reachable"].as_bool(), checked[0]["error"].is_null()), (Some(true), true), "{checked}");
+    std::fs::write(here.dir.join("cut"), "").unwrap();
+    let out = output(&mut list(&["--check", "--json", &here.host]));
+    let checked = json(&text(&out.stdout));
+    assert_eq!((out.status.code(), checked[0]["reachable"].as_bool(), checked[0]["error"].as_str()), (Some(1), Some(false), Some("ssh: no route")));
+    assert!(text(&output(&mut list(&["--what"])).stderr).contains("usage"), "a word that is no host");
+}

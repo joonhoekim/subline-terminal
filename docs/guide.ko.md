@@ -888,6 +888,7 @@ VS Code의 기본 터미널로 쓰려면 `settings.json`에 프로필을 둔다(
 subline-terminal remote myserver                 # 그 기계의 세션을 보이는 창
 subline-terminal remote myserver attach work     # 그 기계의 세션 work를 보이는 창
 subline-terminal remote myserver ls              # 그 기계의 세션 목록
+subline-terminal remote --list --check           # 기계의 목록, 답하는지와 버전
 ```
 
 - HOST는 `ssh HOST`에 쓰는 이름이다(`~/.ssh/config`의 Host, `user@host`). 처음 한 번은 명령을 친 터미널에서 접속하므로, 비밀번호나 호스트 키를 거기서 묻는다.

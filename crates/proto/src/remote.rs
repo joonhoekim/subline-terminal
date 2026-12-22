@@ -19,6 +19,7 @@ use crate::{Listener, Stream, env::SessionEnv};
 
 mod again;
 pub mod ask;
+pub mod hosts;
 pub mod upload;
 
 pub use again::{Again, Refusal, Signs, attach, uptime};
@@ -101,34 +102,43 @@ fn reached(host: &str, talk: Option<&ask::Talk>) -> Result<(), String> {
     let path = dir(&crate::paths::local_socket_path(), host).join("sock");
     let dir = crate::paths::made(&path).map_err(|e| e.to_string())?;
     let mut ssh = ssh(&dir, host);
-    ssh.arg(format!("{PROGRAM} --version")).stdout(Stdio::null());
-    let (code, said) = match talk {
-        None => (ssh.stdin(Stdio::inherit()).stderr(Stdio::inherit()).status().map_err(|e| format!("ssh: {e}"))?.code(), String::new()),
+    ssh.arg(format!("{PROGRAM} --version")).stdout(Stdio::piped());
+    let (code, out, said) = match talk {
+        None => {
+            let out = ssh.stdin(Stdio::inherit()).stderr(Stdio::inherit()).output().map_err(|e| format!("ssh: {e}"))?;
+            (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::new())
+        }
         Some(talk) => {
             ssh.stdin(Stdio::null()).stderr(Stdio::piped());
-            let Some((status, _, said)) = again::run_asking(&mut ssh, talk).map_err(|e| format!("ssh: {e}"))? else {
+            let Some((status, out, said)) = again::run_asking(&mut ssh, talk).map_err(|e| format!("ssh: {e}"))? else {
                 return Err(format!("{host} was not reached in {} seconds", again::ANSWERED_WITHIN.as_secs()));
             };
-            (status.code(), said)
+            (status.code(), out, said)
         }
     };
-    if let Some(why) = again::changed_key(host, &said) {
-        return Err(why);
+    if code != Some(0) {
+        return Err(why_not(host, code, &said));
     }
-    let said = again::last_line(&said);
+    // Remembered among the machines reached ([`recent`]), the newest first.
+    let _ = std::fs::write(dir.join("host"), host);
+    hosts::keep(&dir, &out);
+    Ok(())
+}
+
+/// Why `host` did not say its version, from the code ssh ended with and what it `said`.
+fn why_not(host: &str, code: Option<i32>, said: &str) -> String {
+    if let Some(why) = again::changed_key(host, said) {
+        return why;
+    }
+    let said = again::last_line(said);
     let why = match code {
-        Some(0) => {
-            // Remembered among the machines reached ([`recent`]), the newest first.
-            let _ = std::fs::write(dir.join("host"), host);
-            return Ok(());
-        }
         Some(127) => format!("{host} has no {PROGRAM} on the PATH an ssh command gets"),
         Some(255) | None => format!("ssh could not reach {host}"),
         Some(code) => format!("`{PROGRAM} --version` on {host} ended with {code}"),
     };
     // What ssh said names the machine and the reason already, but a shell's "not found" says
     // less than `why`.
-    Err(if code == Some(127) { why } else { said.unwrap_or(why) })
+    if code == Some(127) { why } else { said.unwrap_or(why) }
 }
 
 /// The machines reached before ([`reach`]), the one reached last first.

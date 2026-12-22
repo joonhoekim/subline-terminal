@@ -151,14 +151,14 @@ pub(super) fn run_asking(ssh: &mut Command, talk: &Talk) -> io::Result<Ran> {
 
 /// As [`run`], in a group of its own, ended whole: ssh killed alone leaves its ProxyCommand and
 /// its askpass program running.
-fn run_apart(command: &mut Command, within: Duration, given_up: &dyn Fn() -> bool) -> io::Result<Ran> {
+pub(super) fn run_apart(command: &mut Command, within: Duration, given_up: &dyn Fn() -> bool) -> io::Result<Ran> {
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(command, 0);
     run(command, within, true, given_up)
 }
 
 /// How a program ended, what it wrote and what it said; none for one that was ended.
-type Ran = Option<(ExitStatus, String, String)>;
+pub(super) type Ran = Option<(ExitStatus, String, String)>;
 
 /// `command` run to its end; one that takes longer than `within`, or that is `given_up`, is
 /// ended, with its process group when it leads one (`grouped`).

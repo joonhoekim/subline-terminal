@@ -888,6 +888,7 @@ Each workspace folder attaches to the session of its name, so when VS Code is cl
 subline-terminal remote myserver                 # a window on that machine's sessions
 subline-terminal remote myserver attach work     # a window on its session work
 subline-terminal remote myserver ls              # its sessions
+subline-terminal remote --list --check           # the machines, which answer and their versions
 ```
 
 - HOST is the name given to `ssh HOST` (a Host of `~/.ssh/config`, `user@host`). The first connection is made in the terminal the command was typed in, so a password or a host key is asked there.

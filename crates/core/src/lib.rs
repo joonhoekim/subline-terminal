@@ -40,7 +40,7 @@ mod font;
 mod help;
 mod hints;
 mod links;
-mod machines;
+pub mod machines;
 mod panes;
 mod picker;
 mod picture;

@@ -62,6 +62,14 @@ A window has no terminal for ssh to ask in. While a window reaches a machine bec
 - **A program of the user's**: with `SSH_ASKPASS` set and `SSH_ASKPASS_REQUIRE` `force` or `prefer`, that program asks and not the window.
 - **What is not asked**: a try the window makes by itself, a copy of files and the relay's own ssh ask nothing.
 
+### The list of machines
+
+`remote --list` prints the machines the remote dialog lists, one on a line, or those named after it. `--json` prints one JSON array for programs.
+
+- **Without the network**: when each was reached last, whether an ssh connection of the relay's to it is up, and the version that was there the last time. The version is kept in the relay's folder each time a machine is reached. Whether the connection is up is asked of the local ssh, as its socket can outlive it.
+- **`--check`**: reaches each machine through ssh, up to 16 at a time, and says which answered, with the version there. ssh asks nothing here: a machine that wants a password is one that was not reached. Each has 15 seconds. The exit code is 1 when one was not reached.
+- **The JSON**: `host`, `connected`, `reached` (seconds since 1970, or null), `version`, `protocol`, `compatible` (whether a window here can attach there), and with `--check` `reachable` and `error`.
+
 ### When the connection is lost
 
 A window on another machine stays open while the network is away or this machine sleeps. The panes keep their places and the last rows, and the sessions go on over there. (A window on this machine's daemon closes when the daemon does not come back within 10 seconds: [Panes](panes.md#connections-to-the-daemon).)
