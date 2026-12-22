@@ -9,7 +9,7 @@ use std::sync::{
 use alacritty_terminal::{Term, grid::Dimensions, term::TermMode};
 #[cfg(doc)]
 use subline_terminal_proto::Request;
-use subline_terminal_proto::{Notice, Over, Size};
+use subline_terminal_proto::{Notice, Over, Presence, Size};
 
 use super::Daemon;
 use crate::{
@@ -104,7 +104,9 @@ pub(super) struct Client {
     /// Its window has the keys.
     pub(super) focused: bool,
     /// Somebody is at its window ([`Request::Present`]).
-    pub(super) present: bool,
+    pub(super) present: Presence,
+    /// Its pane can be seen ([`Request::Visible`]).
+    pub(super) visible: bool,
     /// The window it is of, as that calls itself ([`Request::Window`]).
     pub(super) window: Option<u64>,
     /// Where the new output of its session begins, as it was last told ([`Notice::New`]).
@@ -157,7 +159,8 @@ impl Daemon {
             permissions: false,
             paced,
             focused: false,
-            present: false,
+            present: Presence::default(),
+            visible: true,
             window: None,
             new_up: None,
             feed: Feed::Screens,
@@ -174,6 +177,7 @@ impl Daemon {
         }
         self.leave(client);
         self.clients.remove(&client);
+        self.watch_all();
         self.windows_gone();
         self.locks_of_client_gone(client);
         self.permissions_over(Over::Elsewhere, |p| p.client == client);
@@ -276,6 +280,7 @@ impl Daemon {
             self.resize(id, size);
         }
         self.refocus(id, Some(client));
+        self.watch(id, Some(client));
         self.show_others(client, id);
     }
 
@@ -285,10 +290,38 @@ impl Daemon {
         let focused = self.viewers(id).any(|(k, c)| Some(k) != leaving && c.focused);
         let Some(s) = self.session_mut(id).filter(|s| s.focused != focused) else { return };
         s.focused = focused;
-        s.looked_at(focused);
         if s.program.running() && s.program.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) {
             let report: &[u8] = if focused { b"\x1b[I" } else { b"\x1b[O" };
             s.program.write(report.to_vec());
+        }
+    }
+
+    /// The user can see session `id` while a client showing it (but `leaving`) can be seen and
+    /// they are not away: what comes otherwise is new to them when they are back.
+    fn watch(&mut self, id: SessionId, leaving: Option<ClientId>) {
+        let watched = self.viewers(id).any(|(k, c)| Some(k) != leaving && c.visible) && !self.left_alone();
+        let Some(s) = self.session_mut(id).filter(|s| s.watched != watched) else { return };
+        s.watched = watched;
+        s.looked_at(watched);
+        // Nothing the program does shows where the new begins.
+        if s.returning.is_back() {
+            self.show_each(self.viewers(id).map(|(k, _)| k).collect());
+        }
+    }
+
+    /// The user came or went.
+    pub(super) fn watch_all(&mut self) {
+        for id in self.sessions.iter().map(|s| s.id).collect::<Vec<_>>() {
+            self.watch(id, None);
+        }
+    }
+
+    /// The client's pane can be seen from now on, or no longer.
+    pub(super) fn visible(&mut self, client: ClientId, on: bool) {
+        let Some(c) = self.clients.get_mut(&client) else { return };
+        c.visible = on;
+        if let Some(id) = c.session {
+            self.watch(id, None);
         }
     }
 
@@ -326,6 +359,7 @@ impl Daemon {
             let _ = c.out.send(Notice::Exited(code));
         }
         self.refocus(id, None);
+        self.watch(id, None);
         self.show(client);
         self.list_changed();
     }

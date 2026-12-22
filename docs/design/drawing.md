@@ -24,7 +24,10 @@ What fingers and the mouse do is in [Input](input.md), pictures in [Pictures](pi
 
 ### Where new output begins
 
-- A thin line is drawn above the first row of the output that came while nobody looked at the session: that is, while no window that shows it had the focus. Only the daemon knows which window left when, so the daemon decides the place and tells it with `Notice::New`, as rows up from the bottom.
+- A thin line is drawn above the first row of the output the user cannot have seen: what came while no visible window showed the session, or while the user was away. Only the daemon knows every window, so the daemon decides the place and tells it with `Notice::New`, as rows up from the bottom.
+- A window that is visible without the focus counts as seen. On a tiling desktop the user watches such a window while typing in another, and a line on each return would say nothing.
+- Each pane tells whether it can be seen (`Request::Visible`). A folded pane and one behind a zoomed pane cannot. For the window, Wayland tells it with the `suspended` state of `xdg_toplevel`, macOS with the window's occlusion state, and Windows when the window is minimised. Many compositors do not send `suspended` for a window on another workspace. A window of which nothing is told is taken to be visible, so no line is drawn.
+- The user is away when a window has the focus and was not used for `push.away_after` (`Presence::Unused`). When something else has the focus, the terminal cannot know whether they are at that, and takes them to be there. Sending states to the phone judges this the other way: there, nobody at a window is enough.
 - The line stays until something is typed into the session. Taken away on return alone, it would be gone before it is read.
 - It is not drawn over a full-screen program (alt screen). Such a screen is redrawn in place and has no beginning.
 

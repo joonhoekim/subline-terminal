@@ -141,10 +141,9 @@ pub enum Request {
     /// A message sent to the user with the command of the settings (`push.command`), answered
     /// with [`Notice::Pushed`]. `title` empty: the name of the session `from`.
     Push { title: String, text: String, from: Option<SessionId> },
-    /// Whether somebody is at this client's window: it has the focus and got a key, the pointer
-    /// or a touch a moment ago (`push.away_after`). Told when that changes, on the window's own
+    /// Whether somebody is at this client's window. Told when that changes, on the window's own
     /// connection.
-    Present(bool),
+    Present(Presence),
     /// As [`Request::New`], shown by nobody: the connection that asks does not either.
     /// Answered with [`Notice::Made`].
     Make { name: Option<String>, size: Size, cwd: Option<PathBuf>, command: Vec<String> },
@@ -158,6 +157,9 @@ pub enum Request {
     RaiseWindow { number: u64, token: Option<String> },
     /// Whether the daemon still sees to what it is asked: answered with [`Notice::Alive`].
     Alive,
+    /// Whether this client's pane can be seen: its window is visible and shows it. A client that
+    /// never says so, its system not telling, is taken to be.
+    Visible(bool),
 }
 
 impl Request {
@@ -275,6 +277,18 @@ pub enum Act {
     /// Its bells, notifications and states, and those of the sessions listed under it, are no
     /// longer told to the user (true) or are again. The list goes on showing them.
     Mute(bool),
+}
+
+/// Whether somebody is at a window ([`Request::Present`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Presence {
+    /// It has the focus and got a key, the pointer or a touch a moment ago (`push.away_after`).
+    Here,
+    /// It has the focus and was not used for that long: the user is away.
+    Unused,
+    /// Something else has the focus: the user may be at that, with this window beside it.
+    #[default]
+    Elsewhere,
 }
 
 /// How [`Request::Find`] reads what it looks for.

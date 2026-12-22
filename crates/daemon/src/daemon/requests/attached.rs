@@ -76,10 +76,6 @@ impl Daemon {
             self.list_changed();
         }
         self.refocus(id, None);
-        // Nothing the program does shows where the new begins.
-        if focused && self.session(id).is_some_and(|s| s.returning.is_back()) {
-            self.show_each(self.viewers(id).map(|(k, _)| k).collect());
-        }
         self.may_be_away();
     }
 
