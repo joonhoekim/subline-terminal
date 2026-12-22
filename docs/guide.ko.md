@@ -771,6 +771,7 @@ subline-terminal skill members                     # 다른 에이전트를 멤�
 subline-terminal skill tools                       # 세션과 함께 쓰기 좋은 다른 프로그램(에이전트가 필요할 때 읽는다)
 subline-terminal skill install                     # 이 머신에서 찾은 에이전트마다 설치한다
 subline-terminal skill install .claude/skills      # 준 폴더에 설치한다(.claude/skills/subline-terminal/SKILL.md)
+subline-terminal skill check                       # 설치한 것이 이 버전과 어디가 다른지 보여 준다
 subline-terminal skill update                      # 이미 설치한 것을 이 버전으로 바꾼다
 ```
 

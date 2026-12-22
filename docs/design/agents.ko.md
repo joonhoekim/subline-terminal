@@ -103,6 +103,7 @@
 
   - `~/.agents/skills`는 여러 에이전트가 함께 읽는 폴더다. Claude Code와 FreeHand는 읽지 않아서 폴더 하나로는 모두에 닿지 않는다.
   - 찾은 에이전트가 없으면 DIR을 주라고 하고 1로 끝난다. 표에 없는 에이전트와 레포 안의 폴더에는 DIR을 준다([사용 안내](../guide.ko.md#에이전트용-skill)).
+- `skill check`는 `skill update`가 바꿀 사본을 바꾸기 전에 보여 준다. 사본마다 이 버전과 같은지 찍고, 다르면 다른 줄도 찍고 1로 끝난다. 사본에 사용자가 고친 것이 있으면 여기서 보인다.
 - `skill update`는 위의 폴더와 에이전트마다의 폴더(`~/.gemini/skills`, `~/.copilot/skills`, `~/.config/opencode/skills`)에 이미 있는 이 skill의 사본만 바꿔 쓴다. 바꾼 사본의 경로를 출력하고, 바꿀 것이 없으면 0으로 끝난다.
 - `DIR/subline-terminal`에 있는 것에 따라 쓸지가 정해진다:
 

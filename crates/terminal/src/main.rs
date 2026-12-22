@@ -200,7 +200,9 @@ Settings and shells
   skill tools                                 what it has on programs that go well with sessions
   skill install [DIR]                         writes it as DIR/subline-terminal/SKILL.md;
                                               without DIR, for the agents found here
-  skill update                                writes it over the copies there
+  skill check                                 the copies there, and what differs in each from
+                                              this version's; ends with 1 when one does
+  skill update                                writes it over the copies that differ
 
 Help
   help, --help                                the commands, as here
@@ -404,12 +406,12 @@ fn main() {
             }
             (Some(agent), ["--config"]) => hook::setup::config(agent),
             (Some(agent), ["--check"]) => hook::setup::check(agent),
-            _ => usage(&words),
-        },
             (Some(agent), [what @ ("--install" | "--remove"), rest @ ..]) => match Go::told(rest) {
                 Some(go) => hook::setup::install(agent, *what == "--install", go),
                 None => usage(&words),
             },
+            _ => usage(&words),
+        },
         ["kill", rest @ ..] if rest.first() == Some(&"--tree") => match options(rest, &[Opt::value(&["--tree"])]).filter(|o| o.rest.is_empty()) {
             Some(o) => sessions::kill_tree(o.value("--tree").unwrap_or_default()).map(done),
             None => usage(&words),
@@ -478,6 +480,7 @@ fn main() {
             Ok(0)
         }
         ["skill", "install"] => cli::skill::install_for_agents().map(done),
+        ["skill", "check"] => cli::skill::check(),
         ["skill", "update"] => cli::skill::update().map(done),
         ["skill", "install", dir] => cli::skill::install(std::path::Path::new(dir)).map(done),
         ["config", "schema"] => {
