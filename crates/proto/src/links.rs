@@ -63,19 +63,33 @@ pub fn in_text(text: &[char], col: usize) -> Option<(String, Range<usize>)> {
 
 /// A link on the screen: an address, or a file's full path with the line and column written
 /// after it, and the cells it is written on.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Link {
     pub target: String,
     pub place: Option<Place>,
+    /// The program marked it (OSC 8): the words shown may be others than the target.
+    pub marked: bool,
+    /// On another machine's screen, what the path written may be: which is there is not known
+    /// here. The target is the likeliest.
+    pub tries: Vec<Try>,
     pub cells: Vec<(usize, usize)>,
 }
 
 /// A line, and a column when one is given, both from 1.
 pub type Place = (u32, Option<u32>);
 
+/// A path as it may have been written, and the place after it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Try {
+    pub path: String,
+    pub place: Option<Place>,
+}
+
 /// Where paths written in the text are looked for: `~/` in `home`, others in each of `bases`.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Ground {
+    /// The text is another machine's: what looks like a path is taken for one.
+    pub away: bool,
     pub home: Option<PathBuf>,
     pub bases: Vec<PathBuf>,
     /// Paths with spaces in them too: between quotes, or over a few words with one space between.
@@ -169,6 +183,67 @@ fn found(path: &str, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<
 /// characters outside ASCII and punctuation are let go from the end one by one, ASCII letters
 /// and digits never (`main.rs` missing is not `main.r`).
 pub fn path_in(text: &[char], at: usize, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<(PathBuf, Option<Place>, Range<usize>)> {
+    written(text, at, |path, place, span| found(path, ground, exists).map(|file| (file, place, span)))
+}
+
+/// The paths that may be written through `at` of `text`, in the order `path_in` looks for them,
+/// with the likeliest one's place among them and its characters.
+fn paths_in(text: &[char], at: usize) -> Option<(Vec<Try>, usize, Range<usize>)> {
+    let mut tries: Vec<(Try, Range<usize>)> = Vec::new();
+    let _ = written(text, at, |path, place, span| {
+        if tries.len() < MOST_TRIES && like_a_path(path) {
+            tries.push((Try { path: path.to_owned(), place }, span));
+        }
+        None::<()>
+    });
+    let ends = |t: &Try, last: fn(char) -> bool| t.path.chars().last().is_some_and(last);
+    let likeliest = tries
+        .iter()
+        .position(|(t, _)| t.place.is_some() || (kind_of(&t.path).is_some() && ends(t, |c| c.is_ascii_alphanumeric())))
+        .or_else(|| tries.iter().position(|(t, _)| ends(t, |c| !TRAILING.contains(&c))))
+        .unwrap_or(0);
+    let span = tries.get(likeliest)?.1.clone();
+    Some((tries.into_iter().map(|(t, _)| t).collect(), likeliest, span))
+}
+
+/// The most paths one place of the text is taken for, and the longest.
+const MOST_TRIES: usize = 64;
+const LONGEST: usize = 4096;
+
+/// Whether `word`, on another machine's screen, may be a path: it has a folder, or a name with
+/// a kind after it.
+fn like_a_path(word: &str) -> bool {
+    word.len() <= LONGEST
+        && !word.contains("://")
+        && !word.chars().any(char::is_control)
+        && word.chars().any(char::is_alphanumeric)
+        && (word.contains('/') || word.contains('\\') || kind_of(word).is_some())
+}
+
+/// What follows the last dot of a file's name, when it is like a kind: a number is not.
+fn kind_of(path: &str) -> Option<&str> {
+    let (stem, kind) = path.rsplit(['/', '\\']).next()?.rsplit_once('.')?;
+    let like = (1..=10).contains(&kind.len()) && kind.bytes().all(|b| b.is_ascii_alphanumeric()) && kind.bytes().any(|b| b.is_ascii_alphabetic());
+    (like && (stem.is_empty() || stem.chars().any(char::is_alphanumeric))).then_some(kind)
+}
+
+/// The link to a file written through `at` of `line`, and its characters.
+fn file_link(line: &Line, at: usize, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<(Link, Range<usize>)> {
+    if ground.away {
+        let (tries, likeliest, span) = paths_in(&line.chars, at)?;
+        let Try { path: target, place } = tries[likeliest].clone();
+        return Some((Link { target, place, cells: line.cells[span.clone()].to_vec(), marked: false, tries }, span));
+    }
+    let text = &line.chars;
+    let quoted = if ground.spaced { quoted_in(text, at, ground, exists) } else { None };
+    let words = || if ground.spaced { words_in(text, at, ground, exists) } else { None };
+    let (file, place, span) = quoted.or_else(|| path_in(text, at, ground, exists)).or_else(words)?;
+    Some((Link { target: file.to_string_lossy().into_owned(), place, cells: line.cells[span.clone()].to_vec(), ..Link::default() }, span))
+}
+
+/// What `look` gives for the first word through `at` of `text` it takes for a path: each is
+/// told without the place after it, with that place and the characters of both.
+fn written<T>(text: &[char], at: usize, mut look: impl FnMut(&str, Option<Place>, Range<usize>) -> Option<T>) -> Option<T> {
     if at >= text.len() || text[at].is_whitespace() {
         return None;
     }
@@ -194,18 +269,18 @@ pub fn path_in(text: &[char], at: usize, ground: &Ground, exists: &dyn Fn(&Path)
         while from < at && PAIRS.iter().any(|(open, _)| *open == text[from]) {
             from += 1;
         }
-        trimmed(text, from..to, at, ground, exists)
+        trimmed(text, from..to, at, &mut look)
     })
 }
 
-/// The file `text[span]` names, let go of from its end as [`path_in`] says, never past `at`.
-fn trimmed(text: &[char], span: Range<usize>, at: usize, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -> Option<(PathBuf, Option<Place>, Range<usize>)> {
+/// What `look` gives for `text[span]`, let go of from its end as [`path_in`] says, never past `at`.
+fn trimmed<T>(text: &[char], span: Range<usize>, at: usize, look: &mut impl FnMut(&str, Option<Place>, Range<usize>) -> Option<T>) -> Option<T> {
     let (from, mut to) = (span.start, span.end);
     while to > at {
         let word: String = text[from..to].iter().collect();
         let (path, place) = placed(&word);
-        if let Some(file) = found(path, ground, exists) {
-            return Some((file, place.or_else(|| line_after(&text[to..])), from..to));
+        if let Some(found) = look(path, place.or_else(|| line_after(&text[to..])), from..to) {
+            return Some(found);
         }
         if text[to - 1].is_ascii_alphanumeric() {
             return None;
@@ -264,7 +339,7 @@ fn words_in(text: &[char], at: usize, ground: &Ground, exists: &dyn Fn(&Path) ->
     (1..=starts.len() + ends.len() - 2).find_map(|more| {
         (0..=more).find_map(|before| {
             let (from, to) = (*starts.get(before)?, *ends.get(more - before)?);
-            trimmed(text, from..to, at, ground, exists)
+            trimmed(text, from..to, at, &mut |path, place, span| found(path, ground, exists).map(|file| (file, place, span)))
         })
     })
 }
@@ -276,7 +351,12 @@ pub fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, exists: 
     let cells = screen.cells.get(row * cols..(row + 1) * cols)?;
     if let Some(i) = cells.get(col)?.link {
         let on = (0..cols).filter(|&c| cells[c].link == Some(i)).map(|c| (row, c)).collect();
-        return screen.links.get(i as usize).filter(|target| *target != PATHS_TAKEN).map(|target| Link { target: target.clone(), place: None, cells: on });
+        return screen.links.get(i as usize).filter(|target| *target != PATHS_TAKEN).map(|target| Link {
+            target: target.clone(),
+            cells: on,
+            marked: true,
+            ..Link::default()
+        });
     }
     let line = line_through(screen, row)?;
     // A wide character's second cell is its first.
@@ -286,13 +366,48 @@ pub fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, exists: 
         .position(|&cell| cell == (row, col))
         .or_else(|| line.cells.iter().position(|&cell| Some(cell) == col.checked_sub(1).map(|c| (row, c))))?;
     if let Some((target, span)) = in_text(&line.chars, at) {
-        return Some(Link { target, place: None, cells: line.cells[span].to_vec() });
+        return Some(Link { target, cells: line.cells[span].to_vec(), ..Link::default() });
     }
-    let text = &line.chars;
-    let quoted = if ground.spaced { quoted_in(text, at, ground, exists) } else { None };
-    let words = || if ground.spaced { words_in(text, at, ground, exists) } else { None };
-    let (file, place, span) = quoted.or_else(|| path_in(text, at, ground, exists)).or_else(words)?;
-    Some(Link { target: file.to_string_lossy().into_owned(), place, cells: line.cells[span].to_vec() })
+    file_link(&line, at, ground, exists).map(|(link, _)| link)
+}
+
+/// What names the server of an `http:` or `https:` address, and where it is in the address. A
+/// browser ends it at a `\\` too.
+fn authority(url: &str) -> Option<(&str, Range<usize>, u16)> {
+    let lower = url.get(..8.min(url.len()))?.to_ascii_lowercase();
+    let (from, usual) = if lower.starts_with("https://") { (8, 443) } else { lower.starts_with("http://").then_some((7, 80))? };
+    let rest = &url[from..];
+    let to = from + rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
+    Some((&url[from..to], from..to, usual))
+}
+
+/// The port of the machine a program of which wrote `url`, when it is an address of that
+/// machine's loopback (or of every address, as servers say where they listen).
+pub fn loopback_port(url: &str) -> Option<u16> {
+    let (authority, _, usual) = authority(url)?;
+    let (host, port) = match authority.strip_prefix('[') {
+        Some(rest) => rest.split_once(']').map(|(host, port)| (host, port.strip_prefix(':').unwrap_or(port)))?,
+        None => authority.split_once(':').unwrap_or((authority, "")),
+    };
+    let host = host.to_ascii_lowercase();
+    let loopback = match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => ip.is_loopback() || ip.is_unspecified(),
+        Err(_) => {
+            host == "localhost" || host.strip_suffix(".localhost").is_some_and(|name| name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b)))
+        }
+    };
+    if !loopback {
+        return None;
+    }
+    if port.is_empty() { Some(usual) } else { port.parse().ok().filter(|p| *p > 0) }
+}
+
+/// `url`, one of [`loopback_port`]'s, at port `local` of this machine: a name stays, an address
+/// becomes the one that is listened on here.
+pub fn on_port(url: &str, local: u16) -> String {
+    let Some((authority, span, _)) = authority(url) else { return url.to_owned() };
+    let name = authority.split(':').next().filter(|n| n.to_ascii_lowercase().ends_with("localhost")).unwrap_or("127.0.0.1");
+    format!("{}{name}:{local}{}", &url[..span.start], &url[span.end..])
 }
 
 /// One visible word, possibly a Markdown link. Never infer a relative path or take
@@ -423,7 +538,7 @@ pub fn spots(screen: &Screen, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -
             };
             let end = (col..cols).find(|&c| cells[c].link != Some(i)).unwrap_or(cols);
             if let Some(target) = screen.links.get(i as usize).filter(|target| *target != PATHS_TAKEN) {
-                out.push(Spot::Link(Link { target: target.clone(), place: None, cells: (col..end).map(|c| (row, c)).collect() }));
+                out.push(Spot::Link(Link { target: target.clone(), cells: (col..end).map(|c| (row, c)).collect(), marked: true, ..Link::default() }));
             }
             col = end;
         }
@@ -440,11 +555,8 @@ pub fn spots(screen: &Screen, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -
                 continue;
             }
             let found = in_text(&line.chars, at)
-                .map(|(target, span)| (Spot::Link(Link { target, place: None, cells: line.cells[span.clone()].to_vec() }), span))
-                .or_else(|| {
-                    let (file, place, span) = path_in(&line.chars, at, ground, exists)?;
-                    Some((Spot::Link(Link { target: file.to_string_lossy().into_owned(), place, cells: line.cells[span.clone()].to_vec() }), span))
-                })
+                .map(|(target, span)| (Spot::Link(Link { target, cells: line.cells[span.clone()].to_vec(), ..Link::default() }), span))
+                .or_else(|| file_link(&line, at, ground, exists).map(|(link, span)| (Spot::Link(link), span)))
                 .or_else(|| {
                     hash_at(&line.chars, at).map(|span| (Spot::Hash(line.chars[span.clone()].iter().collect(), line.cells[span.clone()].to_vec()), span))
                 });
@@ -533,6 +645,63 @@ mod tests {
         in_text(&line.chars().collect::<Vec<_>>(), col).map(|(url, _)| url)
     }
 
+    #[test]
+    fn an_address_of_the_loopback_is_told_from_one_that_only_looks_like_it() {
+        for (url, port) in [
+            ("http://localhost:5173/a?b", 5173),
+            ("HTTP://LOCALHOST:80", 80),
+            ("https://localhost/x", 443),
+            ("http://app.localhost:3000", 3000),
+            ("http://127.0.0.1:8000/", 8000),
+            ("http://0.0.0.0:8000", 8000),
+            ("http://[::1]:9/", 9),
+            ("http://[::]:9", 9),
+            ("http://localhost:1\\\\@evil.org", 1),
+        ] {
+            assert_eq!(loopback_port(&url.replace("\\\\", "\\")), Some(port), "{url}");
+        }
+        for url in [
+            "http://localhost.evil.org:80",
+            "http://localhost:80@evil.org/",
+            "http://me@localhost:80/",
+            "http://evil.org/localhost:80",
+            "http://10.0.0.1:80",
+            "http://localhost:0",
+            "http://localhost:99999",
+            "http://localhost:80x",
+            "ftp://localhost:21",
+            "http://a b.localhost:80",
+            "http://한",
+        ] {
+            assert_eq!(loopback_port(url), None, "{url}");
+        }
+        assert_eq!(on_port("http://localhost:5173/a?b#c", 4000), "http://localhost:4000/a?b#c");
+        assert_eq!(on_port("https://app.localhost", 4000), "https://app.localhost:4000");
+        assert_eq!(on_port("http://0.0.0.0:8000/", 8000), "http://127.0.0.1:8000/");
+        assert_eq!(on_port("http://[::1]:9", 1234), "http://127.0.0.1:1234");
+    }
+
+    #[test]
+    fn on_another_machines_screen_what_looks_like_a_path_is_one_with_what_else_it_may_be() {
+        let on = |line: &str, col: usize| {
+            let text: Vec<char> = line.chars().collect();
+            paths_in(&text, col).map(|(tries, i, span)| (tries[i].path.clone(), tries[i].place, text[span].iter().collect::<String>(), tries.len()))
+        };
+        let path = |line: &str| on(line, 2).map(|(path, place, ..)| (path, place));
+        assert_eq!(path("src/main.rs:12:5: error"), Some(("src/main.rs".into(), Some((12, Some(5))))));
+        assert_eq!(path("main.rs에서는 안 된다"), Some(("main.rs".into(), None)));
+        assert_eq!(path("docs/한글.md를 본다"), Some(("docs/한글.md".into(), None)));
+        assert_eq!(path("(src/a.rs)."), Some(("src/a.rs".into(), None)));
+        assert_eq!(path("~/notes/todo"), Some(("~/notes/todo".into(), None)));
+        assert_eq!(path("Makefile"), None);
+        assert_eq!(path("1.25 and more"), None, "a number");
+        assert_eq!(path("https://x.org/a.rs"), None);
+        assert_eq!(on("app/[id]/page.tsx", 5).unwrap().0, "app/[id]/page.tsx", "`id` alone is no path");
+        assert!(on("docs/한글.md를", 2).unwrap().3 > 1, "with the particle too");
+        let long = "a/".repeat(5000);
+        assert_eq!(path(&long), None);
+    }
+
     #[cfg(unix)]
     const FILES: &[&str] = &[
         "/r/src/main.rs",
@@ -548,7 +717,7 @@ mod tests {
 
     #[cfg(unix)]
     fn ground() -> Ground {
-        Ground { home: Some("/home/me".into()), bases: vec!["/r".into()], spaced: false }
+        Ground { home: Some("/home/me".into()), bases: vec!["/r".into()], ..Ground::default() }
     }
 
     #[cfg(unix)]

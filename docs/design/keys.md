@@ -63,7 +63,7 @@ The help page and the Keys group of the settings page show the keys divided into
 
 | Category | Keys |
 | --- | --- |
-| Sessions | `new-session`, `sessions`, `next-session`, `previous-session`, `session-1`\~`session-9`, `last-session`, `next-waiting`, `rename-session`, `mute-session`, `end-session`, `move-session-up`, `move-session-down`, `sidebar` |
+| Sessions | `new-session`, `new-session-in`, `sessions`, `next-session`, `previous-session`, `session-1`\~`session-9`, `last-session`, `next-waiting`, `rename-session`, `mute-session`, `end-session`, `move-session-up`, `move-session-down`, `sidebar` |
 | Session list | The keys of the list of sessions (`list-…`) |
 | Panes | `split`, `split-right`, `split-left`, `split-down`, `split-up`, `focus-…`, `next-pane`, `previous-pane`, `promote-pane`, `move-pane-…`, `resize-panes` and the keys inside it (`resize-…`), `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes`, `zoom-pane`, `close-pane`, `pane-to-window` |
 | Screen and scrolling | `scroll-…`, `toggle-wrap`, `clear-history`, `find` and the keys of find (`find-older`, `find-newer`, `find-regex`, `find-case`), `new-output`, `reset-terminal`, `hints`, `open-scrollback` |

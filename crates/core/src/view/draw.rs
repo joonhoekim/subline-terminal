@@ -60,6 +60,7 @@ impl View {
             .chain(ids.iter().filter_map(|&id| self.badge(a, id)))
             .chain(self.palette_rows().into_iter().flatten().flat_map(|(_, l)| l))
             .chain(ids.iter().flat_map(|&id| self.history_body(a, id).into_iter().chain(self.history_rows(a, id).into_iter().flatten().flat_map(|r| r.labels))))
+            .chain(self.asked_rows())
             .chain(self.context_lines(a).into_iter().flat_map(|l| l.labels))
             .chain(self.menu_labels())
             .chain(self.tip_label())
