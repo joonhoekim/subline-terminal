@@ -12,7 +12,7 @@ use std::{
         unix::{net::UnixStream, process::CommandExt},
     },
     process::{Command, Stdio},
-    sync::mpsc,
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::Duration,
 };
@@ -28,7 +28,8 @@ type Request = (&'static str, Value);
 
 pub struct Browser {
     pipe: UnixStream,
-    input: mpsc::SyncSender<Request>,
+    input: mpsc::SyncSender<Option<Request>>,
+    viewport: Arc<Mutex<(u32, u32)>>,
     worker: Option<thread::JoinHandle<()>>,
 }
 
@@ -44,6 +45,8 @@ impl Browser {
         let (input, commands) = mpsc::sync_channel(256);
         let socket = pipe.try_clone()?;
         let events = input.clone();
+        let viewport = Arc::new(Mutex::new(size));
+        let requested = viewport.clone();
         let worker = thread::Builder::new().spawn(move || {
             let Ok(profile) = tempfile::tempdir() else { return };
             let mut profile_arg = std::ffi::OsString::from("--user-data-dir=");
@@ -71,7 +74,7 @@ impl Browser {
             });
             drop(child);
             let Some(mut browser) = browser else { return };
-            if let Err(error) = run(&socket, page, size, commands, events, updates) {
+            if let Err(error) = run(&socket, page, requested, commands, events, updates) {
                 eprintln!("Web viewer: {error}");
             }
             let _ = socket.shutdown(Shutdown::Both);
@@ -84,7 +87,7 @@ impl Browser {
             let _ = browser.kill();
             let _ = browser.wait();
         })?;
-        Ok(Self { pipe, input, worker: Some(worker) })
+        Ok(Self { pipe, input, viewport, worker: Some(worker) })
     }
 
     /// On process exit, allow the worker to reap Chrome and remove the temporary profile.
@@ -96,16 +99,22 @@ impl Browser {
     }
 
     pub fn send(&self, method: &'static str, params: Value) {
-        let _ = self.input.try_send((method, params));
+        let _ = self.input.try_send(Some((method, params)));
     }
 
+    /// The writer checks the latest size on every wake, even when input fills the queue.
     pub fn resize(&self, size: (u32, u32)) {
-        self.send("Emulation.setDeviceMetricsOverride", metrics(size));
+        *self.viewport.lock().unwrap() = size;
+        let _ = self.input.try_send(None);
     }
 }
 
 fn metrics((width, height): (u32, u32)) -> Value {
     json!({"width":width, "height":height, "deviceScaleFactor":1, "mobile":false})
+}
+
+fn screencast() -> Value {
+    json!({"format":"jpeg","quality":92})
 }
 
 fn send(mut socket: &UnixStream, id: u32, session: Option<&str>, method: &str, params: Value) -> io::Result<()> {
@@ -136,12 +145,42 @@ fn reply(reader: &mut impl BufRead, id: u32) -> io::Result<Value> {
     }
 }
 
+/// Restart the screencast after a resize. A static page can otherwise keep the
+/// last frame at its old size until the next input changes the page.
+fn write_commands(
+    socket: &UnixStream,
+    session: &str,
+    commands: mpsc::Receiver<Option<Request>>,
+    viewport: &Mutex<(u32, u32)>,
+    mut size: (u32, u32),
+) -> io::Result<()> {
+    let mut id = 13u32;
+    let mut issue = |method, params| {
+        let result = send(socket, id, Some(session), method, params);
+        id = id.wrapping_add(1);
+        result
+    };
+    for command in commands {
+        let next = *viewport.lock().unwrap();
+        if size != next {
+            issue("Page.stopScreencast", json!({}))?;
+            issue("Emulation.setDeviceMetricsOverride", metrics(next))?;
+            issue("Page.startScreencast", screencast())?;
+            size = next;
+        }
+        if let Some((method, params)) = command {
+            issue(method, params)?;
+        }
+    }
+    Ok(())
+}
+
 fn run(
     socket: &UnixStream,
     page: Page,
-    size: (u32, u32),
-    commands: mpsc::Receiver<Request>,
-    events: mpsc::SyncSender<Request>,
+    viewport: Arc<Mutex<(u32, u32)>>,
+    commands: mpsc::Receiver<Option<Request>>,
+    events: mpsc::SyncSender<Option<Request>>,
     updates: channel::SyncSender<Update>,
 ) -> io::Result<()> {
     let mut reader = BufReader::new(socket);
@@ -151,6 +190,7 @@ fn run(
     let result = reply(&mut reader, 2)?;
     let session = result["sessionId"].as_str().ok_or_else(|| io::Error::other("missing browser session"))?;
     send(socket, 3, None, "Browser.setDownloadBehavior", json!({"behavior":"deny"}))?;
+    let size = *viewport.lock().unwrap();
     send(socket, 4, Some(session), "Emulation.setDeviceMetricsOverride", metrics(size))?;
     reply(&mut reader, 4)?;
     send(socket, 5, Some(session), "Page.enable", json!({}))?;
@@ -173,7 +213,7 @@ fn run(
         send(socket, 6, Some(session), "Page.setDocumentContent", json!({"frameId":target,"html":html}))?;
         reply(&mut reader, 6)?;
     }
-    send(socket, 7, Some(session), "Page.startScreencast", json!({"format":"jpeg","quality":92}))?;
+    send(socket, 7, Some(session), "Page.startScreencast", screencast())?;
     const REVIEW: &str = "https://review.invalid/";
     if matches!(&page, Page::Question(_)) {
         send(socket, 8, Some(session), "Page.navigate", json!({"url":REVIEW}))?;
@@ -183,17 +223,13 @@ fn run(
 
     let writer = socket.try_clone()?;
     let session = session.to_owned();
+    let requested = viewport.clone();
     thread::Builder::new().spawn(move || {
-        let mut id = 13u32;
-        for (method, params) in commands {
-            if send(&writer, id, Some(&session), method, params).is_err() {
-                let _ = writer.shutdown(Shutdown::Both);
-                break;
-            }
-            id = id.wrapping_add(1);
-        }
+        let _ = write_commands(&writer, &session, commands, &requested, size);
+        let _ = writer.shutdown(Shutdown::Both);
     })?;
 
+    let enqueue = |request| events.send(Some(request)).map_err(|_| io::Error::other("closed"));
     loop {
         let message = receive(&mut reader)?;
         let params = &message["params"];
@@ -211,20 +247,22 @@ fn run(
                 } else {
                     ("Fetch.failRequest", json!({"requestId":id,"errorReason":"BlockedByClient"}))
                 };
-                events.send(response).map_err(|_| io::Error::other("closed"))?;
+                enqueue(response)?;
             }
             Some("Runtime.bindingCalled") if params["name"] == "sltRespond" => {
                 if let Page::Question(question) = &page
                     && params["payload"].as_str().is_some_and(|s| question.submit(s))
                 {
-                    events.send(("Runtime.evaluate", json!({"expression":"window.sltComplete(true)"}))).map_err(|_| io::Error::other("closed"))?;
+                    enqueue(("Runtime.evaluate", json!({"expression":"window.sltComplete(true)"})))?;
                 }
             }
             Some("Page.screencastFrame") => {
                 let bytes = STANDARD.decode(params["data"].as_str().unwrap_or_default()).map_err(io::Error::other)?;
                 let frame = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).map_err(io::Error::other)?.into_rgba8();
-                updates.send(Update::Frame(frame)).map_err(|_| io::Error::other("closed"))?;
-                events.send(("Page.screencastFrameAck", json!({"sessionId":params["sessionId"]}))).map_err(|_| io::Error::other("closed"))?;
+                if frame.dimensions() == *viewport.lock().unwrap() {
+                    updates.send(Update::Frame(frame)).map_err(|_| io::Error::other("closed"))?;
+                }
+                enqueue(("Page.screencastFrameAck", json!({"sessionId":params["sessionId"]})))?;
             }
             Some(kind @ ("Page.frameStartedLoading" | "Page.frameStoppedLoading")) if params["frameId"] == target => {
                 updates.send(Update::Loading(kind == "Page.frameStartedLoading")).map_err(|_| io::Error::other("closed"))?;
@@ -235,7 +273,7 @@ fn run(
                 }
             }
             Some("Page.javascriptDialogOpening") => {
-                let _ = events.send(("Page.handleJavaScriptDialog", json!({"accept":false})));
+                enqueue(("Page.handleJavaScriptDialog", json!({"accept":false})))?;
             }
             Some("Target.detachedFromTarget" | "Inspector.targetCrashed") => return Ok(()),
             _ => {}
@@ -247,7 +285,29 @@ fn run(
 mod tests {
     use super::*;
 
-    /// A real browser, no window or network. The page changes colour only upon a click.
+    #[test]
+    fn a_full_input_queue_keeps_the_last_resize() {
+        let (pipe, peer) = UnixStream::pair().unwrap();
+        pipe.set_write_timeout(Some(Duration::from_secs(1))).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let (input, commands) = mpsc::sync_channel(1);
+        let size = (320, 240);
+        let viewport = Arc::new(Mutex::new(size));
+        let browser = Browser { pipe: UnixStream::pair().unwrap().0, viewport: viewport.clone(), input, worker: None };
+        browser.resize((480, 320));
+        browser.resize((640, 480));
+        drop(browser);
+        write_commands(&pipe, "preview", commands, &viewport, size).unwrap();
+        let mut reader = BufReader::new(peer);
+        assert_eq!(receive(&mut reader).unwrap()["method"], "Page.stopScreencast");
+        let resize = receive(&mut reader).unwrap();
+        assert_eq!(resize["method"], "Emulation.setDeviceMetricsOverride");
+        assert_eq!(resize["params"], metrics((640, 480)));
+        assert_eq!(receive(&mut reader).unwrap()["method"], "Page.startScreencast");
+    }
+
+    /// A real browser, no window or network. Resizing a static page supplies a
+    /// fresh frame without waiting for the click that changes its colour.
     #[test]
     #[ignore = "requires Chromium or Google Chrome on PATH"]
     fn browser_click() {
@@ -255,12 +315,12 @@ mod tests {
         write!(file, r#"<body style="background:red" onclick="document.body.style.background='blue'"></body>"#).unwrap();
         let (updates, frames) = channel::sync_channel(1);
         let browser = Browser::start(Page::Snapshot(file.path().into()), (320, 240), updates).unwrap();
-        let wait = |channel: usize| {
+        let wait = |channel: usize, size: (u32, u32)| {
             let start = std::time::Instant::now();
             loop {
-                assert!(start.elapsed() < Duration::from_secs(12), "no frame with channel {channel}");
+                assert!(start.elapsed() < Duration::from_secs(10), "no frame with channel {channel} at {size:?}");
                 match frames.try_recv() {
-                    Ok(Update::Frame(image)) if image.dimensions() == (320, 240) => {
+                    Ok(Update::Frame(image)) if image.dimensions() == size => {
                         let pixel = image.get_pixel(50, 50);
                         if pixel[channel] > 200 && pixel[2 - channel] < 30 {
                             break;
@@ -271,11 +331,17 @@ mod tests {
                 }
             }
         };
-        wait(0);
+        wait(0, (320, 240));
+        browser.resize((601, 315));
+        wait(0, (601, 315));
+        for height in (240..315).rev() {
+            browser.resize((320, height));
+        }
+        wait(0, (320, 240));
         for (kind, buttons) in [("mousePressed", 1), ("mouseReleased", 0)] {
             browser.send("Input.dispatchMouseEvent", json!({"type":kind,"button":"left","buttons":buttons,"x":50,"y":50,"clickCount":1}));
         }
-        wait(2);
+        wait(2, (320, 240));
         drop(frames);
         browser.finish();
     }

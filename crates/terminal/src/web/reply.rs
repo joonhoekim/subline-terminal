@@ -99,6 +99,54 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// The trusted wrapper runs inside two differently sized browser viewports.
+    #[test]
+    #[ignore = "requires Chromium or Google Chrome on PATH"]
+    fn browser_review_keeps_back_in_place_and_shows_the_way_out() {
+        let path = std::env::var_os("PATH");
+        let browser = ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"]
+            .iter()
+            .find_map(|name| subline_terminal_proto::program::which(Path::new(name), path.as_deref()))
+            .unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("check.html");
+        let page = shell(&"Long title ".repeat(32), "").replace('&', "&amp;").replace('"', "&quot;");
+        let check = r#"
+<script>
+onload = () => {
+  for (const view of [frames[0], frames[1]]) {
+    const find = selector => view.document.querySelector(selector);
+    const rect = selector => find(selector).getBoundingClientRect();
+    const review = rect('#review');
+    find('#review').click();
+    if (rect('#back').x !== review.x || rect('#send').right > review.x ||
+        rect('#cancel').left < 0 || rect('#send').bottom > view.innerHeight) return;
+    const cancel = view.name === 'cancel';
+    view.sltRespond = () => view.sltComplete(true);
+    view.finish(view.name);
+    if (find('iframe, button, textarea') || !rect('main').height || !rect('kbd').height ||
+        find('main h1').textContent !== (cancel ? 'Cancelled' : 'Response sent')) return;
+  }
+  document.title = 'Passed';
+};
+</script>"#;
+        fs::write(
+            &file,
+            format!(
+                r#"<iframe name="submit" width="175" height="70" srcdoc="{page}"></iframe>
+<iframe name="cancel" width="800" height="400" srcdoc="{page}"></iframe>{check}"#
+            ),
+        )
+        .unwrap();
+        let output = subline_terminal_testkit::output(
+            std::process::Command::new(browser)
+                .args(["--headless", "--disable-background-networking", "--no-first-run", "--dump-dom"])
+                .arg(format!("--user-data-dir={}", temp.path().display()))
+                .arg(file),
+        );
+        assert!(output.status.success() && String::from_utf8_lossy(&output.stdout).contains("<title>Passed</title>"));
+    }
+
     #[test]
     fn only_one_live_view_can_answer_and_the_result_is_data() {
         let temp = tempfile::tempdir().unwrap();
