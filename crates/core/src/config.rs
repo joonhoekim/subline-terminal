@@ -177,6 +177,18 @@ choice! {
 }
 
 choice! {
+    /// The click that opens a link.
+    pub(crate) enum LinkClick {
+        #[default]
+        Ctrl = "ctrl",
+        /// A click with nothing held, where the program does not take the mouse.
+        Plain = "plain",
+        /// None: the menu alone opens and copies links.
+        Menu = "menu",
+    }
+}
+
+choice! {
     /// A named look of the marks of messages between panes: the defaults of the keys of
     /// `FLOW_LOOK`, which those keys written in the file go over.
     pub(crate) enum FlowPreset {
@@ -450,6 +462,30 @@ pub(crate) const KNOBS: &[Knob] = &[
         "The color of hints' labels and boxes: one of the color theme's named colors, so it follows the theme",
     ),
     knob(
+        "scroll.lines",
+        field!(Number 1.0, 50.0, 1.0: scroll_lines),
+        "rows",
+        "How far one notch of the wheel moves through the history and the terminal's own lists. A touchpad moves as far as the fingers do",
+    ),
+    knob(
+        "scroll.program_lines",
+        field!(Number 1.0, 50.0, 1.0: scroll_program_lines),
+        "steps",
+        "How many steps one notch of the wheel sends a program that takes the mouse or fills the screen (an editor, a pager, an agent). What a step moves is the program's to say",
+    ),
+    knob(
+        "selection.copy",
+        field!(Bool: copy_on_select),
+        "",
+        "Copy what the mouse selects to the clipboard as soon as the button is let go. A click that selects nothing leaves the clipboard alone, and a middle click pastes the selection either way",
+    ),
+    knob(
+        "links.click",
+        field!(Choice LinkClick: link_click),
+        "",
+        "What opens a link or a path on the screen: ctrl, Ctrl+click; plain, a click alone too (a program that takes the mouse keeps plain clicks); menu, only the right button's menu, which opens and copies links in every case",
+    ),
+    knob(
         "input.shift_enter_newline",
         field!(Bool: shift_enter_newline),
         "",
@@ -690,6 +726,11 @@ pub struct Config {
     pub(crate) shift_enter_newline: bool,
     pub(crate) paste_confirm: PasteConfirm,
     pub(crate) strip_hidden: bool,
+    /// Rows a notch of the wheel moves in the history, and steps it sends a program.
+    pub(crate) scroll_lines: f32,
+    pub(crate) scroll_program_lines: f32,
+    pub(crate) copy_on_select: bool,
+    pub(crate) link_click: LinkClick,
     /// Mebibytes.
     pub(crate) upload_limit: f32,
     pub(crate) hint_style: hints::Style,
@@ -785,6 +826,10 @@ impl Default for Config {
             shift_enter_newline: true,
             paste_confirm: PasteConfirm::Unbracketed,
             strip_hidden: true,
+            scroll_lines: 3.0,
+            scroll_program_lines: 3.0,
+            copy_on_select: false,
+            link_click: LinkClick::Ctrl,
             upload_limit: 100.0,
             hint_style: hints::Style::Box,
             hint_color: hints::Tint::Yellow,

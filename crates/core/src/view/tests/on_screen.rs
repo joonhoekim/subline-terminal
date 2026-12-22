@@ -709,3 +709,82 @@ fn visible_png_links_open_in_the_window_without_typing_or_moving_the_grid() {
     assert!(rig.view.link_boxes().is_empty());
     assert!(rig.inputs().is_empty());
 }
+
+/// A session showing `rows` with these settings, and where the middle of a cell is.
+fn pointed(config: config::Config, rows: &[&str], modes: Modes) -> (Rig, impl Fn(usize, usize) -> (f64, f64) + use<>) {
+    let mut rig = Rig::with(Start::New(None), config);
+    rig.attached(rows, modes);
+    let (cw, ch) = (rig.view.shared.fonts.cell_width as f64 / 2.0, rig.view.shared.fonts.cell_height as f64 / 2.0);
+    let origin = rig.view.cell_grid().origin;
+    (rig, move |row, col| (origin.0 as f64 / 2.0 + (col as f64 + 0.5) * cw, origin.1 as f64 / 2.0 + (row as f64 + 0.5) * ch))
+}
+
+fn drag(rig: &mut Rig, from: (f64, f64), to: (f64, f64)) {
+    rig.pointer(from, Pointer::Press(Some(mouse::Button::Left)));
+    rig.pointer(to, Pointer::Motion);
+    rig.pointer(to, Pointer::Release(Some(mouse::Button::Left)));
+}
+
+fn copied(rig: &mut Rig) -> Vec<String> {
+    rig.view.effects().into_iter().filter_map(|e| if let Effect::Clipboard(text) = e { Some(text) } else { None }).collect()
+}
+
+fn opened(rig: &mut Rig) -> usize {
+    rig.view.effects().iter().filter(|e| matches!(e, Effect::Open(_))).count()
+}
+
+#[test]
+fn what_the_mouse_selects_is_copied_when_the_settings_say_and_a_click_copies_nothing() {
+    let copies = || config::Config { copy_on_select: true, ..alone() };
+    let (mut rig, at) = pointed(copies(), &["hello world", ""], Modes::default());
+    drag(&mut rig, at(0, 0), at(0, 4));
+    assert_eq!(copied(&mut rig), ["hello"]);
+    drag(&mut rig, at(0, 7), at(0, 7));
+    assert!(copied(&mut rig).is_empty(), "a click");
+    drag(&mut rig, at(1, 2), at(1, 8));
+    assert!(copied(&mut rig).is_empty(), "blank cells");
+    let (mut rig, at) = pointed(copies(), &["hello world", ""], Modes { mouse: true, sgr_mouse: true, ..Modes::default() });
+    drag(&mut rig, at(0, 0), at(0, 4));
+    assert!(copied(&mut rig).is_empty(), "the program's own drag");
+    let (mut rig, at) = pointed(alone(), &["hello world", ""], Modes::default());
+    drag(&mut rig, at(0, 0), at(0, 4));
+    assert!(copied(&mut rig).is_empty(), "not unless asked for");
+}
+
+#[test]
+fn the_settings_say_which_click_opens_a_link_and_the_menu_copies_it() {
+    let link = "https://a.test/x";
+    let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
+    for (click, plain, held) in [(config::LinkClick::Ctrl, 0, 1), (config::LinkClick::Plain, 1, 1), (config::LinkClick::Menu, 0, 0)] {
+        let (mut rig, at) = pointed(config::Config { link_click: click, ..alone() }, &[link], Modes::default());
+        rig.drain();
+        drag(&mut rig, at(0, 2), at(0, 2));
+        assert_eq!(opened(&mut rig), plain, "{click:?}, a plain click");
+        drag(&mut rig, at(0, 1), at(0, 6));
+        assert_eq!(opened(&mut rig), 0, "{click:?}, a drag selects");
+        rig.hold(ctrl);
+        drag(&mut rig, at(0, 9), at(0, 9));
+        assert_eq!(opened(&mut rig), held, "{click:?}, with Ctrl");
+        rig.hold(Modifiers::default());
+        rig.pointer(at(0, 2), Pointer::Press(Some(mouse::Button::Right)));
+        rig.pointer(at(0, 2), Pointer::Release(Some(mouse::Button::Right)));
+        let copy = rig.view.pointer.menu.as_ref().unwrap().items.iter().find(|(i, _)| matches!(i, context_menu::Item::CopyLink(_))).unwrap().0.clone();
+        assert_eq!(copy.words(), lang::t().copy_link);
+        rig.view.menu_do(Some(copy));
+        assert_eq!(copied(&mut rig), [link]);
+    }
+}
+
+#[test]
+fn a_notch_of_the_wheel_moves_as_the_settings_say_apart_for_the_history_and_for_programs() {
+    let config = || config::Config { scroll_lines: 7.0, scroll_program_lines: 2.0, ..alone() };
+    let notch = Pointer::Axis { horizontal: 0.0, vertical: 0.0, discrete: -1 };
+    let (mut rig, at) = pointed(config(), &["$ "], Modes::default());
+    rig.notice(Notice::Screen(Screen { history: 100, ..screen(&["$ "], Modes::default()) }));
+    rig.drain();
+    rig.pointer(at(0, 0), notch);
+    assert!(rig.requests().iter().any(|r| matches!(r, Request::Scroll { offset: 7, .. })));
+    let (mut rig, at) = pointed(config(), &["$ "], Modes { alt_screen: true, ..Modes::default() });
+    rig.pointer(at(0, 0), notch);
+    assert_eq!(rig.inputs().len(), 2, "arrows to a full-screen program");
+}

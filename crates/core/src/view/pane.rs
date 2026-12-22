@@ -455,6 +455,16 @@ impl Pane {
         shared.set_clipboard(sel.text(screen));
     }
 
+    /// The selection just made onto the clipboard (`selection.copy`), unless it is of blank
+    /// cells alone: what the clipboard has is worth more.
+    pub(super) fn copy_selected(&self, shared: &mut Shared) {
+        let (Some(sel), Some(screen)) = (&self.selection, &self.screen) else { return };
+        let text = sel.text(screen);
+        if !text.trim().is_empty() {
+            shared.set_clipboard(text);
+        }
+    }
+
     /// As `copy_selection`, without the indentation the lines share.
     pub(super) fn copy_without_indent(&self, shared: &mut Shared) {
         let (Some(sel), Some(screen)) = (&self.selection, &self.screen) else { return };

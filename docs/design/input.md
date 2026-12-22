@@ -41,12 +41,13 @@ A press of the pointer and a tap of a finger are taken by the first of the follo
 - For mouse input and Ctrl+Shift+G, the window also recognises a workbench by its reserved `slc-view-` session prefix. A launcher such as `env` may still be the reported program. Shift+wheel and sideways trackpad gestures over the workbench send Shift with wheel buttons 4 and 5 at the pointer.
 - The old format cannot send a position past 223 cells. An event at such a position is not sent.
 - When the program does not want the mouse and is full screen (alt screen), the wheel goes as the up and down arrow keys. When the program neither wants the mouse nor is full screen, the wheel scrolls the scrollback.
-- The wheel goes to the pane under the pointer. One step is three rows.
+- The wheel goes to the pane under the pointer. One step is `scroll.lines` rows in the scrollback, and is sent to a program `scroll.program_lines` times (both 3 by default). They are apart because programs differ in how far one report moves them. A touchpad moves as far as the fingers do.
 
 ## Selecting with the mouse
 
 - Dragging with the left button selects by the character. Pressing the same cell again within 400ms selects by the word, and once more by the row.
 - When the button is let go, the selected text becomes the primary selection. A middle click pastes it.
+- With `selection.copy` on, it is copied to the clipboard too at that moment. Only what the mouse selected is. A click that selects nothing, a selection of blank cells alone, and a drag while the program takes the mouse leave the clipboard as it is, so that what was in it is not lost unnoticed.
 - When the system has no primary selection, the window remembers the selected text. On macOS the app's windows remember it together, and on Windows each window remembers its own.
 - A right click puts a menu up at that place.
 
@@ -112,7 +113,7 @@ A press of the pointer and a tap of a finger are taken by the first of the follo
 
 - There are three kinds of link: one the program marked (OSC 8), an address written in the text (a URL), and a [file path](#file-path-links) written in the text. When two overlap on one cell, it is the one that comes first in this order.
 - An address written in the text is one that starts with `https://`, `http://`, `file://`, `ftp://` or `mailto:`. Punctuation at the end is left out of the address. A closing parenthesis belongs to the address only when there is an opening parenthesis inside the address.
-- Ctrl+click opens a link. A finger opens it with [Open link] in the menu that a long press puts up. The right click's menu has [Open link] too.
+- Ctrl+click opens a link. With `links.click` set to `plain` a click alone opens it too while the program does not want the mouse, and with `menu` only the menu does. A finger opens it with [Open link] in the menu that a long press puts up. The right click's menu has [Open link] too, and [Copy link] under it ([Copy path] for a file) copies it without opening it.
 - With the mouse over it, a link is underlined. It is looked for again when the pointer goes to another cell, and the underline is removed when the screen changes. It is not drawn while selecting with the mouse.
 - While the program wants the mouse, the underline is drawn only when the pointer moves with Ctrl held.
 - Ctrl+click on a link opens the link even when the program wants the mouse. Ctrl+click where there is no link goes to the program.

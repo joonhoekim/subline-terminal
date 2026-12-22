@@ -363,11 +363,14 @@ bracketed paste를 켠 셸이나 대화 프로그램의 입력란에서 Shift+En
 
 스크롤은 픽셀 단위이고 관성이 있다. 두 손가락으로 핀치하면 글자 크기가 아니라 보기만 확대한다(핀치 확대. 열 × 행은 그대로).
 
-선택: 마우스로 끌면 글자, 두 번 누르면 낱말, 세 번 누르면 행 단위다. 손가락은 길게 눌러 끈다. 고른 글은 주 선택(primary)이 되고 가운데 클릭이 그것을 붙인다. Ctrl+Insert·Shift+Insert도 복사·붙여넣기이고, Ctrl+Shift+A는 화면 전체를 고른다. 오른쪽 버튼(손가락은 길게 눌렀다 놓기)은 그 자리에 [링크 열기](링크 위일 때)·[복사](고른 것이 있을 때)·[들여쓰기 없이 복사](고른 행들에 공통 들여쓰기가 있을 때. command palette의 `copy-without-indent`도 같다)·[붙여넣기]·[새 창]·[새 pane]·[오른쪽에 나누기]·[아래에 나누기]가 든 메뉴를 띄운다. pane이 둘 이상이면 [master로](auto와 master stack에서)·[한 pane만 보기](또는 [모든 pane 보기])·[pane 닫기]도 든다. 다른 곳을 누르거나 키를 치거나 휠을 굴리면 닫힌다.
+선택: 마우스로 끌면 글자, 두 번 누르면 낱말, 세 번 누르면 행 단위다. 손가락은 길게 눌러 끈다. 고른 글은 주 선택(primary)이 되고 가운데 클릭이 그것을 붙인다. `selection.copy = true`면 버튼을 놓을 때 클립보드에도 복사한다. 아무것도 고르지 않은 클릭과 빈 칸만 고른 것은 클립보드를 바꾸지 않는다. Ctrl+Insert·Shift+Insert도 복사·붙여넣기이고, Ctrl+Shift+A는 화면 전체를 고른다. 오른쪽 버튼(손가락은 길게 눌렀다 놓기)은 그 자리에 [링크 열기]·[링크 복사]나 [경로 복사](링크 위일 때)·[복사](고른 것이 있을 때)·[들여쓰기 없이 복사](고른 행들에 공통 들여쓰기가 있을 때. command palette의 `copy-without-indent`도 같다)·[붙여넣기]·[새 창]·[새 pane]·[오른쪽에 나누기]·[아래에 나누기]가 든 메뉴를 띄운다. pane이 둘 이상이면 [master로](auto와 master stack에서)·[한 pane만 보기](또는 [모든 pane 보기])·[pane 닫기]도 든다. 다른 곳을 누르거나 키를 치거나 휠을 굴리면 닫힌다.
+
+붙여넣기: 붙여넣는 글에서 보이지 않는 문자를 빼고, 몇 개를 뺐는지 창의 줄에 알린다. 폭이 없는 공백, 글의 방향을 바꾸는 문자, 태그 문자가 그것이다. 이어 붙인 이모지와, 페르시아어나 힌디어처럼 이음 문자가 있어야 하는 글은 그대로다. `paste.strip_hidden = false`면 빼지 않는다.
+
 
 slc의 맨 윗줄에서 Shift를 누른 채 왼쪽 버튼을 클릭하면 slc에 Shift가 전달되어 탭 구간을 선택할 수 있다. 다른 줄에서는 평소처럼 터미널의 텍스트를 선택한다.
 
-스크롤: Shift+PageUp·PageDown은 한 화면씩, Shift+Home·End는 맨 위·맨 아래로 간다(전체 화면 프로그램에서는 프로그램에 간다). 위를 보는 동안 출력이 오면 오른쪽 아래에 "새 출력 ↓"이 뜬다. 스크롤하는 동안 오른쪽 가장자리에 스크롤바가 보이고(프롬프트와 찾은 곳에 눈금), 끌 수 있다.
+스크롤: Shift+PageUp·PageDown은 한 화면씩, Shift+Home·End는 맨 위·맨 아래로 간다(전체 화면 프로그램에서는 프로그램에 간다). 위를 보는 동안 출력이 오면 오른쪽 아래에 "새 출력 ↓"이 뜬다. 스크롤하는 동안 오른쪽 가장자리에 스크롤바가 보이고(프롬프트와 찾은 곳에 눈금), 끌 수 있다. 휠 한 칸에 움직이는 행은 `scroll.lines`(기본 3), 마우스를 받거나 전체 화면인 프로그램에 보내는 단계는 `scroll.program_lines`(기본 3)다.
 
 찾기는 히스토리와 화면 전체에서 행마다 찾는다. 찾는 말이 소문자뿐이면 대소문자를 가리지 않는다. 정규식은 아니다. 마지막 명령의 출력 복사는 출력이 화면을 넘어도 통째로 복사한다.
 
@@ -1036,6 +1039,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 - 에디션의 글꼴은 별도로 준비한다. Classic은 D2Coding, Editorial과 Editorial Night는 Iosevka와 Baskerville, Workstation과 Gameboy는 NeoDunggeunmo, Workstation Day는 GalmuriMono11을 쓴다. Silence, Garden, Instrument는 본문에 Iosevka를, 제목에 각각 Helvetica Neue, Georgia, Avenir Next를 쓴다. 시스템에 설치하거나 `config.toml` 옆의 `fonts` 폴더에 글꼴 파일을 넣고 앱을 다시 연다. 없는 글꼴은 다른 글꼴로 표시한다.
 - 제목에 다른 글꼴을 쓰려면 `ui.font`에서 Enter를 누른다. 비례폭을 포함한 모든 글꼴이 보인다. Enter로 적용하고, 본문 글꼴로 돌아가려면 맨 위의 “터미널 그리드”를 고른다. `ui.scale`은 제목 크기의 배율이다. `editorial`과 `workstation` 사이드바에서는 스타일의 기본 크기를 기준으로 모든 글자를 조정한다.
 - `language`: `auto`(기본)는 `LC_ALL`, `LC_MESSAGES`, `LANG` 순으로 처음 있는 값을 본다(ko, ja, 그 밖은 영어). 설정의 설명(`config schema`)과 CLI의 말은 영어다.
+- 링크를 여는 클릭: `links.click`은 `ctrl`(기본, Ctrl+클릭), `plain`(그냥 클릭도. 마우스를 받는 프로그램에서는 Ctrl+클릭만), `menu`(오른쪽 버튼의 메뉴에서만)다.
 - 그 밖의 키: `line_height`(글자 크기의 배수, 기본 1.3), `window.opacity`(기본 배경만 비친다, 기본 1), `window.decorations`(`none`(기본) 또는 `client`: 창이 제목 표시줄과 닫기 단추를 직접 그린다), `window.topbar`(상단바를 보일지, 기본 `true`), `wrap`(긴 줄을 다음 행으로 접을지, 기본 `true`), `notify.command_after`, `notify.states`, `notify.done_after`, `notify.workers`, `power.keep_awake`, `push.command`, `push.states`, `push.when`, `push.away_after`, `paste.confirm`, `remote.upload_limit`, `hints.style`, `hints.color`(위의 해당 절).
 
 ### 파일과 환경 변수

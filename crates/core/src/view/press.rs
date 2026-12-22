@@ -166,8 +166,9 @@ impl View {
         let left = b == mouse::Button::Left;
         // A link opens on Ctrl+click even where the program takes the mouse: a click with Ctrl on
         // anything else goes to it as before.
+        let ctrl = self.modifiers.ctrl && self.shared.config.link_click != config::LinkClick::Menu;
         if left
-            && self.modifiers.ctrl
+            && ctrl
             && self.pane().screen.as_ref().is_some_and(|s| s.modes.mouse)
             && let Some(link) = self.link_at(self.panes.focus, position)
         {
@@ -178,7 +179,7 @@ impl View {
             return;
         }
         match b {
-            mouse::Button::Left if self.modifiers.ctrl => {
+            mouse::Button::Left if ctrl => {
                 if let Some(link) = self.link_at(self.panes.focus, position) {
                     self.open_link(&link);
                 }

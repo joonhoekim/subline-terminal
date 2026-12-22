@@ -7,6 +7,7 @@ use unicode_width::UnicodeWidthStr;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Item {
     OpenLink(crate::links::Link),
+    CopyLink(crate::links::Link),
     Reply(String),
     Copy,
     /// Without the indentation the selected lines share, when they share any.
@@ -45,6 +46,8 @@ impl Item {
     pub(crate) fn words(&self) -> &'static str {
         match self {
             Item::OpenLink(_) => crate::lang::t().open_link,
+            Item::CopyLink(link) if std::path::Path::new(&link.target).is_absolute() => crate::lang::t().copy_path,
+            Item::CopyLink(_) => crate::lang::t().copy_link,
             Item::Reply(_) => "Reply",
             Item::Copy => crate::lang::t().copy,
             Item::CopyWithoutIndent => crate::lang::t().copy_without_indent,

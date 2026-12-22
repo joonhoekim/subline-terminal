@@ -192,7 +192,8 @@ impl View {
     /// The menu at a surface point: the link there, the selection, what is always there, and
     /// the panes' (the master, closing) when there are more than one.
     pub(super) fn show_menu(&mut self, at: (f64, f64), link: Option<links::Link>) {
-        let mut items: Vec<context_menu::Item> = link.map(context_menu::Item::OpenLink).into_iter().collect();
+        let mut items: Vec<context_menu::Item> =
+            link.into_iter().flat_map(|link| [context_menu::Item::OpenLink(link.clone()), context_menu::Item::CopyLink(link)]).collect();
         if let Some(link) = self.response_link() {
             items.push(context_menu::Item::Reply(link.to_owned()));
         }
@@ -276,6 +277,7 @@ impl View {
         self.pointer.menu = None;
         match item {
             Some(context_menu::Item::OpenLink(link)) => self.open_link(&link),
+            Some(context_menu::Item::CopyLink(link)) => self.shared.set_clipboard(link.target),
             Some(context_menu::Item::Reply(link)) => {
                 if self.response_link() == Some(&link) {
                     self.shared.open(&link);
@@ -571,8 +573,18 @@ impl View {
                 let Some(pane) = self.panes.all.get_mut(&id) else { return };
                 if selection::Selection::finish(&mut pane.selection) {
                     self.changed();
+                    let m = self.modifiers;
+                    if self.shared.config.link_click == config::LinkClick::Plain
+                        && !(m.shift || m.ctrl || m.alt || m.logo)
+                        && let Some(link) = self.link_at(id, position)
+                    {
+                        self.open_link(&link);
+                    }
                 } else {
                     pane.selected(&mut self.shared);
+                    if self.shared.config.copy_on_select {
+                        pane.copy_selected(&mut self.shared);
+                    }
                 }
             }
             _ => {
@@ -635,7 +647,12 @@ impl View {
             }
             return self.changed();
         }
-        let lines = self.wheel_lines(vertical, discrete);
+        let modes = self.panes.all.get(&id).and_then(|p| p.screen.as_ref()).map(|s| s.modes);
+        let lines = if discrete != 0 && modes.is_some_and(|m| mouse::wheel_is_programs(&m, self.modifiers.shift)) {
+            f64::from(discrete) * f64::from(self.shared.config.scroll_program_lines)
+        } else {
+            self.wheel_lines(vertical, discrete)
+        };
         self.scroll(id, lines, position);
     }
 
@@ -656,8 +673,13 @@ impl View {
         true
     }
 
-    /// What the wheel moved, in lines: three a notch, else its pixels in rows.
+    /// What the wheel moved, in lines: as many a notch as the settings say, else its pixels in
+    /// rows.
     pub(super) fn wheel_lines(&self, vertical: f64, discrete: i32) -> f64 {
-        if discrete != 0 { discrete as f64 * 3.0 } else { vertical / (self.shared.fonts.cell_height as f64 / self.shared.scale) }
+        if discrete != 0 {
+            f64::from(discrete) * f64::from(self.shared.config.scroll_lines)
+        } else {
+            vertical / (self.shared.fonts.cell_height as f64 / self.shared.scale)
+        }
     }
 }
