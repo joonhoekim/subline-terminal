@@ -157,7 +157,7 @@ These are the rules when `open.url` and `open.file` are empty ([Input](input.md)
 - Reading a program's folder. There is nothing like `/proc`, so only OSC 7 is used.
 - Hot restart ([Hot restart](#hot-restart)).
 - The trackpad's two-finger double tap (`smart_magnify`).
-- Notification banners. In their place the taskbar button flashes when the window is not in front.
+- Notification banners. In their place the taskbar button flashes when the window is not in front. Putting up banners and hearing their clicks needs a Start menu shortcut with an AppUserModelID and a registered COM server to be installed.
 - The primary selection. A middle click pastes the text last selected in that window ([Input](input.md)).
 - Window transparency.
 - `attach --here` ([passthrough attach](attach-here.md)).

@@ -57,7 +57,7 @@
 | 맡는 일 | 자리 |
 | --- | --- |
 | 창을 열지 않는 명령: 세션을 만들고 읽고 끝내기, 상태(`ls --json`, `status`, `say`, `peers`, `wait`), 에이전트 인계 메모(`msg`), `hook claude`, `skill`, `config`, `prompt`, tmux 호환, `attach --here`, 옆에 띄우기, `layout`, `remote`(다른 기계의 데몬에 ssh로) | `cli/` |
-| Wayland의 창(smithay-client-toolkit), GLES, text-input-v3, 클립보드, 포인터 모양, 터치패드 핀치, 분수 배율, 데스크톱의 앱으로 링크 열기 | `platform/linux/` |
+| Wayland의 창(smithay-client-toolkit), GLES, text-input-v3, 클립보드, 포인터 모양, 터치패드 핀치, 분수 배율, 알림(D-Bus, `zbus`), 데스크톱의 앱으로 링크 열기 | `platform/linux/` |
 | AppKit의 창(objc2, 한 프로세스에 창 여럿), Metal, 입력기 클라이언트, 메뉴 막대, 알림 | `platform/macos/` |
 | macOS 호스트에 내장하는 터미널 뷰와 로컬 데몬 연결 | `lib.rs`, `platform/macos/{embedded,local}.rs` |
 | Win32의 창, Direct3D 11, IMM32, 클립보드, 정밀 터치패드 | `platform/windows/` |

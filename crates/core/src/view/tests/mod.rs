@@ -30,6 +30,7 @@ mod on_screen;
 mod pages;
 mod panels;
 mod probing;
+mod raise;
 mod roles;
 mod session_list;
 mod sessions;

@@ -205,7 +205,7 @@ fn another_key_calls_the_end_asked_off() {
 
 #[test]
 fn a_long_commands_end_is_told_unless_the_window_is_watching_it() {
-    let told = |rig: &mut Rig| rig.view.effects().into_iter().find_map(|e| if let Effect::Notify { title, body } = e { Some((title, body)) } else { None });
+    let told = |rig: &mut Rig| rig.view.effects().into_iter().find_map(|e| if let Effect::Notify { title, body, .. } = e { Some((title, body)) } else { None });
     let ended = |name: &str, ms| Notice::CommandEnded { name: name.into(), command: "cargo test".into(), status: Some(101), ms };
     let mut rig = Rig::new(Start::New(None));
     rig.attached(&["$ "], Modes::default());

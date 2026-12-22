@@ -55,7 +55,11 @@ The daemon only recognises it and leaves the stream as it is. This is because an
 - Of OSC 99, the title (`p=title`, and a title also without `p`) and the text (`p=body`) are read. A title with `d=0` becomes one notification with the text that follows.
 - Notifications and the bell go to the window that is the session's `owner`. [Sidebar](sidebar.md) says where those of a session that no window shows appear.
 - [Panes](panes.md) says when the window puts up the notifications and bells it received. The title of a notification without a title, and of a bell, is the session's name.
-- Linux puts them up with `notify-send`. The other platforms: [macOS](macos.md), [Windows](windows.md).
+- Linux puts them up through the notification service on the session bus (`org.freedesktop.Notifications`). Without a bus or a service, it uses `notify-send`. The window connects in a thread of its own at the first notification, and the service has 5 seconds to answer.
+- A click on a notification brings the window that shows its session to the front and gives that pane the focus. When the session was in a view this window left, the window goes back to that view. When another window shows it, the daemon passes it on to that window (`Request::Raise`, `Notice::Raise`). For a session that `slc` shows, it goes to the pane `slc` runs in. When no window shows it, a new window opens the session. When the session is gone, the window that put the notification up comes to the front.
+- On Linux the activation token that the service gives with the click is passed to the window that is to come to the front (xdg-activation). A new window gets it as `XDG_ACTIVATION_TOKEN` in its environment and uses it once it has first drawn. With a service that gives no token, only the pane's focus changes and the window does not come to the front.
+- On Linux, a click does nothing once the window that put the notification up has closed, because that window is what listens for the click.
+- The other platforms: [macOS](macos.md), [Windows](windows.md).
 
 ## The cursor and underlines
 

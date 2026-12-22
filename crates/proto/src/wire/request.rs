@@ -119,6 +119,10 @@ pub enum Request {
     /// said so, one alone is told of each ([`Notice::State`], [`Notice::Elsewhere`],
     /// [`Notice::CommandEnded`]), and a parent it gives a session is the user's doing.
     Notifies,
+    /// Session `id` is to be before the user, who clicked its notification: the window that shows
+    /// it is told ([`Notice::Raise`]), else this client ([`Notice::Unshown`]). `token` is the
+    /// desktop's leave to come to the front.
+    Raise { id: SessionId, token: Option<String> },
 }
 
 impl Request {

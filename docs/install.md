@@ -182,7 +182,7 @@ What is needed to install without Nix (Debian and others):
 
 Good to have:
 
-- Notifications: `notify-send` (`libnotify-bin`).
+- Notifications: the desktop's notification service. `notify-send` (`libnotify-bin`) only where that cannot be used.
 - Opening links: `xdg-open` and `xdg-mime` (`xdg-utils`).
 - Fonts: the default font is the system's monospace (fontconfig's `monospace`, when `fc-match` is there). Without it, it is the first that is there of JetBrains Mono, DejaVu Sans Mono, Noto Sans Mono and Liberation Mono (`fonts-dejavu-core` and others). To see Hangul there must be a Hangul font (`fonts-noto-cjk` and others).
 

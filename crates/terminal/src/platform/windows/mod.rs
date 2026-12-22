@@ -202,6 +202,8 @@ impl App {
             Effect::Open(target) => open(target),
             Effect::Run { setting, words } => open_with(&mut self.view, setting, &words),
             Effect::Notify { .. } => self.flash(),
+            // Nothing clicked asks for it here: the taskbar's button brings the window itself.
+            Effect::Activate(_) => {}
             Effect::ImeCursor((x, y, w, h)) => {
                 let s = |v: i32| (v as f64 * self.scale).round() as i32;
                 self.ime.set_cursor(self.hwnd, (s(x), s(y), s(w), s(h)));
@@ -221,7 +223,7 @@ impl App {
             Effect::Colors { background, foreground } => self.frame((background, foreground)),
             // The system's title bar stays above a topbar.
             Effect::Topbar(_) => {}
-            Effect::NewWindow { args, cwd } => drop(spawn_detached(new_window(self.view.program(), args, cwd).creation_flags(CREATE_NO_WINDOW))),
+            Effect::NewWindow { args, cwd, .. } => drop(spawn_detached(new_window(self.view.program(), args, cwd).creation_flags(CREATE_NO_WINDOW))),
             Effect::OpenMachine(host) => drop(spawn_detached(machine_window(self.view.program(), host.as_deref()).creation_flags(CREATE_NO_WINDOW))),
             Effect::Become(exe, args) => match std::process::Command::new(&exe).args(&args).creation_flags(CREATE_NO_WINDOW).spawn() {
                 Ok(_) => std::process::exit(0),

@@ -136,7 +136,7 @@ impl View {
         let mut left = left.into_iter();
         let first = left.next().expect("one left");
         for other in left {
-            self.shared.out.push(Effect::NewWindow { args: panes::write_args(&other), cwd: None });
+            self.shared.out.push(Effect::NewWindow { args: panes::write_args(&other), cwd: None, token: None });
         }
         if !self.restore(first.into(), false) {
             self.go_recent(None);

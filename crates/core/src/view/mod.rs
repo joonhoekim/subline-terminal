@@ -50,6 +50,7 @@ mod pane;
 mod pointer;
 mod press;
 pub mod probe;
+mod raise;
 mod resize;
 mod roles;
 mod scrolling;

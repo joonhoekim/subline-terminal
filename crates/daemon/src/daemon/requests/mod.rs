@@ -60,6 +60,7 @@ impl Daemon {
             Request::Lock { name, token, session, pid, command } => self.lock(client, name, token, session, pid, command),
             Request::Locks => self.list_locks(client),
             Request::Notifies => self.notifies(client),
+            Request::Raise { id, token } => self.raise(client, id, token),
         }
     }
 

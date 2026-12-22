@@ -109,3 +109,20 @@ fn a_session_another_session_started_is_told_as_a_worker() {
     assert_eq!(told(&mut worker), ("worker".into(), Activity::Error, String::new(), true));
     assert_eq!(told(&mut split), ("split".into(), Activity::Error, String::new(), false));
 }
+
+#[test]
+fn a_session_to_be_raised_is_asked_of_the_pane_that_shows_it_or_of_who_asks() {
+    let daemon = start("raise");
+    let (mut a, id) = pane(&daemon, "a");
+    let mut asks = window(&daemon);
+    asks.send(Request::Raise { id, token: Some("leave".into()) });
+    let token = a.until("told to come up", |n| if let Notice::Raise { token } = n { Some(token.clone()) } else { None });
+    assert_eq!(token.as_deref(), Some("leave"));
+    a.send(Request::Detach);
+    a.sessions();
+    asks.send(Request::Raise { id, token: Some("more".into()) });
+    let unshown = asks.until("told that none shows it", |n| if let Notice::Unshown { name, token } = n { Some((name.clone(), token.clone())) } else { None });
+    assert_eq!(unshown, ("a".into(), Some("more".into())));
+    asks.send(Request::Raise { id: SessionId(999), token: None });
+    asks.until("no such session", |n| matches!(n, Notice::Error(_)).then_some(()));
+}

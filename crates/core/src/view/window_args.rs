@@ -12,7 +12,7 @@ impl View {
             return;
         }
         let args = self.open_args(&name);
-        self.shared.out.push(Effect::NewWindow { args, cwd: None });
+        self.shared.out.push(Effect::NewWindow { args, cwd: None, token: None });
         self.close_pane(self.panes.focus, None);
     }
 
@@ -27,7 +27,7 @@ impl View {
                 panes::Restore { shown: panes::even_of(names, dir).into(), left: Vec::new(), retile: true, follow: None }.words()
             }
         };
-        self.shared.out.push(Effect::NewWindow { args, cwd: None });
+        self.shared.out.push(Effect::NewWindow { args, cwd: None, token: None });
     }
 
     /// Sessions `names` in one new window, and their panes in the view shown closed with their

@@ -112,6 +112,11 @@ pub enum Notice {
     /// session when there is one, else a window's own connection. `ran_ms` is how long the turn
     /// that ended was, when its start was told. A `worker` was started by another session.
     State { id: SessionId, name: String, state: Activity, note: String, ran_ms: Option<u64>, worker: bool },
+    /// The pane on this connection takes the keys and its window comes to the front, with
+    /// `token` where the desktop asks for one.
+    Raise { token: Option<String> },
+    /// No window shows the session to be raised: the client that asked opens one on it.
+    Unshown { name: String, token: Option<String> },
 }
 
 /// What passed from one session to another ([`Notice::Message`]).

@@ -306,6 +306,8 @@ Selecting with the keyboard (Ctrl+Shift+Space): a selection cursor appears on th
 
 Telling when a command ends: when a command of the shell ends after taking longer than `notify.command_after` seconds (default 30, 0 turns it off), a notification is shown when the window has no focus or that session is not the focused pane's (the session's name, the command, the exit code, the time taken). It works only in sessions with the shell integration.
 
+Clicking a notification brings the window that shows its session to the front, and when none shows it, a new window opens the session (Linux and macOS).
+
 Telling of sessions' states: when a session comes to wait for you, finishes or stops on an error, a notification is shown (the session's name, the state, the time taken, the note the program gave). It is not shown while you are looking at that session, and a program that sent its own notification at that moment is not told of twice.
 
 - `notify.states`: `off` (none), `waiting` (only when one waits for you), `waiting-done` (the default, also when one finished or stopped on an error).
