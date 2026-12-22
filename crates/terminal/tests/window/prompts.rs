@@ -112,11 +112,13 @@ fn the_next_prompt_is_the_theme_then_in_the_settings() {
     win.until("the folder in it", |s| last_line(s) == "away ›");
     rig.configure_raw("[prompt]\ntheme = \"line\"\n");
     rig.type_text("sleep 2.1\n");
-    win.until("two lines, the time taken", |s| {
-        let lines = Win::lines(s);
-        let n = lines.iter().rposition(|l| !l.is_empty()).unwrap_or(0);
-        n > 0 && lines[n] == "╰─❯" && lines[n - 1].starts_with("╭─ ~/far/away") && lines[n - 1].contains("2.1s")
-    });
+    let s = win.until("two lines", |s| last_line(s) == "╰─❯");
+    let lines = Win::lines(&s);
+    let first = &lines[lines.iter().rposition(|l| !l.is_empty()).unwrap() - 1];
+    assert!(first.starts_with("╭─ ~/far/away"), "{first}");
+    // As long as the sleep, and what starting it and hearing of its end took more.
+    let took = first.split(" · ").find_map(|part| part.strip_suffix('s')?.parse::<f64>().ok());
+    assert!(took.is_some_and(|took| (2.1..10.0).contains(&took)), "the time taken: {first}");
     rig.shot("prompt-line");
     // shell: the prompt bash's own setup made.
     rig.configure_raw("[prompt]\ntheme = \"shell\"\n");
