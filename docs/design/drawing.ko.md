@@ -101,13 +101,13 @@
 - 설정 페이지에서 `colors.theme_light`·`colors.theme_dark`가 없으면 `colors.theme`의 값을 흐리게 보인다. 그 모드에서 쓰는 테마가 그것이기 때문이다. Enter는 `colors.theme`과 같은 테마 목록을 열고, Delete는 키를 지운다.
 - command palette에서 고른 테마는 쓰는 테마를 정한 키에 쓴다. 고른 테마가 곧 창에 보이게 하기 위해서다.
 - 내 테마의 이름을 바꾸거나 지우면, 그 이름을 적은 키가 셋 가운데 어느 것이든 따른다.
-- 테마 목록의 미리보기는 모드와 상관없이 고른 테마를 보인다.
+- 테마 목록의 미리보기는 모드와 상관없이 고른 테마를 보인다. 미리보는 동안 모드가 바뀌어도 미리보던 테마가 그대로 보이고, 미리보기가 끝나면 새 모드의 테마가 보인다. 미리보기는 사용자가 지금 보려고 고른 것이라, 해 질 녘에 저절로 바뀌는 모드가 그것을 치우지 않게 한다. 색을 고르거나 치는 중이면 그 색이 새 모드의 테마 위에 보인다.
 
 | 플랫폼 | 모드를 읽는 곳 | 바뀐 것을 아는 때 |
 | --- | --- | --- |
 | macOS | 앱과 뷰의 `effectiveAppearance`. Aqua와 Dark Aqua 가운데 가까운 쪽(고대비도 그 둘 가운데 하나다) | 뷰의 `viewDidChangeEffectiveAppearance` |
 | Windows | 레지스트리 `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`의 `AppsUseLightTheme`. 0이면 어두운 모드, 값이 없으면 모른다 | `WM_SETTINGCHANGE`를 받을 때마다 다시 읽는다 |
-| Linux | 읽지 않는다. 늘 모른다([미결 질문](../open-questions.ko.md#linux의-밝기-모드)) | — |
+| Linux | 세션 버스의 XDG 데스크톱 포털(`org.freedesktop.portal.Settings`)이 알리는 `org.freedesktop.appearance`의 `color-scheme`. 1이면 어두운 모드, 2면 밝은 모드, 그 밖의 값과 포털이 없는 것은 모르는 것이다 | 포털의 시그널 `SettingChanged` |
 
 ## 색 고르기
 

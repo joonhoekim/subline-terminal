@@ -101,13 +101,13 @@ When `ui.font` names an installed family, labels such as the top bar and pane ti
 - On the settings page, when `colors.theme_light` or `colors.theme_dark` is not there, the value of `colors.theme` is shown dim. This is because that is the theme used in that mode. Enter opens the same list of themes as `colors.theme`, and Delete removes the key.
 - A theme chosen in the command palette is written to the key that set the theme in use. This is so that the theme chosen shows in the window at once.
 - When a theme of one's own is renamed or removed, whichever of the three keys names it follows.
-- The preview in the list of themes shows the theme chosen whatever the mode.
+- The preview in the list of themes shows the chosen theme whatever the mode. When the mode changes during a preview, the previewed theme stays, and the new mode's theme shows once the preview ends. A preview is what the user chose to look at now, and a mode that turns by itself at dusk does not take it away. While a colour is being chosen or typed, that colour shows over the new mode's theme.
 
 | Platform | Where the mode is read | When a change is known |
 | --- | --- | --- |
 | macOS | The app's and the view's `effectiveAppearance`. The nearer of Aqua and Dark Aqua (high contrast is one of the two as well) | The view's `viewDidChangeEffectiveAppearance` |
 | Windows | `AppsUseLightTheme` in the registry key `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`. 0 is dark mode; no value is not known | Read again at every `WM_SETTINGCHANGE` |
-| Linux | Not read. Always not known ([Open questions](../open-questions.md#light-or-dark-mode-on-linux)) | — |
+| Linux | `color-scheme` of `org.freedesktop.appearance`, told by the XDG desktop portal on the session bus (`org.freedesktop.portal.Settings`). 1 is dark mode and 2 is light mode; any other value, and no portal, is not known | The portal's signal `SettingChanged` |
 
 ## Choosing a colour
 

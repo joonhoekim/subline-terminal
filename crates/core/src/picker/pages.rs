@@ -137,6 +137,11 @@ impl Picker {
         self.settings.as_ref().filter(|_| self.tab == Tab::Settings)?.edition_preview()
     }
 
+    /// As [`Settings::preview_again`].
+    pub(crate) fn preview_again(&self) -> Option<Choice> {
+        Self::settings_done(self.settings.as_ref().filter(|_| self.tab == Tab::Settings)?.preview_again())
+    }
+
     /// The window shows a colour theme it has not written yet.
     pub(crate) fn previewing(&self) -> bool {
         self.tab == Tab::Settings && self.settings.as_ref().is_some_and(Settings::previewing)

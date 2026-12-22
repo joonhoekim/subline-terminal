@@ -53,6 +53,7 @@ use wayland_protocols::wp::{
 
 use render::{Gpu, Renderer};
 
+mod appearance;
 mod chromium;
 mod clipboard;
 mod cursor;
@@ -599,9 +600,8 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         std::env::remove_var(TOKEN);
         std::env::remove_var("DESKTOP_STARTUP_ID");
     }
-    // TODO(미결): the desktop's light or dark mode (the portal's color-scheme over D-Bus) is not
-    // read, so colors.theme is the theme (docs/open-questions.md#light-or-dark-mode-on-linux).
-    let config = config::Config::for_window(config::Appearance::Unknown);
+    let (modes, mode_changed) = channel::channel::<config::Appearance>();
+    let config = config::Config::for_window(appearance::watch(modes));
     let view = View::new(start, config, Box::new(view::Daemon), view::Abilities::default(), DEFAULT_SIZE)?;
     let conn = Connection::connect_to_env()?;
     let (globals, queue) = registry_queue_init(&conn)?;
@@ -625,6 +625,15 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         .insert_source(clicked, |event, (), app: &mut App| {
             if let channel::Event::Msg(click) = event {
                 app.view.notification_clicked(click.session, click.token);
+            }
+            app.apply();
+        })
+        .map_err(|e| io::Error::other(e.to_string()))?;
+
+    loop_handle
+        .insert_source(mode_changed, |event, (), app: &mut App| {
+            if let channel::Event::Msg(mode) = event {
+                app.view.set_appearance(mode);
             }
             app.apply();
         })
