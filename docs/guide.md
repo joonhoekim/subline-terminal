@@ -73,7 +73,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Sending one key to a session | `subline-terminal send NAME --key KEY` |
 | Reading a session's text (the scrollback too, with `-n` that many of the last lines, with `--rows` the screen's rows as they are) | `subline-terminal capture NAME [-n LINES] [--rows]` |
 | Reading the screen with its colours as JSON (with `--watch` a line each time it changes) | `subline-terminal capture NAME --json [-n ROWS] [--watch]` |
-| Seeing the sessions in a phone's browser ([below](#seeing-the-sessions-from-a-phone-serve)) | `subline-terminal serve [--input]` |
+| Seeing the sessions in a phone's browser ([below](#seeing-the-sessions-from-a-phone-serve)) | `subline-terminal serve [--input] [--answer]` |
 | The commands typed in a session (the exit code, the time taken, the command) | `subline-terminal history NAME` |
 | Running one line in a session and waiting for it to end | `subline-terminal exec NAME -- COMMAND...` |
 | Replacing the daemon with the new version on the disk | `subline-terminal daemon restart` |
@@ -488,6 +488,8 @@ subline-terminal answer 14 choose Blue                # answers a question; as m
 subline-terminal permissions --watch                  # a line of JSON as each request comes and goes
 ```
 
+On a phone, answer on [the page of `serve --answer`](#seeing-the-sessions-from-a-phone-serve).
+
 - The agent's own screen can still be answered. The first answer counts, and an `answer` after it is an error.
 - When nobody answers for 9 minutes 30 seconds the request is over, and only the agent's screen waits.
 - **Any program running as you can answer**, a session an agent started among them. `answer` is refused in the session that asks, and in every session with `agents.answers = "user"`, but that only guards against mistakes ([Who can answer](design/permissions.md#who-can-answer)).
@@ -859,6 +861,7 @@ How it attaches is in [Sessions on another machine](design/remote.md).
 ```sh
 subline-terminal serve                 # reading alone
 subline-terminal serve --input         # text and keys too
+subline-terminal serve --answer        # answers to agents' permission requests (may go with --input)
 ```
 
 It prints a link and a QR code. Opened once on the phone within 10 minutes, the link lets that browser in for 30 days. The list has the sidebar's order, and pressing a session shows its screen and scrollback. Looking from the phone leaves the size of the window on your desk and its mark of new output as they are.
@@ -872,11 +875,13 @@ By default it listens on this machine's `127.0.0.1:7780` only. Two ways to reach
 
 | To do | The command |
 | --- | --- |
-| Let in one more device (with `--read-only` it only reads) | `subline-terminal serve pair [--read-only]` |
-| See the devices let in | `subline-terminal serve devices` |
+| Let in one more device (it may do what `serve` was started with, only what is named, or with `--read-only` only read) | `subline-terminal serve pair [--read-only \| [--input] [--answer]]` |
+| See the devices let in, and what each may do | `subline-terminal serve devices` |
 | Remove a device | `subline-terminal serve revoke (NUMBER \| --all)` |
 
 - A device let in with `--input` can type into every session. That is the same as handing over a shell, so when a phone is lost remove it with `serve revoke`.
+- With `--answer`, and [`agents.hold_permissions`](#answering-a-permission-request-from-elsewhere) on, a session whose agent asks for permission has a card above the input: what it asks in full, and buttons to allow it, deny it with a reason, or answer its question. It can be allowed once you have scrolled to its end. When somebody else was first, the page says how it ended. Without `--answer` the card has no buttons.
+- A lost phone that may answer can allow what your agents ask, and tell them what to do. Remove it too, and look through the permissions the agents have kept.
 - When you send to a session that has text typed at the desk and not sent, the page asks first.
 - A hidden page closes its connection, and goes on when it is seen again. It sends no notifications.
 

@@ -3,6 +3,7 @@
 //! `docs/design/web.md`.
 
 mod access;
+mod asks;
 mod changes;
 mod page;
 mod qr;
@@ -19,15 +20,20 @@ use std::{
 };
 
 use access::Origin;
-use store::{IN_LINK, LINK_LASTS, Server, Store, now_ms};
+use store::{IN_LINK, LINK_LASTS, May, Server, Store, now_ms};
 
 const PORT: u16 = 7780;
 
 /// What the words of the command line ask for.
 #[derive(Debug, PartialEq)]
 enum Asked {
-    Serve { listen: SocketAddr, origins: Vec<Origin>, input: bool },
-    Pair { read_only: bool },
+    Serve {
+        listen: SocketAddr,
+        origins: Vec<Origin>,
+        may: May,
+    },
+    /// A link for a device that may do this; none: all the server lets.
+    Pair(Option<May>),
     Devices,
     Revoke(u32),
     RevokeAll,
@@ -50,19 +56,23 @@ fn listen(text: &str) -> Result<SocketAddr, String> {
 
 fn read(words: &[&str]) -> Result<Asked, String> {
     match words {
-        ["pair"] => return Ok(Asked::Pair { read_only: false }),
-        ["pair", "--read-only"] => return Ok(Asked::Pair { read_only: true }),
+        ["pair"] => return Ok(Asked::Pair(None)),
+        ["pair", "--read-only"] => return Ok(Asked::Pair(Some(May::default()))),
+        ["pair", what @ ..] if what.iter().all(|w| matches!(*w, "--input" | "--answer")) => {
+            return Ok(Asked::Pair(Some(May { input: what.contains(&"--input"), answer: what.contains(&"--answer") })));
+        }
         ["devices"] => return Ok(Asked::Devices),
         ["revoke", "--all"] => return Ok(Asked::RevokeAll),
         ["revoke", id] => return id.parse().map(Asked::Revoke).map_err(|_| format!("not a device's number: {id} (`serve devices` lists them)")),
         _ => {}
     }
-    let (mut at, mut origins, mut input) = (None, Vec::new(), false);
+    let (mut at, mut origins, mut may) = (None, Vec::new(), May::default());
     let mut words = words.iter();
     while let Some(word) = words.next() {
         let mut value = || words.next().ok_or(format!("{word} takes a value"));
         match *word {
-            "--input" => input = true,
+            "--input" => may.input = true,
+            "--answer" => may.answer = true,
             "--listen" if at.is_none() => at = Some(listen(value()?)?),
             "--origin" => {
                 let text = value()?;
@@ -71,7 +81,7 @@ fn read(words: &[&str]) -> Result<Asked, String> {
             _ => return Err(format!("serve does not take {word} here")),
         }
     }
-    Ok(Asked::Serve { listen: at.unwrap_or(SocketAddr::new(Ipv4Addr::LOCALHOST.into(), PORT)), origins, input })
+    Ok(Asked::Serve { listen: at.unwrap_or(SocketAddr::new(Ipv4Addr::LOCALHOST.into(), PORT)), origins, may })
 }
 
 fn main() -> ExitCode {
@@ -96,15 +106,25 @@ fn main() -> ExitCode {
 fn done(asked: Asked) -> io::Result<()> {
     let store = Store::open()?;
     match asked {
-        Asked::Serve { listen, origins, input } => serve(store, listen, origins, input),
-        Asked::Pair { read_only } => {
+        Asked::Serve { listen, origins, may } => serve(store, listen, origins, may),
+        Asked::Pair(asked) => {
             let server = store.server()?.ok_or_else(|| io::Error::other("no page is served: `subline-terminal serve` starts one"))?;
-            invite(&store, &server, server.input && !read_only)
+            let may = asked.unwrap_or(server.may);
+            if may != may.and(server.may) {
+                let missing = if may.input && !server.may.input { "--input" } else { "--answer" };
+                return Err(io::Error::other(format!("the page is served without {missing}: end it and start it with that first")));
+            }
+            invite(&store, &server, may)
         }
         Asked::Devices => {
             for d in store.devices()? {
                 let days = |ms: u64| ms / (24 * 3600 * 1000);
-                let may = if d.input { "types" } else { "reads" };
+                let may = match d.may {
+                    May { input: true, answer: true } => "types and answers",
+                    May { input: true, .. } => "types",
+                    May { answer: true, .. } => "answers",
+                    _ => "reads",
+                };
                 println!(
                     "{}\t{}\t{may}\tseen {} ago\t{} days left",
                     d.id,
@@ -132,8 +152,8 @@ fn ago(ms: u64) -> String {
 }
 
 /// Prints a new link to the page of `server`, that lets one device in.
-fn invite(store: &Store, server: &Server, input: bool) -> io::Result<()> {
-    let link = format!("{}/{IN_LINK}{}", server.url, store.link(input)?);
+fn invite(store: &Store, server: &Server, may: May) -> io::Result<()> {
+    let link = format!("{}/{IN_LINK}{}", server.url, store.link(may)?);
     if !io::stdout().is_terminal() {
         println!("{link}");
     } else {
@@ -144,24 +164,29 @@ fn invite(store: &Store, server: &Server, input: bool) -> io::Result<()> {
         qr::rows(&link).into_iter().flatten().for_each(|row| println!("{row}"));
         println!();
     }
-    let may = if input { "read the sessions and type into them" } else { "read the sessions" };
+    let may = match may {
+        May { input: true, answer: true } => "read the sessions, type into them and answer what agents ask",
+        May { input: true, .. } => "read the sessions and type into them",
+        May { answer: true, .. } => "read the sessions and answer what agents ask",
+        _ => "read the sessions",
+    };
     println!("One device may open it within {} minutes, and then {may}.", LINK_LASTS.as_secs() / 60);
     Ok(())
 }
 
-fn serve(store: Store, listen: SocketAddr, origins: Vec<Origin>, input: bool) -> io::Result<()> {
+fn serve(store: Store, listen: SocketAddr, origins: Vec<Origin>, may: May) -> io::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(async {
         let listener = tokio::net::TcpListener::bind(listen).await.map_err(|e| io::Error::new(e.kind(), format!("cannot listen on {listen}: {e}")))?;
         let at = listener.local_addr()?;
         let url = origins.first().map_or_else(|| format!("http://{at}"), |o| o.as_str().to_owned());
-        let served = Server { url, input };
+        let served = Server { url, may };
         let Some(_held) = store.serve(served.clone())? else {
             return Err(io::Error::other("a page is served already: `subline-terminal serve pair` lets another device in"));
         };
         println!("Serving the sessions on {at} until this command ends (Ctrl+C).");
-        if !input {
-            println!("Devices only read: start it with --input to let them type.");
+        if may == May::default() {
+            println!("Devices only read: start it with --input to let them type, with --answer to let them answer what agents ask.");
         }
         let local = at.ip().to_canonical().is_loopback();
         if local && origins.is_empty() {
@@ -171,8 +196,11 @@ fn serve(store: Store, listen: SocketAddr, origins: Vec<Origin>, input: bool) ->
             eprintln!("subline-terminal: {at} is spoken to without TLS: on a network that does not encrypt by itself (a VPN does), others read and type too");
         }
         println!();
-        invite(&store, &served, input)?;
-        let server = server::Server::new(store, input, origins)?;
+        invite(&store, &served, may)?;
+        let server = server::Server::new(store, may, origins)?;
+        if may.answer && !server.terminal.holds_requests().await {
+            println!("Agents hold no requests while agents.hold_permissions is off: turn it on in the settings to answer them.");
+        }
         tokio::select! {
             served = server.run(listener) => served,
             () = ended() => Ok(()),
@@ -204,7 +232,7 @@ mod tests {
     #[test]
     fn it_listens_on_this_machine_alone_unless_told() {
         let of = |words: &[&str]| match read(words) {
-            Ok(Asked::Serve { listen, input, .. }) => (listen.to_string(), input),
+            Ok(Asked::Serve { listen, may, .. }) => (listen.to_string(), may.input),
             other => panic!("{other:?}"),
         };
         assert_eq!(of(&[]), ("127.0.0.1:7780".into(), false));
@@ -219,10 +247,24 @@ mod tests {
     #[test]
     fn words_it_does_not_know_are_refused() {
         assert_eq!(read(&["revoke", "3"]), Ok(Asked::Revoke(3)));
-        assert_eq!(read(&["pair", "--read-only"]), Ok(Asked::Pair { read_only: true }));
-        for words in
-            [&["--imput"][..], &["pair", "x"], &["revoke"], &["revoke", "x"], &["--listen"], &["--listen", "host"], &["--origin", "box"], &["devices", "x"]]
-        {
+        let pair = |words: &[&str]| match read(&[&["pair"], words].concat()) {
+            Ok(Asked::Pair(may)) => may.map(|m| (m.input, m.answer)),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!((pair(&[]), pair(&["--read-only"]), pair(&["--input"])), (None, Some((false, false)), Some((true, false))));
+        assert_eq!((pair(&["--answer"]), pair(&["--answer", "--input"])), (Some((false, true)), Some((true, true))));
+        assert!(matches!(read(&["--answer"]), Ok(Asked::Serve { may: May { input: false, answer: true }, .. })), "neither brings the other");
+        for words in [
+            &["--imput"][..],
+            &["pair", "x"],
+            &["pair", "--read-only", "--answer"],
+            &["revoke"],
+            &["revoke", "x"],
+            &["--listen"],
+            &["--listen", "host"],
+            &["--origin", "box"],
+            &["devices", "x"],
+        ] {
             assert!(read(words).is_err(), "{words:?}");
         }
     }

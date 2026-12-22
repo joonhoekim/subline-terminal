@@ -1,6 +1,8 @@
 // The page: letting the browser in, the sessions, one session and what is typed into it.
 
+import { Card } from "./card.js";
 import { Screen } from "./screen.js";
+import { put } from "./visible.js";
 import { language, words } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -19,6 +21,10 @@ let order = [];
 let open = null;
 let rows = FIRST_ROWS;
 let mayType = false;
+let mayAnswer = false;
+/** The requests of the open session by number, as last told, and those answered from here. */
+const asks = new Map();
+const answered = new Map();
 let behind = 0; // this clock's lead on the computer's
 let stream = null;
 let retry = 0;
@@ -153,6 +159,7 @@ function out() {
   drafts.clear();
   pressed = false;
   box.value = "";
+  noAsks();
   list();
   screen.clear();
   start("pair");
@@ -166,9 +173,10 @@ function take(message) {
       $("link").hidden = true;
       behind = Date.now() - message.now_ms;
       mayType = message.input;
+      mayAnswer = message.answer;
       paint(message.colors);
-      $("may").textContent = mayType ? words.typing : words.reading;
-      $("reply").hidden = !mayType;
+      $("may").textContent = mayType ? (mayAnswer ? words.mayBoth : words.typing) : mayAnswer ? words.mayAnswer : words.reading;
+      about();
       $("reads").hidden = mayType;
       break;
     case "sessions":
@@ -189,6 +197,21 @@ function take(message) {
       screen.change(message);
       wrapping();
       newest();
+      break;
+    case "asks":
+      for (const ask of message.new) {
+        asks.set(ask.id, ask);
+        // Held on through a hot restart it is not over after all.
+        if ([told, lost].includes(ask.id)) {
+          lost = told = null;
+          note(null);
+        }
+      }
+      for (const { id, how } of message.over) {
+        asks.delete(id);
+        if (card.shown?.id === id || lost === id) over(id, how);
+      }
+      about();
       break;
     case "out":
       return "out";
@@ -223,6 +246,7 @@ const MARKS = { waiting: "?", done: "✓", error: "✕", working: "▸", monitor
 /** What a session does, as the sidebar shows it: a guess only when it is of a wait. */
 function doing(s) {
   if (s.state === "ended") return null;
+  if (s.permissions?.length) return "waiting";
   if (s.display_inferred && !["waiting", "monitoring"].includes(s.display_state)) return null;
   return MARKS[s.display_state] ? s.display_state : null;
 }
@@ -300,7 +324,7 @@ function list() {
     const a = make("a");
     a.href = `#s${s.id}`;
     const top = make("div", "top");
-    top.append(make("span", "name", title(s)));
+    top.append(put(make("span", "name"), title(s)));
     if (s.bell || s.unseen) {
       const badge = make("span", s.bell ? "rang" : "new", s.bell ? "!" : "•");
       badge.setAttribute("role", "img");
@@ -311,7 +335,10 @@ function list() {
     const line = make("div", "detail");
     const state = waits ? "waiting" : doing(s);
     if (state) line.append(mark(state));
-    line.append(waits && waits !== s ? `${title(waits)}: ${detail(waits)}` : detail(s));
+    // Of all that waits, this can be answered from a card.
+    const asking = [s, ...under].reduce((n, one) => n + (one.permissions?.length ?? 0), 0);
+    if (asking) line.append(make("span", "asks", words.asksHere(asking)), " ");
+    line.append(...(waits && waits !== s ? [put(make("span"), title(waits)), `: ${detail(waits)}`] : [detail(s)]));
     a.append(top, line, ...(s.tail ?? []).slice(-2).map((t) => make("div", "tail", t)));
     li.append(a);
     if (s.folded) {
@@ -340,11 +367,114 @@ function about() {
   const s = sessions.get(open);
   const at = $("doing");
   at.replaceChildren();
-  if (s) $("name").textContent = title(s);
+  if (s) put($("name"), title(s));
   const state = s && doing(s);
   if (state) at.append(mark(state));
   at.append(!s ? words.gone : s.state === "ended" ? words.ended(s.exit_code) : detail(s));
-  $("reply").hidden = !mayType || !s || s.state === "ended";
+  asked(s);
+  screen.keep(() => {
+    $("reply").hidden = !mayType || !s || s.state === "ended" || card.writes;
+    $("reads").hidden = mayType || mayAnswer;
+  });
+}
+
+/* What an agent asks */
+
+/** The request last in the card, once it went without a word of how. */
+let lost = null;
+
+const card = new Card(answerTo, (change) => {
+  screen.keep(() => void change());
+  // The reply field gives its place to what is written in the card.
+  if (open !== null) $("reply").hidden = !mayType || !live(sessions.get(open)) || card.writes;
+});
+const live = (s) => Boolean(s) && s.state !== "ended";
+
+/** Shows the oldest request that session `s` still has; the list of sessions says which. */
+function asked(s) {
+  const has = live(s) ? (s.permissions ?? []) : [];
+  for (const id of answered.keys()) if (!has.includes(id)) answered.delete(id);
+  const now = has.filter((id) => asks.has(id) && answered.get(id) !== asks.get(id).digest).sort((a, b) => a - b);
+  const was = card.shown;
+  // The one in the card stays until it is over.
+  const id = now.includes(was?.id) ? was.id : now[0];
+  if (was && !now.includes(was.id) && answered.get(was.id) !== was.digest && !has.includes(was.id)) {
+    if (answering?.id === was.id) answering.over ??= words.askGone;
+    else if (told !== was.id) {
+      lost = was.id;
+      note(unsure === was.id ? words.askEither : words.askGone);
+    }
+  }
+  card.show(id === undefined ? null : asks.get(id), now.length, mayAnswer);
+}
+
+/** The request whose end is told. */
+let told = null;
+/** The request an answer of this page is on its way to, and how it ended meanwhile. */
+let answering = null;
+/** The request an answer went to and no word came back: it may have ended by that. */
+let unsure = null;
+
+function over(id, how) {
+  const ended = unsure === id ? words.askEither : (words.askOver[how] ?? words.askGone);
+  if (answering?.id === id) return void (answering.over = ended);
+  lost = null;
+  told = id;
+  note(ended);
+}
+
+function note(text) {
+  screen.keep(() => {
+    $("ask-over").hidden = !text;
+    $("ask-over-text").textContent = text ?? "";
+  });
+}
+$("ask-over-close").addEventListener("click", () => note(null));
+
+function noAsks() {
+  asks.clear();
+  answered.clear();
+  lost = told = unsure = null;
+  card.show(null, 0, false);
+  note(null);
+}
+
+/** Sends `answer` to `request`; why it was not taken, when it was not. */
+async function answerTo(request, answer) {
+  const session = open;
+  if (!connected) return words.askNotSent;
+  const mine = (answering = { id: request.id, over: null });
+  let response;
+  let why = {};
+  try {
+    response = await ask("/api/answer", { id: request.id, digest: request.digest, answer });
+    if (!response.ok) why = await response.json().catch(() => ({}));
+  } catch {
+    response = null;
+  }
+  answering = null;
+  if (response?.status === 401) return void out();
+  if (open !== session) return;
+  const gone = why.refused === "gone";
+  const unknown = !response || why.refused === "server";
+  if (unknown) unsure = request.id;
+  if (response?.ok || gone || mine.over) {
+    answered.set(request.id, request.digest);
+    told = lost = null;
+    // How it ended comes with the stream, before this or after.
+    if (gone && !mine.over) lost = request.id;
+    else told = request.id;
+    note(response?.ok ? words.askDone[typeof answer === "string" ? answer : Object.keys(answer)[0]] : unknown ? words.askEither : (mine.over ?? words.askGone));
+    return void about();
+  }
+  if (unknown) return words.askUnsure;
+  if (why.refused === "changed") {
+    // The request as it is now comes with a new connection.
+    connected = false;
+    connect();
+  }
+  const wrong = { changed: words.askChanged, covered: words.askCovered, answer: words.askMay, text: words.askControl }[why.refused];
+  return wrong ?? (why.said ? `${words.askRefused} ${why.said}` : words.askRefused);
 }
 
 const wraps = () => recall("subline-wrap") !== "no";
@@ -543,6 +673,7 @@ function route() {
     open = next;
     rows = FIRST_ROWS;
     screen.clear();
+    noAsks();
     trouble(null);
     options(false);
     box.value = drafts.get(open) ?? "";
@@ -605,6 +736,9 @@ for (const [id, word] of [
   ["wrap-words", "wrap"],
   ["newest", "newest"],
   ["reads", "reads"],
+  ["ask-deny", "denyStep"],
+  ["ask-always", "always"],
+  ["ask-back", "cancel"],
   ["unchosen-text", "choose"],
   ["anyway", "anyway"],
   ["link", "connecting"],
@@ -619,9 +753,13 @@ for (const [id, word] of [
   ["with-enter", "withEnter"],
   ["keys", "keys"],
   ["words", "write"],
+  ["ask-fold", "askFold"],
+  ["ask-why", "why"],
+  ["ask-over-close", "close"],
 ]) {
   $(id).setAttribute("aria-label", words[word]);
 }
 box.placeholder = words.write;
+$("ask-why").placeholder = words.why;
 size(0);
 route();

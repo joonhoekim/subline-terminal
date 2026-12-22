@@ -13,8 +13,12 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use subline_terminal_proto::{Request, Size};
-use subline_terminal_testkit::{WITHIN, daemon::Daemon, output, wait};
+use subline_terminal_proto::{Choice, Decision, Notice, Permission, Question, Request, SessionId, Size};
+use subline_terminal_testkit::{
+    WITHIN,
+    daemon::{Client, Daemon},
+    output, wait,
+};
 
 const GATEWAY: &str = env!("CARGO_BIN_EXE_subline-terminal-gateway");
 
@@ -51,6 +55,19 @@ struct Answer {
 }
 
 impl Answer {
+    fn read(mut from: TcpStream) -> Self {
+        let mut read = String::new();
+        from.read_to_string(&mut read).unwrap();
+        let (headers, body) = read.split_once("\r\n\r\n").unwrap_or_else(|| panic!("no answer: {read}"));
+        let cookie = headers.lines().find_map(|l| l.split_once("set-cookie: ").map(|(_, set)| set.split(';').next().unwrap().to_owned()));
+        Self {
+            status: headers.split(' ').nth(1).unwrap().parse().unwrap(),
+            headers: headers.to_lowercase(),
+            cookie: cookie.unwrap_or_default(),
+            body: body.to_owned(),
+        }
+    }
+
     fn json(&self) -> Value {
         serde_json::from_str(&self.body).unwrap_or_else(|e| panic!("{e}: {}", self.body))
     }
@@ -101,8 +118,12 @@ impl Served {
         stream
     }
 
-    /// `METHOD PATH` with these headers and body, `Host` and the body's length added.
     fn ask(&self, line: &str, headers: &[(&str, &str)], body: &str) -> Answer {
+        Answer::read(self.begin(line, headers, body))
+    }
+
+    /// `METHOD PATH` sent with these headers and body, `Host` and the body's length added.
+    fn begin(&self, line: &str, headers: &[(&str, &str)], body: &str) -> TcpStream {
         let host = headers.iter().any(|(name, _)| *name == "Host");
         let mut request = format!("{line} HTTP/1.1\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
         if !host {
@@ -111,25 +132,20 @@ impl Served {
         for (name, value) in headers {
             request += &format!("{name}: {value}\r\n");
         }
-        let mut read = String::new();
-        self.send(&format!("{request}\r\n{body}")).read_to_string(&mut read).unwrap();
-        let (headers, body) = read.split_once("\r\n\r\n").unwrap_or_else(|| panic!("no answer: {read}"));
-        let cookie = headers.lines().find_map(|l| l.split_once("set-cookie: ").map(|(_, set)| set.split(';').next().unwrap().to_owned()));
-        Answer {
-            status: headers.split(' ').nth(1).unwrap().parse().unwrap(),
-            headers: headers.to_lowercase(),
-            cookie: cookie.unwrap_or_default(),
-            body: body.to_owned(),
-        }
+        self.send(&format!("{request}\r\n{body}"))
     }
 
     fn post(&self, path: &str, device: Option<&Device>, body: &Value) -> Answer {
+        Answer::read(self.begin_post(path, device, body))
+    }
+
+    fn begin_post(&self, path: &str, device: Option<&Device>, body: &Value) -> TcpStream {
         let origin = self.origin();
         let mut headers = vec![("Origin", origin.as_str()), ("Content-Type", "application/json")];
         if let Some(d) = device {
             headers.extend([("Cookie", d.cookie.as_str()), ("X-Subline-Key", d.key.as_str())]);
         }
-        self.ask(&format!("POST {path}"), &headers, &body.to_string())
+        self.begin(&format!("POST {path}"), &headers, &body.to_string())
     }
 
     fn pair(&self, token: &str) -> Device {
@@ -226,7 +242,7 @@ fn the_page_is_open_and_the_sessions_are_not() {
         assert!(page.headers.contains(header), "{header} in {}", page.headers);
     }
     assert!(!page.body.contains("<style") && !page.body.contains("style=") && !page.body.contains("http://") && !page.body.contains("https://"));
-    for path in ["/app.js", "/screen.js", "/words.js", "/style.css", "/icon.svg"] {
+    for path in ["/app.js", "/screen.js", "/card.js", "/visible.js", "/words.js", "/style.css", "/icon.svg"] {
         assert_eq!(s.ask(&format!("GET {path}"), &[], "").status, 200, "{path}");
     }
     assert_eq!(s.ask("GET /../Cargo.toml", &[], "").status, 404);
@@ -509,7 +525,7 @@ fn a_page_that_goes_has_nothing_watched_for_it() {
     let mut stream = s.stream(&d, &format!("?session={}", s.session("quiet")));
     stream.until("the screen", |m| m["type"] == "screen");
     if cfg!(target_os = "linux") {
-        assert_eq!(watching(), 2, "the sessions and the screen");
+        assert_eq!(watching(), 3, "the sessions, the screen and what is asked");
     }
     drop(stream);
     wait("nothing to be watched", || (watching() == 0).then_some(()));
@@ -552,4 +568,128 @@ fn what_it_starts_ends_with_it_and_one_is_served_at_a_time() {
         (left.iter().all(|&pid| pid == s.daemon.child.id() as i32)).then_some(())
     });
     assert!(!s.gateway(&["pair"]).0, "nothing to pair with");
+}
+
+/// An agent's hook that holds a request in session `of`: its connection and the request's number.
+fn holds(s: &Served, of: u64, tool: &str, input: &Value, questions: Vec<Question>) -> (Client, u64) {
+    let asked = Permission {
+        session: SessionId(of),
+        agent: "claude".into(),
+        tool: tool.into(),
+        input: input.to_string(),
+        always: vec!["always allow Bash(make:*) (kept in session)".into()],
+        questions,
+    };
+    let mut hook = s.daemon.client();
+    hook.send(Request::Permission { asked, for_ms: 60_000, again: None });
+    let id = hook.until("the request held", |n| match n {
+        Notice::AskHeld { id } => Some(*id),
+        _ => None,
+    });
+    (hook, id)
+}
+
+fn decided(hook: &mut Client) -> Option<Decision> {
+    hook.until("the decision", |n| match n {
+        Notice::Decided(d) => Some(d.clone()),
+        _ => None,
+    })
+}
+
+/// What the page of session `of` is told of request `id`.
+fn asked(stream: &mut Stream, id: u64) -> Value {
+    let told = stream.until("the request", |m| m["type"] == "asks" && m["new"].as_array().unwrap().iter().any(|a| a["id"] == id));
+    told["new"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap().clone()
+}
+
+/// A server whose devices answer, two of them let in, and a session with its page on the first.
+fn answering(name: &str) -> (Served, [Device; 2], u64, Stream) {
+    let s = Served::start(name, &["--answer"]);
+    let first = s.pair(&s.token());
+    let link = s.gateway(&["pair", "--answer"]).1;
+    let second = s.pair(link.split_once("#pair=").unwrap().1.split_whitespace().next().unwrap());
+    s.cli(&["run", "-d", "--name", "agent", "--", "sleep", "60"]);
+    let of = s.session("agent");
+    let mut stream = s.stream(&first, &format!("?session={of}"));
+    stream.until("the greeting", |m| m["type"] == "hello" && m["answer"] == true && m["input"] == false);
+    (s, [first, second], of, stream)
+}
+
+#[test]
+fn a_request_is_shown_whole_and_answered_once_whoever_is_first() {
+    let (s, [a, b], of, mut stream) = answering("ask");
+    let long = format!("make {}\u{202e} && rm -rf x", "y".repeat(100_000));
+    let (mut hook, id) = holds(&s, of, "Bash", &json!({ "command": long }), Vec::new());
+    let ask = asked(&mut stream, id);
+    assert_eq!((&ask["tool"], &ask["fields"]), (&json!("Bash"), &json!([{ "name": "command", "text": long, "json": false }])));
+    s.stream(&b, "").until("the list to say who asks", |m| m["type"] == "sessions" && m["changed"][0]["permissions"] == json!([id]));
+
+    let answer = |device: &Device, body: Value| s.post("/api/answer", Some(device), &body);
+    let changed = answer(&a, json!({ "id": id, "digest": "another", "answer": "allow" }));
+    assert_eq!((changed.status, changed.json()), (409, json!({ "refused": "changed" })));
+    let unfit = answer(&a, json!({ "id": id, "digest": ask["digest"], "answer": { "always": 2 } }));
+    assert_eq!((unfit.status, unfit.json()["refused"].as_str()), (409, Some("terminal")));
+    for wrong in [json!("later"), json!({ "always": -1 }), json!({ "deny": "a\u{1b}[2J" }), json!(null)] {
+        assert_eq!(answer(&a, json!({ "id": id, "digest": ask["digest"], "answer": wrong })).status, 400, "{wrong}");
+    }
+
+    let allow = json!({ "id": id, "digest": ask["digest"], "answer": { "always": 1 } });
+    let deny = json!({ "id": id, "digest": ask["digest"], "answer": { "deny": "no" } });
+    // Both are on their way before either is answered.
+    let both = [(&a, allow), (&b, deny)].map(|(device, body)| s.begin_post("/api/answer", Some(device), &body)).map(Answer::read);
+    let mut ends = both.each_ref().map(|one| (one.status, one.json()["refused"].as_str().map(str::to_owned)));
+    let won = if ends[0].0 == 200 { Decision::Always(0) } else { Decision::Deny("no".into()) };
+    ends.sort();
+    assert_eq!(ends, [(200, None), (409, Some("gone".into()))]);
+    assert_eq!(decided(&mut hook), Some(won.clone()));
+    let how = if won == Decision::Always(0) { "always" } else { "denied" };
+    stream.until("how it ended", |m| m["type"] == "asks" && m["over"] == json!([{ "id": id, "how": how }]));
+}
+
+#[test]
+fn a_question_is_answered_with_what_was_chosen_and_nothing_else() {
+    let (s, [a, _], of, mut stream) = answering("question");
+    let red = Choice { label: "Red".into(), description: "warm".into() };
+    let question = |several| Question { text: "Which?".into(), header: "Colour".into(), options: vec![red.clone()], several, other: true };
+    let (mut hook, id) = holds(&s, of, "AskUserQuestion", &json!({}), vec![question(false), question(true)]);
+    let ask = asked(&mut stream, id);
+    assert_eq!((&ask["questions"][0]["options"][0]["label"], &ask["questions"][1]["several"]), (&json!("Red"), &json!(true)));
+    let answer = |what: Value| s.post("/api/answer", Some(&a), &json!({ "id": id, "digest": ask["digest"], "answer": what }));
+    assert_eq!(answer(json!("allow")).status, 409);
+    assert_eq!(answer(json!({ "choose": [[r#"["S","M"]"#], ["Red", "--other"]] })).status, 200);
+    assert_eq!(decided(&mut hook), Some(Decision::Choose(vec![vec![r#"["S","M"]"#.into()], vec!["Red".into(), "--other".into()]])));
+}
+
+#[test]
+fn answering_takes_a_device_that_may_and_is_still_let_in() {
+    let (s, [a, b], of, _stream) = answering("may");
+    assert!(s.gateway(&["pair", "--input"]).1.contains("served without --input"));
+    let link = s.gateway(&["pair", "--read-only"]).1;
+    let reads = s.pair(link.split_once("#pair=").unwrap().1.split_whitespace().next().unwrap());
+    let (mut hook, id) = holds(&s, of, "Bash", &json!({ "command": "make" }), Vec::new());
+    let mut stream = s.stream(&reads, &format!("?session={of}"));
+    stream.until("the greeting", |m| m["type"] == "hello" && m["answer"] == false);
+    let body = json!({ "id": id, "digest": asked(&mut stream, id)["digest"], "answer": "allow" });
+    let refused = s.post("/api/answer", Some(&reads), &body);
+    assert_eq!((refused.status, refused.json()["refused"].as_str()), (403, Some("answer")), "it sees the request all the same");
+    assert_eq!(s.post("/api/answer", None, &body).status, 401);
+    let devices = s.gateway(&["devices"]).1;
+    assert!(devices.contains("1\ta browser\tanswers\t") && devices.contains("3\ta browser\treads\t"), "{devices}");
+    assert!(s.gateway(&["revoke", "1"]).0);
+    assert_eq!(s.post("/api/answer", Some(&a), &body).status, 401, "revoked");
+    assert_eq!(s.listed("agent")["permissions"], json!([id]), "none of them answered it");
+    assert_eq!(s.post("/api/answer", Some(&b), &body).status, 200);
+    assert_eq!(decided(&mut hook), Some(Decision::Allow));
+}
+
+#[test]
+fn a_request_with_a_link_that_lets_a_device_in_is_not_allowed_unseen() {
+    let (s, [a, _], of, mut stream) = answering("covered");
+    let (mut hook, id) = holds(&s, of, "Bash", &json!({ "command": "echo x#pair=AbCdEfGh" }), Vec::new());
+    let ask = asked(&mut stream, id);
+    assert!(ask["covered"] == true && !ask.to_string().contains("AbCdEfGh"), "{ask}");
+    let answer = |what: Value| s.post("/api/answer", Some(&a), &json!({ "id": id, "digest": ask["digest"], "answer": what }));
+    assert_eq!(answer(json!("allow")).json()["refused"], "covered");
+    assert_eq!(answer(json!({ "deny": "" })).status, 200);
+    assert_eq!(decided(&mut hook), Some(Decision::Deny(String::new())));
 }

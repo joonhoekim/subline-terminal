@@ -26,13 +26,31 @@ const MOST_LINKS: usize = 8;
 /// How exact the time a device was last here is.
 const SEEN_EACH_MS: u64 = 60_000;
 
+/// What a device may do beside reading, and what a server lets any do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct May {
+    /// Type into the sessions.
+    pub input: bool,
+    /// Answer what agents ask permission for.
+    #[serde(default)]
+    pub answer: bool,
+}
+
+impl May {
+    /// What both let.
+    pub fn and(self, other: Self) -> Self {
+        Self { input: self.input && other.input, answer: self.answer && other.answer }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Device {
     pub id: u32,
     /// What its browser calls itself, made short.
     pub name: String,
-    /// It may type, when the server that runs lets anyone.
-    pub input: bool,
+    /// What it may, when the server that runs lets anyone.
+    #[serde(flatten)]
+    pub may: May,
     pub paired_ms: u64,
     pub seen_ms: u64,
     pub expires_ms: u64,
@@ -43,7 +61,8 @@ pub struct Device {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Link {
     token: String,
-    input: bool,
+    #[serde(flatten)]
+    may: May,
     expires_ms: u64,
 }
 
@@ -68,8 +87,9 @@ struct Kept {
 pub struct Server {
     /// Where its page is.
     pub url: String,
-    /// It lets the devices that may type do so.
-    pub input: bool,
+    /// What it lets the devices do that may.
+    #[serde(flatten)]
+    pub may: May,
 }
 
 /// What a device is given once, when it is let in.
@@ -178,14 +198,14 @@ impl Store {
         self.change(|kept| Ok(format!("subline_{}", kept.instance)))
     }
 
-    /// A token that lets one device in, which may type when `input`.
-    pub fn link(&self, input: bool) -> io::Result<String> {
+    /// A token that lets one device in, which then may do this.
+    pub fn link(&self, may: May) -> io::Result<String> {
         let token = secret::random::<16>()?;
         self.change(|kept| {
             if kept.links.len() >= MOST_LINKS {
                 kept.links.remove(0);
             }
-            kept.links.push(Link { token: secret::hash(&token), input, expires_ms: after(now_ms(), LINK_LASTS) });
+            kept.links.push(Link { token: secret::hash(&token), may, expires_ms: after(now_ms(), LINK_LASTS) });
             Ok(())
         })?;
         Ok(token)
@@ -205,7 +225,7 @@ impl Store {
             let device = Device {
                 id: kept.last_id,
                 name: name.to_owned(),
-                input: link.input,
+                may: link.may,
                 paired_ms: now,
                 seen_ms: now,
                 expires_ms: after(now, DEVICE_LASTS),
@@ -286,6 +306,8 @@ mod tests {
 
     use super::*;
 
+    const TYPES: May = May { input: true, answer: false };
+
     fn store() -> (Scratch, Store) {
         let dir = Scratch::new("gateway-store");
         let store = Store::at(dir.join("web")).unwrap();
@@ -295,20 +317,31 @@ mod tests {
     #[test]
     fn a_link_lets_one_device_in_once() {
         let (_dir, store) = store();
-        let token = store.link(true).unwrap();
+        let token = store.link(TYPES).unwrap();
         assert!(store.admit("another", "x").unwrap().is_none());
         let a = store.admit(&token, "phone").unwrap().unwrap();
         assert!(store.admit(&token, "phone").unwrap().is_none(), "used");
         let found = store.device(&a.cookie, &a.key).unwrap().unwrap();
-        assert_eq!((found.id, found.name.as_str(), found.input), (1, "phone", true));
+        assert_eq!((found.id, found.name.as_str(), found.may), (1, "phone", TYPES));
         assert!(store.device(&a.cookie, "").unwrap().is_none(), "the cookie alone is not enough");
         assert!(store.device("", &a.key).unwrap().is_none(), "nor is the page's key");
     }
 
     #[test]
+    fn a_device_kept_before_there_were_answers_does_not_answer() {
+        let (_dir, store) = store();
+        let token = store.link(May { input: true, answer: true }).unwrap();
+        let a = store.admit(&token, "phone").unwrap().unwrap();
+        assert!(a.device.may.answer);
+        let text = fs::read_to_string(store.file()).unwrap();
+        fs::write(store.file(), text.replace(",\n      \"answer\": true", "")).unwrap();
+        assert_eq!(store.device(&a.cookie, &a.key).unwrap().unwrap().may, TYPES);
+    }
+
+    #[test]
     fn links_and_devices_end_with_their_time() {
         let (_dir, store) = store();
-        let token = store.link(false).unwrap();
+        let token = store.link(May::default()).unwrap();
         let a = store.admit(&token, "phone").unwrap().unwrap();
         store
             .change(|k| {
@@ -317,7 +350,7 @@ mod tests {
             })
             .unwrap();
         assert!(store.device(&a.cookie, &a.key).unwrap().is_none() && !store.holds(1) && store.devices().unwrap().is_empty());
-        let late = store.link(false).unwrap();
+        let late = store.link(May::default()).unwrap();
         store
             .change(|k| {
                 k.links[0].expires_ms = now_ms() - 1;
@@ -331,13 +364,13 @@ mod tests {
     fn a_device_revoked_is_out_and_its_number_is_not_given_again() {
         let (_dir, store) = store();
         let admit = || {
-            let t = store.link(false).unwrap();
+            let t = store.link(May::default()).unwrap();
             store.admit(&t, "phone").unwrap().unwrap()
         };
         let (a, b) = (admit(), admit());
         assert!(store.revoke(a.device.id).unwrap() && !store.revoke(a.device.id).unwrap());
         assert!(store.device(&a.cookie, &a.key).unwrap().is_none() && store.device(&b.cookie, &b.key).unwrap().is_some());
-        let unused = store.link(true).unwrap();
+        let unused = store.link(TYPES).unwrap();
         assert_eq!(store.revoke_all().unwrap(), 1);
         assert!(store.admit(&unused, "phone").unwrap().is_none(), "links go too");
         assert_eq!(admit().device.id, 3);
@@ -346,7 +379,7 @@ mod tests {
     #[test]
     fn the_server_is_known_while_it_runs_and_there_is_one() {
         let (_dir, store) = store();
-        let server = Server { url: "http://127.0.0.1:1".into(), input: true };
+        let server = Server { url: "http://127.0.0.1:1".into(), may: TYPES };
         assert_eq!(store.server().unwrap(), None);
         let held = store.serve(server.clone()).unwrap().unwrap();
         assert_eq!(store.server().unwrap(), Some(server.clone()));
@@ -359,10 +392,10 @@ mod tests {
     fn there_is_an_end_to_the_devices() {
         let (_dir, store) = store();
         for _ in 0..MOST_DEVICES {
-            let token = store.link(false).unwrap();
+            let token = store.link(May::default()).unwrap();
             store.admit(&token, "phone").unwrap().unwrap();
         }
-        let token = store.link(false).unwrap();
+        let token = store.link(May::default()).unwrap();
         assert!(store.admit(&token, "phone").is_err());
         store.revoke(1).unwrap();
         assert!(store.admit(&token, "phone").unwrap().is_some(), "the link was not used up");
@@ -373,9 +406,9 @@ mod tests {
     fn only_the_user_reads_the_file_and_no_secret_is_in_it() {
         use std::os::unix::fs::PermissionsExt;
         let (_dir, store) = store();
-        let token = store.link(true).unwrap();
+        let token = store.link(TYPES).unwrap();
         let a = store.admit(&token, "phone").unwrap().unwrap();
-        let waiting = store.link(true).unwrap();
+        let waiting = store.link(TYPES).unwrap();
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!((mode(&store.dir), mode(&store.file())), (0o700, 0o600));
         let text = fs::read_to_string(store.file()).unwrap();

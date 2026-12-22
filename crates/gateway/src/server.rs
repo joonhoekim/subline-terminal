@@ -3,11 +3,11 @@
 //! What a browser asks for: the page's files, open to whoever reaches the port, as there is
 //! nothing of the sessions in them; `POST /api/pair`, which takes a link's token; and, for a
 //! device let in, `GET /api/stream` (what it shows, a line of JSON for each change),
-//! `POST /api/input` and `POST /api/leave`.
+//! `POST /api/input`, `POST /api/answer` and `POST /api/leave`.
 
 use std::{
     collections::HashMap,
-    io,
+    io::{self, Write},
     net::IpAddr,
     sync::{
         Arc, Mutex, PoisonError,
@@ -37,10 +37,11 @@ use tokio::{
 
 use crate::{
     access::{self, Failures, Origin},
-    changes::{Screen, Sessions},
+    asks::{Ask, Asks, Decision, Held},
+    changes::{Screen, Sessions, covered},
     page,
-    store::{Admitted, DEVICE_LASTS, Device, Store, now_ms},
-    terminal::{Terminal, Watched},
+    store::{Admitted, DEVICE_LASTS, Device, May, Store, now_ms},
+    terminal::{Latest, Terminal, Watched},
     unread::Unread,
 };
 
@@ -72,8 +73,8 @@ type Body = Either<Full<Bytes>, Channel<Bytes>>;
 pub struct Server {
     pub store: Store,
     pub terminal: Arc<Terminal>,
-    /// A device that may type is let do so.
-    pub input: bool,
+    /// What a device that may is let do.
+    pub may: May,
     pub origins: Vec<Origin>,
     cookie: String,
     failures: Mutex<Failures>,
@@ -81,6 +82,8 @@ pub struct Server {
     next: AtomicU64,
     /// What is typed goes in one after another, in the order it came.
     typing: tokio::sync::Mutex<()>,
+    /// One answer at a time: what is read before it is still so when it is given.
+    answering: tokio::sync::Mutex<()>,
 }
 
 /// One connection: the address it came to, what cuts it, and what fills the stream it is sent,
@@ -97,18 +100,19 @@ fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Server {
-    pub fn new(store: Store, input: bool, origins: Vec<Origin>) -> io::Result<Arc<Self>> {
+    pub fn new(store: Store, may: May, origins: Vec<Origin>) -> io::Result<Arc<Self>> {
         let cookie = store.cookie_name()?;
         Ok(Arc::new(Self {
             store,
             terminal: Arc::new(Terminal::new()),
-            input,
+            may,
             origins,
             cookie,
             failures: Mutex::default(),
             streams: Mutex::default(),
             next: AtomicU64::new(0),
             typing: tokio::sync::Mutex::default(),
+            answering: tokio::sync::Mutex::default(),
         }))
     }
 
@@ -194,6 +198,7 @@ impl Server {
         match asked {
             "stream" => self.stream(&request, device, connection),
             "input" => self.input(request, &device).await,
+            "answer" => self.answer_ask(request, &device).await,
             "leave" => match self.store.revoke(device.id) {
                 Ok(_) => json_of(StatusCode::OK, &json!({})),
                 Err(e) => failed(&e),
@@ -243,7 +248,9 @@ impl Server {
         {
             eprintln!("subline-terminal serve: device {} was let in again as {} and is kept: {e}", before.id, device.id);
         }
-        println!("Paired device {} ({}{})", device.id, device.name, if device.input { ", may type" } else { "" });
+        let may = [(device.may.input, ", may type"), (device.may.answer, ", may answer")];
+        let may: String = may.iter().filter(|(may, _)| *may).map(|(_, words)| *words).collect();
+        println!("Paired device {} ({}{may})", device.id, device.name);
         let mut response = json_of(StatusCode::OK, &json!({ "key": key }));
         let secure = if tls { "; Secure" } else { "" };
         let set = format!("{}={cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}", self.cookie, DEVICE_LASTS.as_secs());
@@ -270,7 +277,7 @@ impl Server {
         let (out, body) = Channel::new(1);
         let fills = connection.fills.clone();
         let task = tokio::spawn(async move {
-            let mut page = Page { server: &self, device: &device, out, screen: None };
+            let mut page = Page { server: &self, device: &device, out, screen: None, asks: None };
             if page.show(session, rows).await.is_err() {
                 // Waiting to be read, or for a page that is gone.
                 connection.cut.notify_one();
@@ -316,7 +323,7 @@ impl Server {
             #[serde(default)]
             anyway: bool,
         }
-        if !(self.input && device.input) {
+        if !self.may.and(device.may).input {
             return refused(StatusCode::FORBIDDEN, "input");
         }
         let Input { session, key, text, enter, anyway } = match body(request).await {
@@ -364,13 +371,79 @@ impl Server {
         match ended {
             Ok(ended) if ended.code == Some(0) => json_of(StatusCode::OK, &json!({})),
             Ok(ended) if ended.code == Some(IN_THE_WAY) => refused(StatusCode::CONFLICT, "draft"),
-            Ok(ended) => {
-                let said = ended.error.lines().next().unwrap_or("nothing was typed").trim_start_matches("subline-terminal: ").to_owned();
-                json_of(StatusCode::CONFLICT, &json!({ "refused": "terminal", "said": said }))
-            }
+            Ok(ended) => json_of(StatusCode::CONFLICT, &json!({ "refused": "terminal", "said": said(&ended.error, "nothing was typed") })),
             Err(e) => failed(&e),
         }
     }
+}
+
+impl Server {
+    /// Answers for a device what an agent asks, when it still asks what the page showed.
+    async fn answer_ask(self: Arc<Self>, request: Request<Incoming>, device: &Device) -> Response<Body> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Answered {
+            id: u64,
+            /// Of the request as it was shown.
+            digest: String,
+            answer: Decision,
+        }
+        if !self.may.and(device.may).answer {
+            return refused(StatusCode::FORBIDDEN, "answer");
+        }
+        let Answered { id, digest, answer } = match body(request).await {
+            Ok(answered) => answered,
+            Err(response) => return response,
+        };
+        let Some(words) = answer.words() else { return refused(StatusCode::BAD_REQUEST, "text") };
+        // A task of its own, as with what is typed: once begun it is done.
+        let device = device.id;
+        let answered = tokio::spawn(async move {
+            let _turn = self.answering.lock().await;
+            // It may have been revoked while it waited.
+            if !self.store.holds(device) {
+                return Ok(refused(StatusCode::UNAUTHORIZED, "device"));
+            }
+            match self.asked(id).await? {
+                None => return Ok(refused(StatusCode::CONFLICT, "gone")),
+                Some(ask) if ask.digest != digest => return Ok(refused(StatusCode::CONFLICT, "changed")),
+                Some(ask) if ask.covered && !matches!(answer, Decision::Deny(_)) => return Ok(refused(StatusCode::CONFLICT, "covered")),
+                Some(_) => {}
+            }
+            let number = id.to_string();
+            let args: Vec<&str> = ["answer", &number].into_iter().chain(words.iter().map(String::as_str)).collect();
+            let ended = self.terminal.run(&args, "").await?;
+            if ended.code == Some(0) {
+                // The terminal it runs in may be gone; the answer is given.
+                let _ = writeln!(io::stdout(), "Device {device} answered request {id}: {}", answer.word());
+                return Ok(json_of(StatusCode::OK, &json!({})));
+            }
+            // Answered at the desk since it was read, or no answer to what it asks.
+            if self.asked(id).await?.is_none() {
+                return Ok(refused(StatusCode::CONFLICT, "gone"));
+            }
+            Ok(json_of(StatusCode::CONFLICT, &json!({ "refused": "terminal", "said": said(&ended.error, "it was not answered") })))
+        });
+        match answered.await.unwrap_or_else(|e| Err(io::Error::other(e))) {
+            Ok(response) => response,
+            Err(e) => failed(&e),
+        }
+    }
+
+    /// Request `id` as the daemon holds it now; none when it is over.
+    async fn asked(&self, id: u64) -> io::Result<Option<Ask>> {
+        let ended = self.terminal.run(&["permissions", "--json"], "").await?;
+        if ended.code != Some(0) {
+            return Err(io::Error::other(format!("permissions --json: {}", said(&ended.error, "it failed"))));
+        }
+        let all: Value = serde_json::from_str(&ended.out)?;
+        Ok(all.as_array().into_iter().flatten().filter_map(Ask::read).find(|(n, _)| *n == id).map(|(_, ask)| ask))
+    }
+}
+
+/// The first line of what a command said of an error.
+fn said(error: &str, else_this: &str) -> String {
+    covered(error.lines().next().unwrap_or(else_this).trim_start_matches("subline-terminal: "))
 }
 
 /// The keys of `send --key` a page may send.
@@ -397,6 +470,7 @@ struct Page<'a> {
     device: &'a Device,
     out: http_body_util::channel::Sender<Bytes>,
     screen: Option<Watched>,
+    asks: Option<Arc<Watched<Held>>>,
 }
 
 impl Page<'_> {
@@ -413,14 +487,19 @@ impl Page<'_> {
     async fn show(&mut self, session: Option<u64>, rows: usize) -> Result<(), Gone> {
         let _ = self.server.store.seen(self.device.id);
         let colors = self.server.terminal.colors().await;
-        let input = self.server.input && self.device.input;
-        self.send(&json!({ "type": "hello", "now_ms": now_ms(), "input": input, "colors": colors })).await?;
+        let May { input, answer } = self.server.may.and(self.device.may);
+        self.send(&json!({ "type": "hello", "now_ms": now_ms(), "input": input, "answer": answer, "colors": colors })).await?;
         let watched = self.server.terminal.sessions();
         let mut list = watched.latest.clone();
         list.mark_changed();
         self.screen = session.map(|id| self.server.terminal.screen(id, rows));
         let mut screen = self.screen.as_ref().map(|s| s.latest.clone());
-        let (mut sessions, mut shown) = (Sessions::default(), Screen::default());
+        self.asks = session.map(|_| self.server.terminal.asks());
+        let mut held = self.asks.as_ref().map(|a| a.latest.clone());
+        if let Some(held) = &mut held {
+            held.mark_changed();
+        }
+        let (mut sessions, mut shown, mut asks) = (Sessions::default(), Screen::default(), Asks::of(session.unwrap_or_default()));
         let mut check = interval(CHECK_EACH);
         let mut quiet = 0;
         loop {
@@ -437,7 +516,13 @@ impl Page<'_> {
                     }
                 }
                 changed = changed(&mut screen) => match changed {
-                    Some(new) => shown.to(&new),
+                    Some(Ok(new)) => shown.to(&new),
+                    _ => None,
+                },
+                changed = changed(&mut held) => match changed {
+                    Some(Ok(new)) => asks.to(&new),
+                    // No daemon runs: nothing is asked.
+                    Some(Err(())) => asks.to(&Held::default()),
                     None => None,
                 },
                 _ = check.tick() => {
@@ -456,13 +541,13 @@ impl Page<'_> {
     }
 }
 
-/// The next screen; it does not come when none is watched.
-async fn changed(screen: &mut Option<tokio::sync::watch::Receiver<crate::terminal::Latest>>) -> Option<Arc<Value>> {
-    let Some(latest) = screen else { return std::future::pending().await };
+/// What a command that watches says next; it does not come when none does.
+async fn changed<T>(watched: &mut Option<tokio::sync::watch::Receiver<Latest<T>>>) -> Latest<T> {
+    let Some(latest) = watched else { return std::future::pending().await };
     if latest.changed().await.is_err() {
         return std::future::pending().await;
     }
-    latest.borrow_and_update().clone()?.ok()
+    latest.borrow_and_update().clone()
 }
 
 /// What every response has. Nothing is loaded from elsewhere, no script or style is in the

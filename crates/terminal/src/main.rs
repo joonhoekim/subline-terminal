@@ -141,18 +141,22 @@ Another machine
                                               standard input and output to the daemon
 
 A phone's browser
-  serve [--input] [--listen ADDRESS[:PORT]] [--origin URL]...
+  serve [--input] [--answer] [--listen ADDRESS[:PORT]] [--origin URL]...
                                               a page with the sessions, on 127.0.0.1:7780 until it
                                               is stopped; prints a link and its QR code that let one
-                                              device in. Devices read; --input lets them type too.
+                                              device in. Devices read; --input lets them type too,
+                                              --answer lets them answer what agents ask permission
+                                              for (with agents.hold_permissions on).
                                               To reach it from a phone, carry the port over ssh
                                               (ssh -L 7780:127.0.0.1:7780 HOST), or have a private
                                               network serve it with TLS (a VPN's own HTTPS proxy)
                                               and name that address with --origin https://NAME.
                                               --listen on a private network's address goes without
                                               TLS: only where the network itself encrypts
-  serve pair [--read-only]                    another link, for one more device
-  serve devices                               the devices let in
+  serve pair [--read-only | [--input] [--answer]]
+                                              another link, for one more device, which may do all
+                                              the page was started with, or only what is named
+  serve devices                               the devices let in, and what each may do
   serve revoke (NUMBER | --all)               a device no longer let in, at once
 
 The daemon
