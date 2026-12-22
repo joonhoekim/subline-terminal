@@ -51,7 +51,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 있는 세션에 창으로 붙기 | `subline-terminal attach NAME` |
 | 지금 터미널(VS Code 등) 안에서 붙기 | `subline-terminal attach --here [--create] NAME` |
 | 셸 대신 프로그램을 도는 세션 (`--name`이 없으면 이름은 프로그램 파일 이름) | `subline-terminal run [--name NAME] [--] PROGRAM [ARGS...]` |
-| 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [--parent NAME] [NAME]`, `subline-terminal run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]` |
+| 창 없이 세션만 만들기 (이름을 찍는다) | `subline-terminal new -d [--parent NAME] [--cwd FOLDER] [NAME]`, `subline-terminal run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]` |
 | 지금 세션 옆의 pane에 세션 띄우기 (이름을 찍는다, 아래 "프로그램이 옆에 띄우기") | `subline-terminal run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] NAME` |
 | 지금 세션을 보이는 창의 pane 배치 (아래 "프로그램이 옆에 띄우기") | `subline-terminal layout [--arrange] [--of NAME] [--json]` |
 | Claude Code의 teammate를 옆의 pane에 (macOS, Linux, 아래 "Claude Code의 agent teams") | `subline-terminal claude [ARGS...]` |
@@ -173,6 +173,7 @@ fold_viewed = true        # 목록에서 새 창에 연 세션의 pane을 이 �
 - 옆에 띄운 세션은 사이드바에서 부른 세션 아래에 보인다(`ls --json`의 `parent`, 부른 세션의 id). 부른 세션이 끝나면 맨 위로 나온다([사이드바의 트리](#사이드바의-트리)).
 - `--of NAME`은 부른 세션 대신 NAME의 세션 옆에 띄운다. 세션 밖의 프로그램(다른 앱의 에이전트, 스크립트)이 사용자가 창에 보이는 세션 옆에 띄울 때 쓴다. 세션 안에서 불러도 `--of`의 세션이 기준이다. 그 세션이 없으면 아무것도 만들지 않고 1로 끝난다.
 - 창 없이 만드는 세션(`new -d`, `run -d`)은 `--parent NAME`으로 NAME의 세션 아래에 둔다. 그 세션이 없거나 끝났으면 만들지 않고 1로 끝난다.
+- `new -d`에 `--cwd FOLDER`를 주면 세션이 그 폴더에서 시작한다. `remote HOST`와 쓰면 그 기계의 절대 경로다.
 
 ```sh
 # 세션 밖에서: 창에 보이는 ws 옆에 dev 서버를, ws의 pane 아래 12행에 로그를, ws 아래(목록)에 테스트를

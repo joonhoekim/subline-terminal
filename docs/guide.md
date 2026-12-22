@@ -51,7 +51,7 @@ Installing and updating on each platform are in [Install](install.md). Everywher
 | Attaching to an existing session in a window | `subline-terminal attach NAME` |
 | Attaching inside the current terminal (VS Code and others) | `subline-terminal attach --here [--create] NAME` |
 | A session that runs a program in place of a shell (without `--name` the name is the program's file name) | `subline-terminal run [--name NAME] [--] PROGRAM [ARGS...]` |
-| Making a session only, without a window (prints the name) | `subline-terminal new -d [--parent NAME] [NAME]`, `subline-terminal run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]` |
+| Making a session only, without a window (prints the name) | `subline-terminal new -d [--parent NAME] [--cwd FOLDER] [NAME]`, `subline-terminal run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]` |
 | Starting a session in the pane beside the current session (prints the name, "A program starting a session beside it" below) | `subline-terminal run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME] [--] PROGRAM [ARGS...]`, `subline-terminal attach --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] NAME` |
 | The panes of the window that shows the current session ("A program starting a session beside it" below) | `subline-terminal layout [--arrange] [--of NAME] [--json]` |
 | Claude Code's teammates in the panes beside it (macOS, Linux, "Claude Code's agent teams" below) | `subline-terminal claude [ARGS...]` |
@@ -173,6 +173,7 @@ A program in a session can start another session in the pane beside its own. It 
 - A session started beside shows in the sidebar under the calling session (`parent` in `ls --json`, the calling session's id). When the calling session ends, it comes out to the top ([The sidebar's tree](#the-sidebars-tree)).
 - `--of NAME` starts it beside the session NAME in place of the calling session. A program outside the sessions (an agent of another app, a script) uses it to start a session beside one the user has in a window. Called inside a session too, the session of `--of` is the one. When there is no such session, nothing is made and it ends with 1.
 - A session made without a window (`new -d`, `run -d`) is put under the session NAME with `--parent NAME`. When there is no such session or it has ended, nothing is made and it ends with 1.
+- With `--cwd FOLDER`, `new -d` starts the session in that folder. With `remote HOST` it is a full path on that machine.
 
 ```sh
 # Outside the sessions: a dev server beside ws, which a window shows, its log in 12 rows below ws's pane, and the tests under ws (in the list)

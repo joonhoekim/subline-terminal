@@ -162,3 +162,16 @@ fn the_machines_reached_are_listed_with_their_version_and_a_check_says_which_are
     assert_eq!((out.status.code(), checked[0]["reachable"].as_bool(), checked[0]["error"].as_str()), (Some(1), Some(false), Some("ssh: no route")));
     assert!(text(&output(&mut list(&["--what"])).stderr).contains("usage"), "a word that is no host");
 }
+
+#[test]
+fn a_session_starts_in_the_folder_given_which_is_the_other_machines() {
+    let there = there("remote-cwd");
+    let here = Here::new(&there, "");
+    let folder = there.dir.join("a folder");
+    std::fs::create_dir(&folder).unwrap();
+    said(&mut here.remote(&["new", "-d", "--cwd", folder.to_str().unwrap(), "s"])).unwrap();
+    there.run(&["send", "s", "echo \"[$(basename \"$PWD\")]\"", "--enter"]).unwrap();
+    shows(&there, "s", "[a folder]");
+    let out = output(&mut here.remote(&["new", "-d", "--cwd", "a folder", "t"]));
+    assert!(!out.status.success() && text(&out.stderr).contains("no full path"), "{}", text(&out.stderr));
+}

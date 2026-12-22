@@ -2,6 +2,7 @@
 //! `capture`, `history` and `exec`.
 
 use std::io::IsTerminal;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use subline_terminal_core::{config::Config, keys, tree};
@@ -50,9 +51,21 @@ fn table(rows: &[[String; 3]], aligned: bool) -> Vec<String> {
     rows.iter().map(|[name, state, title]| format!("{}  {}  {title}", pad(name, names), pad(state, states)).trim_end().to_owned()).collect()
 }
 
+/// The folder a new session starts in: `asked`, else this process's, unless the daemon is
+/// another machine's. There only a full path says a folder, and that machine finds it.
+pub fn folder(asked: Option<&str>) -> Result<Option<PathBuf>> {
+    let Some(asked) = asked else { return Ok(proto::remote::here()) };
+    let folder = PathBuf::from(asked);
+    if let Some(host) = proto::remote::host() {
+        return if asked.starts_with('/') || folder.is_absolute() { Ok(Some(folder)) } else { Err(format!("{asked} is no full path on {host}").into()) };
+    }
+    let folder = std::path::absolute(folder)?;
+    if folder.is_dir() { Ok(Some(folder)) } else { Err(format!("{asked} is not a folder").into()) }
+}
+
 /// A new session with no window on it, at 80 × 24 until one shows it, listed under session
 /// `parent` if given, which must be running; its name is printed.
-pub fn detached(name: Option<String>, command: Option<Vec<String>>, parent: Option<&str>) -> Result<()> {
+pub fn detached(name: Option<String>, command: Option<Vec<String>>, parent: Option<&str>, cwd: Option<PathBuf>) -> Result<()> {
     let mut daemon = proto::client::connect_or_start(&super::session_env())?;
     let parent = match parent {
         Some(parent) => {
@@ -65,7 +78,7 @@ pub fn detached(name: Option<String>, command: Option<Vec<String>>, parent: Opti
         }
         None => None,
     };
-    let name = super::new_session(&mut daemon, name, proto::remote::here(), command.unwrap_or_default())?;
+    let name = super::new_session(&mut daemon, name, cwd, command.unwrap_or_default())?;
     println!("{name}");
     match parent {
         // Set after it is made, as the window's drag does; a refusal is the answer.

@@ -36,7 +36,8 @@ Windows
   restore LAYOUT...                           a window on panes as the app wrote them
 
 Sessions
-  new -d [--parent NAME] [NAME]               a new session without a window; prints its name
+  new -d [--parent NAME] [--cwd FOLDER] [NAME]
+                                              a new session without a window; prints its name
   run -d [--parent NAME] [--name NAME] [--] PROGRAM [ARGS...]
                                               as run, without a window; prints its name
   run --beside [--focus] [--of NAME] [--side SIDE [--size SIZE]] [--name NAME]
@@ -303,7 +304,7 @@ fn main() {
     }
     let result = match words.as_slice() {
         ["new", "-d" | "--detached", rest @ ..] => match new_words(rest) {
-            Some((parent, name)) => sessions::detached(name.map(str::to_owned), None, parent).map(done),
+            Some(new) => sessions::folder(new.cwd).and_then(|cwd| sessions::detached(new.name.map(str::to_owned), None, new.parent, cwd)).map(done),
             None => usage(&words),
         },
         // Without -d or --beside, it is a window's.
@@ -311,7 +312,9 @@ fn main() {
             Some(RunWords { beside: true, focus, of, side, size, name, command, .. }) => {
                 beside::place(side.as_deref(), size.as_deref()).and_then(|place| beside::run(name, command, focus, of.as_deref(), place)).map(done)
             }
-            Some(RunWords { detached: true, parent, name, command, .. }) => sessions::detached(name, Some(command), parent.as_deref()).map(done),
+            Some(RunWords { detached: true, parent, name, command, .. }) => {
+                sessions::detached(name, Some(command), parent.as_deref(), proto::remote::here()).map(done)
+            }
             _ => usage(&words),
         },
         ["attach", rest @ ..] if rest.contains(&"--beside") => match beside_words(rest) {
@@ -677,7 +680,7 @@ mod tests {
         assert_eq!(help_asked(&["help", "claude"]), Some(Some("claude")));
         assert!(Start::from_words(&["new", "--help"]).is_some(), "which is why help is read first");
         let new = command_usage("new").unwrap();
-        assert_eq!(new.lines().count(), 2, "{new}");
+        assert_eq!(new.lines().count(), 3, "{new}");
         let send = command_usage("send").unwrap();
         assert!(send.lines().count() == 10 && send.contains("types TEXT, or the file's text"), "the lines it goes on in: {send}");
         assert!(command_usage("daemon").unwrap().lines().count() >= 6);
