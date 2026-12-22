@@ -10,6 +10,12 @@ Sixel (DCS q) and iTerm2 inline files (OSC 1337 with `inline=1`) use the same pi
 - Sixel uses a 256-entry palette. The primary device attributes reply includes 4 for Sixel support. Repainting a column counts toward the decoding budget.
 - Both formats accept sequences up to 8 MiB. The usual pixel and session storage limits apply.
 
+## Captured commands
+
+When stdout is a pipe or file, the local `image` command puts the validated dimensions and RGBA pixels in a private temporary file beside the daemon socket. Only the focused session's window can collect it. A workbench holds a lock naming its attached session so the window can also check that session. Remote connections do not take part.
+
+The command publishes the file under a random name with a shared lock. The window checks the lock, dimensions and length, then removes the file to acknowledge receipt. A timeout removes the offer. The window keeps the pixels with its clickable thumbnails. They never enter the session's input or scrollback.
+
 ## Pictures are bound to cells
 
 - When the daemon places a picture, it writes kitty's Unicode placeholder (U+10EEEE) in the cells of that place. A cell's combining characters say the row and the column inside the picture, and its foreground says the lower 24 bits of the picture id. When the id is over 24 bits, a third combining character says the upper 8 bits.

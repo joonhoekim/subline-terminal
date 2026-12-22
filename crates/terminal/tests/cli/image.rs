@@ -1,4 +1,4 @@
-//! A captured tool result must never be an image upload. A session's PTY must be.
+//! A captured tool result must never contain Kitty graphics. A session's PTY must.
 
 use super::helpers::*;
 #[cfg(unix)]
@@ -6,7 +6,9 @@ use subline_terminal_proto::{Notice, Request};
 
 #[test]
 fn captured_output_contains_no_graphics() {
-    let err = alone(&["image", "unused.png"]).unwrap_err();
+    let err = said(terminal().env_remove("SUBLINE_TERMINAL_ID").args(["image", "unused.png"])).unwrap_err();
+    assert!(err.contains("needs terminal output"), "{err}");
+    let err = said(terminal().env("SUBLINE_TERMINAL_ID", "1").env("SUBLINE_TERMINAL_REMOTE", "example").args(["image", "unused.png"])).unwrap_err();
     assert!(err.contains("needs terminal output"), "{err}");
 }
 

@@ -501,6 +501,7 @@ impl View {
         self.reload();
         self.ask_browse();
         self.told_lapsed();
+        self.offered_picture();
         let response = self.shown_info().filter(|_| self.machine.is_none()).and_then(|s| proto::web_wait::pending(s.id).map(|link| (s.id, link)));
         if self.response != response {
             self.response = response;

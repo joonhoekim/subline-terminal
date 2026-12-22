@@ -1,13 +1,14 @@
-//! Local pictures come only from an explicit paste or drop. The session gets a
-//! path through its normal paste channel and never receives an automatic Enter.
+//! A paste or drop sends a path through the normal paste channel. A picture
+//! offered by a captured command shares the viewer without sending input.
 
 use super::*;
 use crate::picture::Picture;
-use std::sync::Arc;
+use std::{fs, io::Read, path::Path, sync::Arc};
 
 #[derive(Default)]
 pub(super) struct Recent {
     target: Option<(PaneId, String)>,
+    child: Option<SessionId>,
     pub(super) images: Vec<Picture>,
 }
 
@@ -18,7 +19,77 @@ fn quoted(path: &str) -> String {
     format!("'{}'", path.replace('\'', if cfg!(windows) { "''" } else { "'\\''" }))
 }
 
+/// The sender locks the complete frame before offering it. A regular file
+/// alone cannot request a preview, even if the command was interrupted.
+fn receive(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let mut file = fs::File::options().read(true).write(true).open(path).ok()?;
+    match file.try_lock() {
+        Err(fs::TryLockError::WouldBlock) => {}
+        Ok(()) if meta.modified().ok()?.elapsed().ok()? > Duration::from_secs(60) => {
+            let _ = fs::remove_file(path);
+            return None;
+        }
+        _ => return None,
+    }
+    let mut dimension = || {
+        let mut bytes = [0; 4];
+        file.read_exact(&mut bytes).ok()?;
+        Some(u32::from_le_bytes(bytes))
+    };
+    let (width, height) = (dimension()?, dimension()?);
+    let count = u64::from(width) * u64::from(height);
+    if count == 0 || count > 16 << 20 || meta.len() != 8 + count * 4 {
+        return None;
+    }
+    let mut pixels = vec![0; count as usize * 4];
+    file.read_exact(&mut pixels).ok()?;
+    fs::remove_file(path).ok()?;
+    Some((width, height, pixels))
+}
+
 impl View {
+    pub(super) fn offered_picture(&mut self) {
+        if self.machine.is_some() || self.keys_to() != input::KeysTo::Session || self.pane().gone {
+            return;
+        }
+        let Some(host) = self.shown_info().map(|s| s.id) else { return };
+        let Ok(dir) = proto::paths::picture_dir(host, false) else { return };
+        let child = proto::paths::picture_child(&dir).filter(|id| *id != host);
+        if self.attachments.child.is_some()
+            && child != self.attachments.child
+            && self.attachments.target.as_ref().is_some_and(|(id, name)| self.panes.focus == *id && self.pane().name == *name)
+        {
+            self.attachments = Recent::default();
+            self.changed();
+        }
+        if let Some(id) = child
+            && let Ok(folder) = proto::paths::picture_dir(id, false)
+            && self.receive_picture(&folder)
+        {
+            self.attachments.child = child;
+            return;
+        }
+        self.receive_picture(&dir);
+    }
+
+    fn receive_picture(&mut self, dir: &Path) -> bool {
+        let Ok(entries) = fs::read_dir(dir) else { return false };
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with("preview-")
+                && entry.path().extension().is_some_and(|ext| ext == "rgba")
+                && let Some((width, height, rgba)) = receive(&entry.path())
+            {
+                self.preview_picture(width, height, rgba);
+                return true;
+            }
+        }
+        false
+    }
+
     /// A clipboard picture goes to the requesting pane. Dropping one targets
     /// the terminal under the pointer. A remote program cannot read local files.
     pub fn paste_picture(&mut self, path: &str, size: (u32, u32), rgba: Vec<u8>, drop_at: Option<(f64, f64)>) -> bool {
@@ -44,6 +115,12 @@ impl View {
         if self.keys_to() != input::KeysTo::Session || self.pane().gone || self.pane().name.is_empty() {
             return false;
         }
+        self.preview_picture(width, height, rgba);
+        self.paste_now(self.panes.focus, quoted(path));
+        true
+    }
+
+    fn preview_picture(&mut self, width: u32, height: u32, rgba: Vec<u8>) {
         let target = (self.panes.focus, self.pane().name.clone());
         if self.attachments.target.as_ref() != Some(&target) {
             self.attachments = Recent { target: Some(target), ..Default::default() };
@@ -64,9 +141,7 @@ impl View {
             })
             .count();
         self.attachments.images.truncate(count);
-        self.paste_now(self.panes.focus, quoted(path));
         self.changed();
-        true
     }
 
     pub(super) fn previews(&self) -> Vec<(usize, Rect)> {
@@ -116,5 +191,28 @@ impl View {
         }
         self.changed();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_complete_locked_picture_is_received_once() {
+        let root = subline_terminal_testkit::Scratch::new("picture-receipt");
+        let path = root.join("preview.rgba");
+        let bytes = [1, 0, 0, 0, 1, 0, 0, 0, 10, 20, 30, 40];
+        fs::write(&path, &bytes[..10]).unwrap();
+        let sender = fs::File::open(&path).unwrap();
+        sender.try_lock_shared().unwrap();
+        assert!(receive(&path).is_none());
+        drop(sender);
+        fs::write(&path, bytes).unwrap();
+        assert!(receive(&path).is_none());
+        let sender = fs::File::open(&path).unwrap();
+        sender.try_lock_shared().unwrap();
+        assert_eq!(receive(&path), Some((1, 1, vec![10, 20, 30, 40])));
+        assert!(receive(&path).is_none());
     }
 }

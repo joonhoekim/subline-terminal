@@ -1,10 +1,13 @@
-//! Print one PNG to the caller's terminal. Send bytes, not a path: the daemon
-//! may be on a different machine. Never write graphics to a captured tool log.
+//! Print one PNG to the terminal or offer a local thumbnail when stdout is
+//! captured. Neither a path nor an escape sequence goes into a captured log.
 
-use std::io::{self, IsTerminal, Read, Write};
+use std::{
+    io::{self, IsTerminal, Read, Write},
+    time::{Duration, Instant},
+};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use subline_terminal_proto::Size;
+use subline_terminal_proto::{self as proto, Size};
 
 use super::Result;
 
@@ -12,16 +15,43 @@ const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 pub fn run(path: &str) -> Result<()> {
     let stdout = io::stdout();
-    if !stdout.is_terminal() {
-        return Err("image needs terminal output".into());
-    }
+    let local = if stdout.is_terminal() {
+        None
+    } else {
+        Some(proto::env::own_session().filter(|_| proto::remote::host().is_none()).ok_or("image needs terminal output or a local session")?)
+    };
     let mut bytes = Vec::new();
     if path == "-" {
         io::stdin().lock().take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
     } else {
         std::fs::File::open(path)?.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
     }
-    draw(&bytes, size(), &mut stdout.lock())
+    if let Some(id) = local { offer(id, &bytes) } else { draw(&bytes, size(), &mut stdout.lock()) }
+}
+
+/// The file is readable as an offer only while the sender holds a shared
+/// lock. The window removes it to acknowledge delivery. Each invocation has
+/// its own name so simultaneous offers cannot claim one another's receipt.
+fn offer(id: proto::SessionId, bytes: &[u8]) -> Result<()> {
+    let (w, h, pixels) = decode(bytes, true)?;
+    let dir = proto::paths::picture_dir(id, true)?;
+    let mut file = tempfile::Builder::new().prefix("preview-").tempfile_in(dir)?;
+    file.write_all(&w.to_le_bytes())?;
+    file.write_all(&h.to_le_bytes())?;
+    file.write_all(&pixels)?;
+    file.as_file().try_lock_shared()?;
+    let ready = file.path().with_extension("rgba");
+    let _guard = file.persist_noclobber(&ready)?;
+    let ready = tempfile::TempPath::try_from_path(ready)?;
+    let start = Instant::now();
+    while ready.try_exists()? {
+        if start.elapsed() >= Duration::from_secs(3) {
+            return Err("no local window accepted the picture; focus this session and try again".into());
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    println!("Picture preview in subline-terminal ({w} × {h})");
+    Ok(())
 }
 
 fn size() -> Size {
@@ -56,19 +86,30 @@ fn fit(w: u32, h: u32, size: Size) -> String {
     }
 }
 
-fn draw(bytes: &[u8], size: Size, out: &mut impl Write) -> Result<()> {
+fn decode(bytes: &[u8], rgba: bool) -> Result<(u32, u32, Vec<u8>)> {
     if bytes.len() as u64 > MAX_BYTES {
         return Err("PNG exceeds 32 MiB".into());
     }
     let mut decoder = png::Decoder::new(io::Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut transform = png::Transformations::normalize_to_color8();
+    transform.set(png::Transformations::ALPHA, rgba);
+    decoder.set_transformations(transform);
     let mut reader = decoder.read_info()?;
     let (w, h) = reader.info().size();
     if u64::from(w) * u64::from(h) > 16 * 1024 * 1024 || reader.info().animation_control.is_some() {
         return Err("expected a static PNG of at most 16 Mi pixels".into());
     }
-    reader.next_frame(&mut vec![0; reader.output_buffer_size().ok_or("image too large")?])?;
+    let mut pixels = vec![0; reader.output_buffer_size().ok_or("image too large")?];
+    let result = reader.next_frame(&mut pixels)?;
     reader.finish()?;
+    if rgba && result.color_type == png::ColorType::GrayscaleAlpha {
+        pixels = pixels.as_chunks::<2>().0.iter().flat_map(|v| [v[0], v[0], v[0], v[1]]).collect();
+    }
+    Ok((w, h, pixels))
+}
+
+fn draw(bytes: &[u8], size: Size, out: &mut impl Write) -> Result<()> {
+    let (w, h, _) = decode(bytes, false)?;
     write!(out, "\r\x1b_Ga=T,f=100,t=d,q=2{}", fit(w, h, size))?;
     let mut chunks = bytes.chunks(3072).peekable();
     while let Some(chunk) = chunks.next() {
@@ -86,6 +127,24 @@ fn draw(bytes: &[u8], size: Size, out: &mut impl Write) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn captured_previews_keep_the_original_pixels_and_alpha() {
+        for (colour, samples, expected) in [
+            (png::ColorType::Grayscale, vec![123], [123, 123, 123, 255]),
+            (png::ColorType::GrayscaleAlpha, vec![30, 42], [30, 30, 30, 42]),
+            (png::ColorType::Rgb, vec![1, 2, 3], [1, 2, 3, 255]),
+            (png::ColorType::Rgba, vec![4, 5, 6, 7], [4, 5, 6, 7]),
+        ] {
+            let mut bytes = vec![];
+            let mut encoder = png::Encoder::new(&mut bytes, 1, 1);
+            encoder.set_color(colour);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&samples).unwrap();
+            writer.finish().unwrap();
+            assert_eq!(decode(&bytes, true).unwrap(), (1, 1, expected.to_vec()));
+        }
+    }
 
     #[test]
     fn wide_and_tall_images_fit_without_enlarging_small_ones() {

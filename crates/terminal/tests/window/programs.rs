@@ -164,6 +164,35 @@ fn a_finger_drawn_over_a_program_that_asks_for_the_mouse_is_the_wheel() {
 }
 
 #[test]
+fn a_captured_image_command_offers_a_thumbnail_without_typing_or_drawing_in_the_pty() {
+    let Some((rig, win)) = shell_anywhere("preview") else { return };
+    let file = std::fs::File::create(rig.dir.join("one.png")).unwrap();
+    let mut writer = png::Encoder::new(file, 32, 16).write_header().unwrap();
+    writer.write_image_data(&[200; 32 * 16]).unwrap();
+    writer.finish().unwrap();
+    let list: serde_json::Value = serde_json::from_str(&rig.cli(&["ls", "--json"])).unwrap();
+    let offer = |id: u64| {
+        let mut command = rig.command(env!("CARGO_BIN_EXE_subline-terminal"));
+        command.current_dir(&rig.dir).env("SUBLINE_TERMINAL_ID", id.to_string());
+        let out = subline_terminal_testkit::output(command.args(["image", "one.png"]));
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, "Picture preview in subline-terminal (32 × 16)\n".as_bytes());
+        assert!(out.stderr.is_empty());
+    };
+    let id = list[0]["id"].as_u64().unwrap();
+    offer(id);
+    let dir = rig.dir.join(format!("st.sock.pictures-{id}"));
+    let marker = tempfile::Builder::new().prefix("child-203-").tempfile_in(&dir).unwrap();
+    assert!(subline_terminal_proto::paths::picture_child(&dir).is_none());
+    marker.as_file().try_lock_shared().unwrap();
+    offer(203);
+    let state = win.state().unwrap();
+    assert_eq!(state["picture_cells"], 0);
+    assert!(Win::at_prompt(&state));
+    rig.shot("captured-image");
+}
+
+#[test]
 fn a_pictures_cells_without_the_picture_are_counted_and_left_blank() {
     let Some((rig, win)) = shell("picture") else { return };
     // U+10EEEE three times in colour 9, the first with the marks of row 0 and column 0.

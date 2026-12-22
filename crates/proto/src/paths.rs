@@ -29,6 +29,55 @@ pub fn local_socket_path() -> PathBuf {
     state.join("subline-terminal/sock")
 }
 
+/// The private hand-off between a captured image command and a local window.
+/// Include the socket name: different daemons can share the same folder and session numbers.
+pub fn picture_dir(id: crate::SessionId, create: bool) -> io::Result<PathBuf> {
+    let mut path = local_socket_path().into_os_string();
+    path.push(format!(".pictures-{id}"));
+    let path = PathBuf::from(path);
+    if create {
+        #[cfg(unix)]
+        let made = {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new().mode(0o700).create(&path)
+        };
+        #[cfg(not(unix))]
+        let made = std::fs::create_dir(&path);
+        if let Err(e) = made
+            && e.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(e);
+        }
+    }
+    let meta = path.symlink_metadata()?;
+    if !meta.is_dir() {
+        return Err(io::Error::other("invalid picture folder"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // Safety: geteuid takes no arguments and has no preconditions.
+        if meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
+            return Err(io::Error::other("picture folder must be private"));
+        }
+    }
+    Ok(path)
+}
+
+/// A local workbench holds a shared lock on a marker only while attached.
+/// The marker names a session number, never a source path.
+pub fn picture_child(dir: &std::path::Path) -> Option<crate::SessionId> {
+    std::fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
+        let name = entry.file_name();
+        let id = name.to_str()?.strip_prefix("child-")?.split_once('-')?.0.parse().ok()?;
+        if !entry.file_type().ok()?.is_file() {
+            return None;
+        }
+        let file = std::fs::File::options().write(true).open(entry.path()).ok()?;
+        matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)).then_some(id)
+    })
+}
+
 /// The folder of the socket clients attach to ([`socket_path`]), made if missing, readable by
 /// its owner only.
 pub fn socket_dir() -> io::Result<PathBuf> {
