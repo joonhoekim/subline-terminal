@@ -21,15 +21,23 @@ impl Daemon {
         };
         s.program.look_in_front();
         let (reported, group) = (s.program.reports_waiting, s.program.front.group);
+        // A daemon that never gave that number is another one, whose sessions are others.
+        if let Some(id) = again.filter(|id| *id >= self.next) {
+            return self.reply(client, Notice::Error(format!("no request {id}")));
+        }
         if let Err(why) = self.permissions.room(client, &asked) {
             return self.reply(client, Notice::Error(why));
         }
-        let id = again.filter(|id| *id < self.next && self.permissions.get(*id).is_none()).unwrap_or_else(|| {
+        let id = again.filter(|id| self.permissions.get(*id).is_none()).unwrap_or_else(|| {
             self.next += 1;
             self.next - 1
         });
         let now = now_ms();
-        let held = Held { id, client, asked, since_ms: now, until_ms: now + for_ms.min(PERMISSION_MS), group, reported };
+        let until_ms = now + for_ms.min(PERMISSION_MS);
+        // Held on after a hot restart, it was asked when all of its time was left, and what the
+        // agent reported by then is not known here: it waits, or the hook would have ended.
+        let (since_ms, reported) = if again.is_some() { (until_ms.saturating_sub(PERMISSION_MS), true) } else { (now, reported) };
+        let held = Held { id, client, asked, since_ms, until_ms, group, reported };
         self.reply(client, Notice::AskHeld { id });
         self.tell_permissions(&Notice::Asked(self.pending(&held)));
         self.permissions.hold(held);

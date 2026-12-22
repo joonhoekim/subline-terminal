@@ -1,7 +1,7 @@
 //! Requests agents' hooks hold for an answer: answered once, by another than their session,
 //! and over with the hook, the session, the time, or what the agent reports.
 
-use subline_terminal_proto::{Act, Activity, Decision, Notice, Over, Pending, Permission, Request, SessionId, Teller, Told};
+use subline_terminal_proto::{Act, Activity, Decision, Notice, Over, PERMISSION_MS, Pending, Permission, Request, SessionId, Teller, Told};
 use subline_terminal_testkit::wait;
 
 use super::helpers::*;
@@ -153,6 +153,28 @@ fn an_agent_that_reports_it_no_longer_waits_has_its_answer() {
     let (mut hook, _) = hold(&daemon, asked(ids[0], "{}"), 60_000);
     report(&mut c, "working");
     assert_eq!(decided(&mut hook), None);
+}
+
+#[test]
+fn a_request_held_on_after_a_hot_restart_is_the_one_it_was() {
+    let daemon = start("ask_again");
+    let (mut c, ids) = session(&daemon, &["agent"]);
+    let mut watch = watcher(&daemon);
+    let (first, id) = hold(&daemon, asked(ids[0], "{}"), PERMISSION_MS);
+    drop(first);
+    over(&mut watch, id);
+    let again = |id, for_ms| Request::Permission { asked: asked(ids[0], "{}"), for_ms, again: Some(id) };
+    let mut hook = daemon.client();
+    hook.send(again(id, PERMISSION_MS - 60_000));
+    let seen = watch.until("the request told again", |n| match n {
+        Notice::Asked(p) if p.until_ms - p.since_ms == PERMISSION_MS => Some(p.clone()),
+        _ => None,
+    });
+    assert_eq!(seen.id, id);
+    // That it waits, it reported to the daemon before.
+    c.send(Request::numbered(ids[0], Act::Send { bytes: printf(&daemon, "\\e]7501;state=working\\a"), from: None }));
+    assert_eq!(decided(&mut hook), None);
+    assert!(refused(&mut daemon.client(), again(1 << 40, 60_000)).contains("no request"), "another daemon's number, whose sessions are others");
 }
 
 #[test]
