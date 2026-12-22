@@ -64,7 +64,7 @@ The help page and the Keys group of the settings page show the keys divided into
 | Session list | The keys of the list of sessions (`list-…`) |
 | Panes | `split`, `split-right`, `split-left`, `split-down`, `split-up`, `focus-…`, `next-pane`, `previous-pane`, `promote-pane`, `move-pane-…`, `resize-panes` and the keys inside it (`resize-…`), `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes`, `zoom-pane`, `close-pane`, `pane-to-window` |
 | Screen and scrolling | `scroll-…`, `toggle-wrap`, `clear-history`, `find` and the keys of find (`find-older`, `find-newer`), `hints`, `open-scrollback` |
-| Selection and copy | `copy`, `copy-without-indent`, `paste`, `select-all`, `select-mode` |
+| Selection and copy | `copy`, `copy-without-indent`, `send-selection`, `paste`, `select-all`, `select-mode` |
 | Command history | `history`, `previous-command`, `next-command`, `copy-output`, `open-output`, the keys of the command history (`history-…`) |
 | Line editing | Those that send the shell a key that edits the line (`line-start`, `line-end`, `word-back`, `word-forward`, `delete-…`) |
 | Window | `new-window`, `close-window`, `font-bigger`, `font-smaller`, `font-reset`, `palette`, `remote`, `open-config`, `help` |

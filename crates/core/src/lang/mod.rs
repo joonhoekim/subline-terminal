@@ -84,6 +84,19 @@ pub struct Words {
     pub(crate) open_link: &'static str,
     pub(crate) copy: &'static str,
     pub(crate) copy_without_indent: &'static str,
+    /// The selection sent to a session: the menu's words, the list's line, and why it was not.
+    pub(crate) send_selection: &'static str,
+    pub(crate) send_ask: fn(usize) -> String,
+    pub(crate) send_there: &'static str,
+    pub(crate) send_nothing: &'static str,
+    /// Over so many KiB.
+    pub(crate) send_long: fn(usize) -> String,
+    pub(crate) send_gone: fn(&str) -> String,
+    pub(crate) send_workbench: fn(&str) -> String,
+    pub(crate) send_waiting: fn(&str) -> String,
+    pub(crate) send_held: fn(&str) -> String,
+    pub(crate) send_no_paste: fn(&str) -> String,
+    pub(crate) send_failed: fn(&str, &str) -> String,
     pub(crate) paste: &'static str,
     pub(crate) new_window: &'static str,
 

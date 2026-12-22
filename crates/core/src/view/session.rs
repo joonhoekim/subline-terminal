@@ -175,6 +175,9 @@ impl View {
                 let (pane, shared) = (self.panes.all.get_mut(&id).expect("held above"), &mut self.shared);
                 let screen = matches!(notice, Notice::Screen(_) | Notice::Rows(_));
                 pane.notice(shared, &place, notice);
+                if let Some(text) = pane.to_send.take() {
+                    self.choose_session_for_pane(id, text);
+                }
                 if screen && id == self.panes.focus {
                     self.inline.updated = true;
                 }
@@ -352,7 +355,7 @@ impl View {
                 None => self.reach_failed(host, "ssh ended".into()),
             };
         }
-        if self.try_ended(conn) || self.upload_ended(conn) || self.far_ended(conn) {
+        if self.try_ended(conn) || self.upload_ended(conn) || self.send_ended(conn) || self.far_ended(conn) {
             return;
         }
         if !self.conns.window.is(conn) && self.pane_of(conn).is_none() {
@@ -442,7 +445,7 @@ impl View {
     fn reach_failed(&mut self, host: String, why: String) {
         match self.remote_dialog() {
             Some(dialog) => {
-                eprintln!("subline-terminal: {}", (lang::t().machine_failed)(&host, &why));
+                crate::window::error(&(lang::t().machine_failed)(&host, &why));
                 dialog.reach = Some(Reach::Failed(host, why));
                 self.changed();
             }
@@ -533,7 +536,7 @@ impl View {
 
     /// No daemon to connect to: the window closes.
     fn gone(&mut self, err: std::io::Error) {
-        eprintln!("subline-terminal: the daemon went away: {err}");
+        crate::window::error(&format!("the daemon went away: {err}"));
         self.exit();
     }
 }

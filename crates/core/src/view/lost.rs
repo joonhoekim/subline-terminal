@@ -227,7 +227,7 @@ impl View {
         let Some(host) = &self.machine else { return };
         let Some(lost) = &mut self.link.lost else { return };
         if lost.why.as_ref() != Some(&refusal) {
-            eprintln!("subline-terminal: not attached to {host}: {}", refusal.why());
+            crate::window::error(&format!("not attached to {host}: {}", refusal.why()));
         }
         let now = Instant::now();
         lost.next = match refusal {
@@ -394,7 +394,7 @@ impl View {
 
     /// What became of the sessions while the window was away, said.
     pub(super) fn tell_fate(&mut self, words: String) {
-        eprintln!("subline-terminal: {words}");
+        crate::window::error(&words);
         self.link.fate = Some(words.clone());
         self.tell(words, Tone::Alarm, FATE_FOR);
     }

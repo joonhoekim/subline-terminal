@@ -174,7 +174,7 @@ impl Connector for Daemon {
 
     fn let_go(&self, host: &str) {
         if let Err(err) = proto::remote::let_go(host) {
-            eprintln!("subline-terminal: the connection to {host} is not let go: {err}");
+            crate::window::error(&format!("the connection to {host} is not let go: {err}"));
         }
     }
 
@@ -279,6 +279,20 @@ impl Conns {
         out: &mut Vec<Effect>,
     ) -> io::Result<Apart<Result<Vec<String>, Trouble>>> {
         self.apart(|connector, _| connector.sender(host, files, limit, progress), out)
+    }
+
+    /// `work` done with a connection of its own, on a thread of its own.
+    pub(super) fn with_daemon<T: Send + 'static>(
+        &mut self,
+        env: &SessionEnv,
+        work: impl FnOnce(&mut proto::Stream) -> T + Send + 'static,
+        out: &mut Vec<Effect>,
+    ) -> io::Result<Apart<T>> {
+        if let Some(why) = &self.cut {
+            return Err(io::Error::other(why.clone()));
+        }
+        let mut daemon = self.opener.connector.connect(ConnKind::Pane, env)?;
+        self.apart(|_, _| Box::new(move || work(&mut daemon)), out)
     }
 
     /// The work `of` gives, done on a thread of its own. The window hears its end as a
