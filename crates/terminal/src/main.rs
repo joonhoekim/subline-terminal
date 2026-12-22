@@ -698,7 +698,7 @@ mod tests {
         let new = command_usage("new").unwrap();
         assert_eq!(new.lines().count(), 2, "{new}");
         let send = command_usage("send").unwrap();
-        assert!(send.lines().count() == 10 && send.contains("types TEXT, or the file's text"), "the lines it goes on in: {send}");
+        assert!(send.lines().count() == 11 && send.contains("types TEXT, or the file's text"), "the lines it goes on in: {send}");
         assert!(command_usage("daemon").unwrap().lines().count() >= 6);
         assert!(command_usage("help").is_some() && command_usage("--version").is_some());
         assert_eq!(command_usage("nothing"), None);
