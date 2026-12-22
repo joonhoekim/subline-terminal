@@ -4,18 +4,47 @@
 use alacritty_terminal::{
     Term,
     event::EventListener,
-    grid::Dimensions,
+    grid::{Dimensions, GridCell},
     index::{Column, Line},
     term::{
         TermMode,
         cell::{Cell as TermCell, Flags},
+        test::TermSize,
     },
     vte::ansi::{self, Color as TermColor, CursorShape as TermShape, NamedColor},
 };
-use subline_terminal_proto::{Cell, Color, Cursor, CursorShape, Modes, Screen, flags, kitty};
+use subline_terminal_proto::{Cell, Color, Cursor, CursorShape, IMAGE_CELL, Modes, Screen, flags, kitty};
 use unicode_width::UnicodeWidthChar;
 
 use crate::pictures::Pictures;
+
+/// Cut pictures at the new right edge as at placement. The primary grid reflows
+/// every non-empty cell and even blanks up to the cursor. When only picture cells
+/// go, keep the cursor after them at the new edge so they take no extra line.
+pub(crate) fn resize<T>(term: &mut Term<T>, size: TermSize) {
+    if size.columns < term.columns() && !term.mode().contains(TermMode::ALT_SCREEN) {
+        let grid = term.grid_mut();
+        let edge = Column(size.columns);
+
+        let cursor = grid.cursor.point;
+        let end = cursor.column + usize::from(grid.cursor.input_needs_wrap);
+        let row = &grid[cursor.line];
+        if end > edge && row[edge..end].iter().all(|cell| cell.c == IMAGE_CELL) && row[end..].iter().all(|cell| cell.c == IMAGE_CELL || cell.is_empty()) {
+            grid.cursor.point.column = edge;
+            grid.cursor.input_needs_wrap = false;
+        }
+
+        for line in grid.topmost_line().0..=grid.bottommost_line().0 {
+            let row = &mut grid[Line(line)];
+            for col in size.columns..row.len() {
+                if row[Column(col)].c == IMAGE_CELL {
+                    row[Column(col)] = TermCell::default();
+                }
+            }
+        }
+    }
+    term.resize(size);
+}
 
 /// A write that splits a wide glyph erases the exposed half with the current
 /// background. Alacritty 0.26 drops its width flag but keeps the old colours.

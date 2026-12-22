@@ -51,6 +51,45 @@ fn the_marks_count_up_and_back() {
 
 use super::{Cell, Color, IMAGE_CELL, Screen};
 
+/// A text-only session preview keeps one label for a run of picture cells,
+/// including when its first visible cell is partway through the picture.
+pub fn preview(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains(IMAGE_CELL) {
+        return text.into();
+    }
+    let mut out = String::new();
+    let mut picture = false;
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch != IMAGE_CELL {
+            if !ch.is_whitespace() {
+                picture = false;
+            }
+            out.push(ch);
+            continue;
+        }
+        // A new origin can follow the previous picture without intervening text.
+        let mut mark = || chars.next_if(|c| MARKS.binary_search(c).is_ok());
+        let (row, col, _) = (mark(), mark(), mark());
+        if !picture || (row == Some(MARKS[0]) && col == Some(MARKS[0])) {
+            out.push_str("[IMAGE]");
+        }
+        picture = true;
+    }
+    out.into()
+}
+
+#[test]
+fn preview_keeps_text_and_combining_marks_around_pictures() {
+    let cell = |row: usize, col: usize| format!("{IMAGE_CELL}{}{}{}", MARKS[row], MARKS[col], MARKS[3]);
+    let first = cell(0, 0);
+    let middle = cell(3, 1);
+    let text = format!("a\u{301} {middle}{IMAGE_CELL}\n{middle}\n{first} 한글");
+    assert_eq!(preview(&text), "a\u{301} [IMAGE]\n\n[IMAGE] 한글");
+    assert_eq!(preview(&format!("{IMAGE_CELL}a{IMAGE_CELL}b")), "[IMAGE]a[IMAGE]b");
+    assert_eq!(preview(&format!("{IMAGE_CELL}{}", MARKS[2])), "[IMAGE]");
+}
+
 /// The part of a picture a cell shows: the row and column of the picture's grid of cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Place {

@@ -255,6 +255,13 @@ impl Picker {
         let ran = |list: &[SessionInfo], name: &str| list.iter().any(|s| s.name == name && s.ended.is_none());
         let left = chosen.as_ref().is_some_and(|name| ran(&self.sessions, name) && !ran(&sessions, name)).then_some(self.selected);
         self.sessions = sessions;
+        // An older daemon can still send raw, truncated placeholder rows.
+        for session in &mut self.sessions {
+            if session.tail.iter().any(|line| line.contains(subline_terminal_proto::IMAGE_CELL)) {
+                let text = session.tail.join("\n");
+                session.tail = subline_terminal_proto::image::preview(&text).lines().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect();
+            }
+        }
         self.update_indicators();
         self.moving.take_if(|m| !ran(&self.sessions, &m.name));
         // The rename sent went through: the one chosen is the session by its new name, and so

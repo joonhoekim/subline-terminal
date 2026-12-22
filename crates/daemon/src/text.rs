@@ -129,6 +129,9 @@ pub fn tail<T>(term: &Term<T>, most: usize) -> Vec<String> {
     } else {
         (0..prompts.len()).map(|i| output_after(term, &prompts, i)).find(|t| !t.trim().is_empty()).unwrap_or_default()
     };
+    // Collapse a picture before applying the line and character limits so its
+    // cells cannot displace the caption. Captures keep the original grid.
+    let text = subline_terminal_proto::image::preview(&text);
     // Columns of words apart become words a space apart: a list shows them in less room.
     let said = text.lines().rev().filter(|l| l.chars().any(char::is_alphanumeric)).map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "));
     let mut last: Vec<String> = said.take(most).map(|l| l.chars().take(TAIL_CHARS).collect()).collect();

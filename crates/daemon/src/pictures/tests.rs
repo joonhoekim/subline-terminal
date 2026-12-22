@@ -194,6 +194,74 @@ fn a_picture_is_cut_at_the_right_edge_and_moves_the_screen_up_at_the_bottom() {
 }
 
 #[test]
+fn the_session_preview_keeps_the_caption_above_a_tall_picture() {
+    let (mut p, mut t) = (pictures(), term(12, 10));
+    write(&mut t, "Dock layout\r\n");
+    run(&mut p, &mut t, "a=T,f=32,s=1,v=1,i=7,c=8,r=6", &[0; 4]);
+    assert_eq!(crate::text::tail(&t, 2), ["Dock layout", "[IMAGE]"]);
+    assert_eq!(crate::text::tail(&t, 1), ["[IMAGE]"]);
+    assert_eq!(cells(&t).len(), 48);
+    write(&mut t, "\r\nDone");
+    assert_eq!(crate::text::tail(&t, 3), ["Dock layout", "[IMAGE]", "Done"]);
+}
+
+#[test]
+fn narrowing_cuts_each_picture_row_in_place_including_rows_in_history() {
+    let (mut p, mut t) = (pictures(), term(8, 3));
+    run(&mut p, &mut t, "a=T,f=32,s=1,v=1,i=7,c=8,r=3", &[0; 4]);
+    assert_eq!(t.grid().history_size(), 1);
+
+    crate::screen::resize(&mut t, TermSize::new(2, 3));
+    assert_eq!(t.grid().history_size(), 1);
+    assert_eq!(cells(&t), [(-1, 0, 7, 0, 0), (-1, 1, 7, 0, 1), (0, 0, 7, 1, 0), (0, 1, 7, 1, 1), (1, 0, 7, 2, 0), (1, 1, 7, 2, 1)]);
+    assert_eq!(p.get(7).unwrap().grid, (8, 3));
+    assert_eq!(cursor(&t), (2, 0));
+}
+
+#[test]
+fn narrowing_reflows_text_but_keeps_the_cursor_after_the_cut_picture() {
+    let (mut p, mut t) = (pictures(), term(8, 4));
+    write(&mut t, "abcdef\r\n");
+    run(&mut p, &mut t, "a=T,f=32,s=1,v=1,i=7,c=6,r=2", &[0; 4]);
+    assert_eq!(cursor(&t), (2, 6));
+
+    crate::screen::resize(&mut t, TermSize::new(3, 4));
+    let screen = crate::screen::snapshot(&t, 0, 1, &p);
+    assert_eq!(screen.history, 1);
+    assert_eq!(screen.cells[..6].iter().map(|c| c.c).collect::<String>(), "abcdef");
+    assert_eq!(cells(&t), [(1, 0, 7, 0, 0), (1, 1, 7, 0, 1), (1, 2, 7, 0, 2), (2, 0, 7, 1, 0), (2, 1, 7, 1, 1), (2, 2, 7, 1, 2)]);
+    assert_eq!(cursor(&t), (2, 2));
+    assert!(t.grid().cursor.input_needs_wrap);
+}
+
+#[test]
+fn narrowing_keeps_the_cursor_with_text_to_the_right_of_a_picture() {
+    let (mut p, mut t) = (pictures(), term(8, 3));
+    write(&mut t, "\r\n");
+    run(&mut p, &mut t, "a=T,f=32,s=1,v=1,i=7,c=6,r=1", &[0; 4]);
+    write(&mut t, "xy\r\x1b[6C");
+
+    crate::screen::resize(&mut t, TermSize::new(4, 3));
+    assert_eq!(cursor(&t), (1, 2));
+    assert_eq!(t.grid()[t.grid().cursor.point].c, 'x');
+    assert_eq!(t.grid()[Line(1)][Column(3)].c, 'y');
+    assert_eq!(cells(&t), [(0, 0, 7, 0, 0), (0, 1, 7, 0, 1), (0, 2, 7, 0, 2), (0, 3, 7, 0, 3)]);
+}
+
+#[test]
+fn narrowing_keeps_virtual_picture_rows_with_implicit_columns_together() {
+    let (mut p, mut t) = (pictures(), term(4, 3));
+    run(&mut p, &mut t, "a=T,f=32,s=1,v=1,i=7,c=4,r=2,U=1", &[0; 4]);
+    write(&mut t, "\x1b[38;5;7m\u{10eeee}\u{305}\u{10eeee}\u{10eeee}\u{10eeee}\r\n\u{10eeee}\u{30d}\u{10eeee}\u{10eeee}\u{10eeee}");
+
+    crate::screen::resize(&mut t, TermSize::new(2, 3));
+    let screen = crate::screen::snapshot(&t, 0, 0, &p);
+    let places: Vec<_> = image::places(&screen).into_iter().map(|(i, cell)| (i, cell.id, cell.row, cell.col)).collect();
+    assert_eq!(screen.history, 0);
+    assert_eq!(places, [(0, 7, 0, 0), (1, 7, 0, 1), (2, 7, 1, 0), (3, 7, 1, 1)]);
+}
+
+#[test]
 fn a_picture_with_a_number_gets_an_id_and_is_put_by_the_number() {
     let (mut p, mut t) = (pictures(), term(10, 5));
     assert_eq!(run(&mut p, &mut t, "a=t,f=32,s=1,v=1,I=4", &[0; 4]), answer(&format!("i={FIRST},I=4;OK")));

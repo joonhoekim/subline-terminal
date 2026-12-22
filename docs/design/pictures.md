@@ -14,6 +14,7 @@ Sixel (DCS q) and iTerm2 inline files (OSC 1337 with `inline=1`) use the same pi
 
 - When the daemon places a picture, it writes kitty's Unicode placeholder (U+10EEEE) in the cells of that place. A cell's combining characters say the row and the column inside the picture, and its foreground says the lower 24 bits of the picture id. When the id is over 24 bits, a third combining character says the upper 8 bits.
 - So scrolling, the scrollback, cutting the screen, the dump and hot restart carry the picture with the cells.
+- When the primary screen narrows, the daemon cuts picture cells at the new right edge before it wraps text, including in scrollback. The original pixels remain available to the viewer. Widening the screen needs a redraw by the program to fill the missing cells.
 - A placeholder the program wrote itself (`U=1`) is shown in the same way.
 - The format of a cell (`Cell`) has nothing for pictures. The combining characters go in `extra`.
 

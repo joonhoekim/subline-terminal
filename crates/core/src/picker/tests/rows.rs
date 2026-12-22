@@ -35,6 +35,21 @@ fn a_session_shows_its_last_lines_asked_for_under_it() {
 }
 
 #[test]
+fn old_picture_rows_take_one_preview_line_in_the_sidebar() {
+    let mut p = picker();
+    p.preview = 2;
+    let cells = "\u{10eeee}\u{30d}\u{305}\u{10eeee}\u{30d}";
+    let tail = vec!["Dock layout".into(), cells.into(), cells.into(), cells.into()];
+    p.set_sessions(vec![SessionInfo { tail, ..session("dock-preview", 0, None) }]);
+    let lines = tall(&p);
+    let at = row(&p, "dock-preview");
+    assert!(lines[at + 2].contains("▏Dock layout"));
+    assert!(lines[at + 3].contains("▏[IMAGE]"));
+    assert_eq!(lines.join("").matches("[IMAGE]").count(), 1);
+    assert!(!lines.join("").contains(subline_terminal_proto::IMAGE_CELL));
+}
+
+#[test]
 fn a_line_wider_than_the_list_is_cut_not_wrapped() {
     let long = SessionInfo { tail: vec!["result: api: 2 files, 0 folders, 0 links".into()], ..session("long", 0, None) };
     let mut p = picker();

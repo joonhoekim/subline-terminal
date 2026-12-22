@@ -395,7 +395,7 @@ impl Program {
     pub(crate) fn resize(&self, size: Size) {
         locked(&self.pictures).cell = (size.cell_width, size.cell_height);
         let mut term = self.term.lock();
-        term.resize(TermSize::new(size.cols as usize, size.rows as usize));
+        crate::screen::resize(&mut term, TermSize::new(size.cols as usize, size.rows as usize));
         let mut tap = locked(&self.tap);
         if tap.any() {
             tap.again(&self.dump(&term, dump::For::Client));
