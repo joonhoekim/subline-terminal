@@ -117,6 +117,50 @@ fn a_block_cursor_covers_both_cells_after_their_backgrounds() {
 }
 
 #[test]
+fn only_edge_backgrounds_fill_the_fraction_of_a_cell_inside_each_pane() {
+    let mut fonts = Fonts::new(None, 18.0, 1.2);
+    let palette = Palette::default();
+    let none = Pictures::default();
+    let grid = CellGrid { origin: (4.0, 34.0), pad: 4.0, top: 30.0, cell: (10.0, 20.0), scale: 1.0, shift: 0.0 };
+    let mut s = screen("");
+    s.cursor.visible = false;
+    for i in [8, 9, 18, 19] {
+        s.cells[i].bg = Color::Indexed(i as u8);
+    }
+    let left = PaneContent { clip: Rect::new(4.0, 34.0, 107.0, 49.0), ..shown(Some(&s), grid, &none) };
+    let right = PaneContent { id: 1, grid: CellGrid { origin: (120.0, 34.0), ..grid }, clip: Rect::new(120.0, 34.0, 100.0, 40.0), ..left };
+    let content = window(vec![left, right], &[]);
+    let frame = build(&mut Atlas::default(), &mut Counted::default(), &mut fonts, &palette, &content);
+    let rects = |p: &PaneFrame| quads(&p.vertices[..p.under]).into_iter().map(|q| q.0).collect::<Vec<_>>();
+    assert_eq!(rects(&frame.panes[0]), [(84., 34., 10., 20.), (94., 34., 17., 20.), (84., 54., 10., 29.), (94., 54., 17., 29.)]);
+    assert_eq!(rects(&frame.panes[1]), [(200., 34., 10., 20.), (210., 34., 10., 20.), (200., 54., 10., 20.), (210., 54., 10., 20.)]);
+}
+
+#[test]
+fn a_wide_cursor_selection_and_search_stay_in_their_cells_above_the_extended_background() {
+    let mut fonts = Fonts::new(None, 18.0, 1.2);
+    let palette = Palette::default();
+    let none = Pictures::default();
+    let grid = CellGrid { origin: (0.0, 0.0), pad: 0.0, top: 0.0, cell: (10.0, 20.0), scale: 1.0, shift: 0.0 };
+    let mut s = screen("");
+    s.above = 1;
+    s.cursor.col = 8;
+    s.cells[18].c = '가';
+    s.cells[18].flags = flags::WIDE;
+    s.cells[19].flags = flags::WIDE_SPACER;
+    s.cells[18].bg = Color::Indexed(4);
+    let pane =
+        PaneContent { clip: Rect::new(0.0, 0.0, 105.0, 23.0), selected: Some(((1, 0), (1, 0))), found: &[(1, 1, 1, true)], ..shown(Some(&s), grid, &none) };
+    let frame = build(&mut Atlas::default(), &mut Counted::default(), &mut fonts, &palette, &window(vec![pane], &[]));
+    let p = &frame.panes[0];
+    let bg = &p.vertices[..p.under];
+    let rects: Vec<_> = quads(bg).into_iter().map(|q| q.0).collect();
+    assert_eq!(rects, [(0., 0., 10., 20.), (10., 0., 10., 20.), (80., 0., 25., 23.), (80., 0., 20., 20.)]);
+    let colours: Vec<_> = bg.chunks(6 * FLOATS).map(|q| &q[4..7]).collect();
+    assert_eq!(colours, [palette.selection, palette.cursor, palette.rgb(Color::Indexed(4)), palette.cursor]);
+}
+
+#[test]
 fn the_sidebars_lines_go_on_to_the_windows_edges() {
     let mut fonts = Fonts::new(None, 26.0, 1.2);
     let palette = Palette::default();

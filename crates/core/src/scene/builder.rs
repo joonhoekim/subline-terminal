@@ -17,6 +17,13 @@ pub(super) struct Inline {
     end: Option<f32>,
 }
 
+/// A pane may temporarily show a screen sized for another window. Only fill the
+/// fraction of a cell left after a grid that fits the pane.
+fn remainder(length: f32, cells: u16, cell: f32) -> f32 {
+    let spare = length - f32::from(cells) * cell;
+    if spare > 0.0 && spare < cell { spare } else { 0.0 }
+}
+
 impl Inline {
     pub(super) fn advance(&mut self, clip: Rect, width: f32, gap: f32) -> Rect {
         let x = self.end.map_or(clip.x, |end| end + gap).min(clip.right());
@@ -81,7 +88,7 @@ impl Builder<'_> {
 
     /// `reach`: the left edge, top and bottom the screen's lines go on to from its first column,
     /// first row and last row.
-    pub(super) fn screen(&mut self, fonts: &mut Fonts, palette: &Palette, c: &PaneContent, reach: Option<(f32, f32, f32)>) {
+    pub(super) fn screen(&mut self, fonts: &mut Fonts, palette: &Palette, c: &PaneContent, reach: Option<(f32, f32, f32)>, extra: (f32, f32)) {
         let grid = c.grid;
         let (cw, ch) = grid.cell;
         if let Some(screen) = c.screen {
@@ -129,7 +136,8 @@ impl Builder<'_> {
                     bg = if shown { palette.cursor } else { palette.rgb(subline_terminal_proto::Color::Indexed(3)) };
                     fg = palette.over(fg, bg);
                 }
-                let width = if cell.flags & flags::WIDE != 0 { 2.0 } else { 1.0 };
+                let span = if cell.flags & flags::WIDE != 0 { 2 } else { 1 };
+                let width = span as f32;
                 let cursor_here = screen.cursor.visible && c.cursor_on && cursor == i;
                 let block = cursor_here && screen.cursor.shape == CursorShape::Block && c.focused && c.preedit.is_empty();
                 if block {
@@ -137,10 +145,18 @@ impl Builder<'_> {
                     fg = palette.background;
                 }
                 if !front {
+                    let w = cw * width;
+                    let extra_w = if at.1 + span == cols { extra.0 } else { 0.0 };
+                    let extra_h = if at.0 + 1 == screen.rows as usize { extra.1 } else { 0.0 };
+                    // Only the cell's own background continues beyond the grid.
+                    let extended = extra_w > 0.0 || extra_h > 0.0;
+                    if extended && plain != palette.background {
+                        self.rect((x, y, w + extra_w, ch + extra_h), plain);
+                    }
                     if block {
-                        block_rect = Some((x, y, cw * width, ch));
-                    } else if bg != palette.background {
-                        self.rect((x, y, cw * width, ch), bg);
+                        block_rect = Some((x, y, w, ch));
+                    } else if bg != palette.background && (!extended || bg != plain) {
+                        self.rect((x, y, w, ch), bg);
                     }
                     if let Some(place) = places.get(&i)
                         && let Some((_, cols, rows)) = c.pictures.get(place.id)
@@ -353,10 +369,16 @@ impl Builder<'_> {
     /// magnified size.
     pub(super) fn pane(&mut self, fonts: &mut Fonts, palette: &Palette, c: &PaneContent, stretch: bool) -> PaneFrame {
         let sharp = c.magnify.sharp && !stretch;
+        let extra = c.screen.map_or((0.0, 0.0), |s| {
+            let scale = if sharp { c.magnify.view.0 } else { 1.0 };
+            let right = remainder(c.clip.w, s.cols, c.grid.cell.0);
+            let bottom = remainder(c.clip.h, s.rows.saturating_sub(s.above), c.grid.cell.1);
+            (right * scale, bottom * scale)
+        });
         let (grid, view) = if sharp { (c.grid.magnified(c.magnify.view), (1.0, 0.0, 0.0)) } else { (c.grid, c.magnify.view) };
         fonts.draw = if sharp { fonts.size * c.magnify.view.0 } else { fonts.size };
         let c = PaneContent { grid, magnify: Magnify { view, sharp: false }, ..*c };
-        self.screen(fonts, palette, &c, None);
+        self.screen(fonts, palette, &c, None, extra);
         let held = c.pictures.held().into_iter();
         let pictures = held
             .map(|(id, p)| Drawn {

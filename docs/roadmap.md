@@ -28,8 +28,6 @@ This document collects what is not done yet, and ideas. Choices that are not dec
 
 ## Visual design experiments
 
-In a full-screen program such as slc, the last row can be a coloured status bar. The window padding and the pixels left below the last whole row form a strip under it. Try extending the bar's background to the window edge without changing the text grid or the pointer targets.
-
 The aim is a terminal that stays comfortable over long sessions and is a pleasure to open every day. Keep the current window as a reference. Vary not only colour but also type, spacing and how the window shows the status of sessions and panes.
 
 Compare designs side by side in [Design Lab](testing.md#design-lab). One session list might use a pixel font and small indicator lights like a workstation. Another might set session names in a serif face and arrange them like the contents page of a book.

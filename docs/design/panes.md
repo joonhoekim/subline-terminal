@@ -215,6 +215,7 @@ When it is off, a new pane goes [where master stack puts it](#where-a-new-pane-g
 - A border is drawn as a 1 pixel line midway between the paddings of two neighbouring panes (the theme's foreground, faint).
 - The ratios of a split node are added up from the front to work out where each child's end must be. Each child gets the largest size whose inside, without the padding and the header, is a whole number of cells, with its end not past that place. So moving one border leaves the other borders where they are.
 - The pixels left over go to the last child.
+- Inside the padding, the last column and row continue their background colours across any remaining fraction of a cell on the right and below. The bottom-right cell fills the corner. Text, the cursor, selection, search highlights and pointer targets keep their cell sizes.
 - A ratio is a real number in memory and is saved in thousandths. When the thousandths do not add up to 1000 they are scaled in proportion when read.
 
 ### Headers

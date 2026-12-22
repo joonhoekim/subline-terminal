@@ -201,7 +201,7 @@ fn build_once(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, p
             pictured: false,
         };
         // Its lines go on to the window's edges, through the margin.
-        builder.screen(fonts, palette, &plain, Some((grid.origin.0 - grid.pad, grid.top, content.size.1 as f32)));
+        builder.screen(fonts, palette, &plain, Some((grid.origin.0 - grid.pad, grid.top, content.size.1 as f32)), (0.0, 0.0));
         for heading in headings {
             let (cw, ch) = grid.cell;
             let x = grid.origin.0 + heading.cols.start as f32 * cw;
