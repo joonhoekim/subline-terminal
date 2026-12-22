@@ -18,7 +18,7 @@ The windows and commands of this machine attach to another machine's daemon thro
 
 - **The daemon opens no network**: ssh does the authentication and the encryption. The daemon takes only the same user's local socket, as now.
 - **The screen is drawn on this machine**: the daemon sends the cells' contents, so less passes than with a remote desktop such as VNC, which sends pixels, and the fonts, zoom and input method are this machine's.
-- **The sessions stay on that machine**: when the connection is lost, they stay in that machine's daemon. The window attaches again.
+- **The sessions stay on that machine**: when the connection is lost, they stay in that machine's daemon. The window stays and attaches again ([When the connection is lost](#when-the-connection-is-lost)).
 
 ### The way a connection takes
 
@@ -45,9 +45,22 @@ A window attaches to another machine without typing a command too.
 - **A destination typed**: when what is typed is an ssh destination not listed, "Open a window on" it comes last. So that it does not come with any word, it comes only when the text has `@`, `.` or `:`, or nothing else is found.
 - **Reached first**: when one is chosen, the window reaches that machine with ssh on a thread and says it is connecting meanwhile (on the row, in the dialog; on the context line, from the command palette). Once reached, it starts that machine's window (`remote HOST`) apart. When it cannot be reached, the last line ssh said is shown in the same place and no window is started, as a window started with no terminal has nowhere to show a failure.
 - **Passwords**: a window has no terminal, so ssh attaches with a key or an agent, or asks for a password only when it has an askpass program to ask with. An ssh connection to that machine already up (ControlMaster) is used.
-- **Which machine**: a window on another machine shows `⇄ HOST` on the accent colour beside the topbar's sidebar button, and the sidebar's title is `⇄ HOST · N`. The window's title begins with `HOST: `. While ssh dropped and it attaches again, the topbar says so.
+- **Which machine**: a window on another machine shows `⇄ HOST` on the accent colour beside the topbar's sidebar button, and the sidebar's title is `⇄ HOST · N`. The window's title begins with `HOST: `. While it is disconnected, the topbar and the context line say so ([When the connection is lost](#when-the-connection-is-lost)).
 - **Close remote connection**: it comes first in the remote dialog and the command palette of a window on another machine. It closes this window, starts a window on this machine in its place, and lets the connection to that host go (a `let-go` file in the relay's folder). When no other window uses that host, the relay and the ssh connection end at once; otherwise they end as those windows close. The sessions stay on that machine.
 - **Open a local window**: it leaves the remote window as it is and starts one more window without the remote variable.
+
+### When the connection is lost
+
+A window on another machine stays open while the network is away or this machine sleeps. The panes keep their places and the last rows, and the sessions go on over there. (A window on this machine's daemon closes when the daemon does not come back within 10 seconds: [Panes](panes.md#connections-to-the-daemon).)
+
+- **What shows**: the window's context line says that the connection to HOST is lost and in how many seconds it is tried again, and the topbar's `⇄ HOST` says "disconnected". Enter, a press on the line, or "Reconnect to the remote machine now" (first in the remote dialog and in the command palette) tries at once. Closing the window and "Close remote connection" work as before.
+- **When it is tried**: for the first 10 seconds one try after another, then after 2, 5, 10, 20, 30, 60, 120 and 300 seconds, and every 300 seconds from then on. A connection that lasted less than 60 seconds goes on from the interval it was at. It is tried at once when the clock shows that this machine slept, when the address this machine would send from changes or comes back, and when another window or a command in a terminal has an ssh connection to that machine up. To know the last two, only the routing table and a file are read. Nothing is sent.
+- **After a sleep**: ssh takes up to 30 seconds to notice a dead connection. The window asks the daemon for the list of sessions as it wakes, and takes the connection as lost when no answer comes within 10 seconds.
+- **A try**: on a thread, `ssh HOST subline-terminal proxy --check` attaches to the machine and asks how long it has been up. The relay's ssh then share that connection. When a shared connection that was up already does not answer within 8 seconds, it is ended and a new one is made.
+- **Passwords and host keys**: the tries the window makes by itself use `BatchMode=yes`, so ssh asks nothing. When ssh would have to ask, the line says so and nothing is tried until the user asks for it. Only that try may bring up an askpass program. With none, attach with `remote HOST` in a terminal: the window sees that connection and uses it.
+- **What is typed**: keys and pastes are not sent, now or later, and the line says so. A command sent minutes later could run on something else. What needs the daemon (a new session, finding, the command history and the like) says the same and changes nothing. Selecting and copying what is on the screen, moving between panes and closing them work. Scrolling stays on the rows there are.
+- **Once it is back**: the window waits for the list of sessions and then attaches each pane to its session, by the name it has now. Sessions that ended meanwhile are named on the line, and their panes close as when a session is cleared away. When the machine has been up for less time than the window was attached to it, the line says that it was restarted. When none of the sessions are there but the machine did not restart, it says that the daemon was started anew. A daemon numbers its sessions from 1 each time, so a session is the same one only when its number and its name or process are. The words go when something is typed, or after 60 seconds.
+- **Another version**: when that machine's daemon speaks another protocol, the line says so and nothing more is tried until the user asks. When this machine's program was installed anew, the window becomes the new one once the machine is reached.
 
 ### The client in remote mode
 

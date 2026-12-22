@@ -17,6 +17,8 @@ pub(super) enum Line {
     List,
     /// What the window says for a while (`Shared::told`).
     Told,
+    /// The machine the window is on is not attached to (`View::lost_line`).
+    Lost,
     /// The keys sizing and placing the panes; the window's line saying why one did nothing
     /// shows over it.
     Resize,
@@ -97,6 +99,7 @@ impl View {
         match say {
             Some(picker::Say::Alarm(_) | picker::Say::Typing { .. }) => Some(Line::List),
             _ if self.shared.told.is_some() => Some(Line::Told),
+            _ if self.away() => Some(Line::Lost),
             _ if self.sidebar.browse.is_some() => Some(Line::Browse),
             Some(picker::Say::Keys(_)) => Some(Line::ListKeys),
             None => None,
@@ -222,6 +225,10 @@ impl View {
                 Some(told) => Context { words: told.words.clone(), right: String::new(), tone: told.tone, caret: None },
                 None => plain(String::new(), String::new()),
             },
+            Line::Lost => {
+                let (words, tone) = self.lost_line();
+                Context { words, right: lang::hints(&[(Some("⏎"), t.reconnect)]), tone, caret: None }
+            }
             Line::Browse => {
                 let name = self.sidebar.browse.as_ref().map_or("", |(name, _)| name.as_str());
                 Context { words: (t.browse_bar)(name), right: String::new(), tone: Tone::Look, caret: None }

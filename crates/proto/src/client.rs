@@ -13,14 +13,16 @@ use crate::{
     env::SessionEnv,
     paths::socket_path,
     program::{stamp, which},
-    read, write,
+    read,
+    remote::Refusal,
+    write,
 };
 
 /// A connection to the daemon, which says hello in the same version and is told `env` for the
 /// sessions the connection starts.
 pub fn connect(env: &SessionEnv) -> io::Result<Stream> {
     if let Some(host) = crate::remote::host() {
-        return remote(&host);
+        return attach_remote(&host, None).map_err(Into::into);
     }
     hello(Stream::connect(socket_path())?, env).map(|(stream, _)| stream).map_err(Into::into)
 }
@@ -31,7 +33,7 @@ pub fn connect(env: &SessionEnv) -> io::Result<Stream> {
 /// [`connect`] tells it.
 pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
     if let Some(host) = crate::remote::host() {
-        return remote(&host);
+        return attach_remote(&host, None).map_err(Into::into);
     }
     let stream = match Stream::connect(socket_path()) {
         Ok(stream) => stream,
@@ -84,27 +86,30 @@ pub fn connect_or_start(env: &SessionEnv) -> io::Result<Stream> {
 
 /// A connection to another machine's daemon through this machine's relay for it
 /// ([`crate::remote`]), the relay started when none answers. It is told no environment: the
-/// sessions it starts take that daemon's. No daemon is started or hot restarted from here.
-fn remote(host: &str) -> io::Result<Stream> {
+/// sessions it starts take that daemon's. No daemon is started or hot restarted from here. The
+/// daemon has `within` to say hello, when given.
+pub(crate) fn attach_remote(host: &str, within: Option<Duration>) -> Result<Stream, Refusal> {
+    let unattached = |e: io::Error| Refusal::Unreached(format!("{host}: {e}"));
     let stream = match Stream::connect(socket_path()) {
         Ok(stream) => stream,
         Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {
-            start_relay(host)?;
-            wait_for_daemon()?
+            start_relay(host).map_err(|e| Refusal::Failed(format!("{host}: {e}")))?;
+            wait_for_daemon().map_err(unattached)?
         }
-        Err(e) => return Err(e),
+        Err(e) => return Err(unattached(e)),
     };
+    stream.set_read_timeout(within).map_err(unattached)?;
     match greet(stream) {
-        Ok((stream, _)) => Ok(stream),
-        Err(Mismatch::Version(theirs, _)) => Err(io::Error::other(format!(
+        Ok((stream, _)) => stream.set_read_timeout(None).map(|()| stream).map_err(unattached),
+        Err(Mismatch::Version(theirs, _)) => Err(Refusal::Version(format!(
             "the daemon on {host} speaks protocol {theirs} and this subline-terminal {VERSION}: install the same version on both machines"
         ))),
         Err(Mismatch::Unpublished { .. }) => {
-            Err(io::Error::other(format!("the daemon on {host} is from before the first published protocol ({BASELINE}): update it there")))
+            Err(Refusal::Version(format!("the daemon on {host} is from before the first published protocol ({BASELINE}): update it there")))
         }
         Err(Mismatch::Other(e)) => {
             let log = socket_path().with_file_name("relay.log");
-            Err(io::Error::other(format!("{host}: {e} (what ssh said is in {})", log.display())))
+            Err(Refusal::Unreached(format!("{host}: {e} (what ssh said is in {})", log.display())))
         }
     }
 }

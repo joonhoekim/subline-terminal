@@ -121,6 +121,7 @@ Another machine
                                               which remote starts
   proxy                                       the other machine's end of a connection: joins
                                               standard input and output to the daemon
+  proxy --check                               how long the machine has been up
 
 The daemon
   daemon restart                              the daemon running becomes the one installed, its
@@ -358,6 +359,10 @@ fn main() {
         ["remote", host, "--relay"] => proto::remote::relay(host).map(done).map_err(Into::into),
         ["remote", host, rest @ ..] if !host.starts_with('-') => cli::remote::run(host, rest),
         ["proxy"] => proto::remote::proxy().map(done).map_err(Into::into),
+        ["proxy", "--check"] => {
+            proto::remote::check();
+            Ok(0)
+        }
         ["daemon", "restart", rest @ ..] => match options(rest, &[Opt::flag(&["--end-sessions"])]).filter(|o| o.rest.is_empty()) {
             Some(o) if o.has("--end-sessions") => daemon::end_sessions().map(done),
             Some(_) => daemon::restart().map(done),

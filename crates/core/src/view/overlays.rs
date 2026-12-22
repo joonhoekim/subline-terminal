@@ -507,16 +507,25 @@ impl View {
         pane.command_history = None;
         let sessions: Vec<String> = self.sidebar.list.sessions.iter().filter(|s| !self.shows(&s.name) && s.ended.is_none()).map(|s| s.name.clone()).collect();
         let machines: Vec<String> = self.conns.machines().into_iter().filter(|m| Some(m) != self.machine.as_ref()).collect();
-        self.palette =
-            Some(crate::command_palette::Commands::new(&self.shared.config.keys, &sessions, crate::color_themes::names(), &machines, self.machine.is_some()));
+        self.palette = Some(crate::command_palette::Commands::new(&self.shared.config.keys, &sessions, crate::color_themes::names(), &machines, self.on()));
         self.changed();
+    }
+
+    /// Which machine the window is on, as the palette lists what can be done about it.
+    fn on(&self) -> crate::command_palette::On {
+        use crate::command_palette::On;
+        match &self.machine {
+            None => On::This,
+            Some(_) if self.away() => On::Lost,
+            Some(_) => On::Another,
+        }
     }
 
     /// The remote dialog up, with the keys: the palette listing the machines alone.
     pub(super) fn open_remote(&mut self) {
         self.open_palette();
         let machines: Vec<String> = self.conns.machines().into_iter().filter(|m| Some(m) != self.machine.as_ref()).collect();
-        self.palette = Some(crate::command_palette::Commands::machines(&machines, self.machine.is_some()));
+        self.palette = Some(crate::command_palette::Commands::machines(&machines, self.on()));
     }
 
     /// A key while the palette is up: the keys that change the window go on doing so.
@@ -565,6 +574,7 @@ impl View {
                     }
                     Entry::Machine(host) => self.open_machine(host),
                     Entry::Local => self.shared.out.push(Effect::OpenMachine(None)),
+                    Entry::Reconnect => self.attach_again(true),
                     Entry::CloseRemote => self.close_remote(),
                 }
             }

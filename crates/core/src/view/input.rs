@@ -126,7 +126,7 @@ impl View {
             KeysTo::History => self.history_key(event, action),
             KeysTo::Sidebar => self.side_key(event, action),
             KeysTo::Resize => self.resize_key(event),
-            KeysTo::Ended if action.is_none() => {}
+            KeysTo::Ended if action.is_none() && !self.away() => {}
             KeysTo::Ended | KeysTo::Find | KeysTo::Session => {
                 let to = if to == KeysTo::Ended { self.keys_past_ended() } else { to };
                 if let Some(action) = action
@@ -134,7 +134,16 @@ impl View {
                 {
                     return;
                 }
-                if to == KeysTo::Find && action != Some(Action::Find) { self.find_key(event) } else { self.key_as(event, kind) }
+                let enter = matches!(event.keysym, Keysym::Return | Keysym::KP_Enter)
+                    && kind == keys::Kind::Press
+                    && matches!(self.modifiers, Modifiers { shift: false, alt: false, ctrl: false, logo: false, .. });
+                if to == KeysTo::Find && action != Some(Action::Find) {
+                    self.find_key(event);
+                } else if self.away() && enter {
+                    self.attach_again(true);
+                } else {
+                    self.key_as(event, kind);
+                }
             }
         }
     }
@@ -376,6 +385,10 @@ impl View {
         if !self.panes.all.contains_key(&id) {
             return;
         }
+        if self.away() && self.panes.all[&id].command_history.is_none() {
+            return self.untyped();
+        }
+        self.fate_read();
         let place = self.place_of(id);
         let Some(pane) = self.panes.all.get_mut(&id) else { return };
         if pane.command_history.is_some() {

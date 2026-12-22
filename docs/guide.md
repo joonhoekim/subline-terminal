@@ -765,7 +765,7 @@ subline-terminal remote myserver ls              # its sessions
 - To end the remote connection, press `⇄ HOST` and choose "Close remote connection". The window becomes one on this machine and the ssh connection ends. The remote sessions stay on that machine, to go on with when attached again.
 - That machine needs subline-terminal of the same version on the PATH an ssh command gets (`ssh HOST subline-terminal --version` has to work). When it has no daemon, one is started, and when a new one was installed there, the daemon is hot restarted into it.
 - New sessions start in that machine's home folder with its daemon's environment. This machine's variables and folder do not go along.
-- When the connection is lost, the window attaches again. The sessions stay on that machine.
+- When the connection is lost (a sleep, a network that went), the window stays with its last screen, says so along its bottom and tries again by itself. Enter or a press on that line tries at once. What is typed meanwhile is not sent. The sessions stay on that machine, and those that ended meanwhile are named once the window is back. When ssh has to ask for a password, nothing is asked until you press Enter.
 - On a slow line, `Compression yes` in the ssh settings makes much less pass.
 - From a phone, an ssh app runs `ssh -t HOST subline-terminal attach --here NAME` ([Attaching inside another terminal](#attaching-inside-another-terminal-vs-code-and-others)).
 

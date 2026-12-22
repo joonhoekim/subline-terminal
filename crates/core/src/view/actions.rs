@@ -11,6 +11,10 @@ impl View {
         if !self.takes(action) {
             return false;
         }
+        if self.away() && action.of_daemon() {
+            self.untyped();
+            return true;
+        }
         let alt_screen = self.pane().screen.as_ref().is_some_and(|s| s.modes.alt_screen);
         match action {
             Action::Copy => self.copy(),

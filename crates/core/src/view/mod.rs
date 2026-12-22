@@ -44,6 +44,7 @@ mod ime;
 mod input;
 mod link_previews;
 mod list;
+mod lost;
 mod opening;
 mod overlays;
 mod pane;
@@ -255,6 +256,8 @@ pub struct View {
     /// The machine whose daemon the window is on, when it is another: before the name in the
     /// topbar and the title.
     machine: Option<String>,
+    /// How the window stands with that machine.
+    link: lost::Link,
     /// A machine being reached to open a window on: the connection its answer comes on.
     reaching: Option<(ConnId, String)>,
     shown: Shown,
@@ -348,6 +351,7 @@ impl View {
             response: None,
             slc: slc::Slc::new(machine.is_none()),
             machine,
+            link: lost::Link::default(),
             reaching: None,
             frames: 0,
             size,
@@ -548,6 +552,7 @@ impl View {
     /// list asked for again, and what the panes keep up.
     pub fn tick(&mut self) {
         self.reconnect_now();
+        self.tick_link();
         self.reload();
         self.ask_browse();
         self.told_lapsed();

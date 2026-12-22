@@ -295,6 +295,24 @@ pub struct Words {
     pub(crate) remote_hint: &'static str,
     /// On the topbar's remote button while the window connects again.
     pub(crate) remote_again: &'static str,
+    /// There while the window is not attached to the machine and waits to try again.
+    pub(crate) remote_lost: &'static str,
+    /// The palette's entry that tries the machine again, and what Enter does on the line.
+    pub(crate) reconnect_now: &'static str,
+    pub(crate) reconnect: &'static str,
+    /// The window's line while the machine is not attached to; the seconds until it is tried
+    /// again.
+    pub(crate) lost: fn(&str) -> String,
+    pub(crate) lost_next: fn(u64) -> String,
+    pub(crate) lost_trying: fn(&str) -> String,
+    /// ssh wants a password or an answer about the host's key.
+    pub(crate) lost_asks: fn(&str) -> String,
+    /// Something typed or asked for that needs the machine.
+    pub(crate) lost_untyped: fn(&str) -> String,
+    /// What became of the sessions while the window was away: the machine, and the sessions.
+    pub(crate) lost_rebooted: fn(&str, &str) -> String,
+    pub(crate) lost_restarted: fn(&str, &str) -> String,
+    pub(crate) lost_ended: fn(&str, &str) -> String,
     pub(crate) picture_fit: &'static str,
     pub(crate) slc_show: &'static str,
     pub(crate) slc_panes: &'static str,

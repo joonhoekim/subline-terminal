@@ -96,11 +96,14 @@ impl PointerState {
 }
 
 impl View {
-    /// A press on a pane's context line gives it the keys.
+    /// A press on a pane's context line gives it the keys; on the window's saying that the
+    /// machine is not attached to, it is tried again.
     pub(super) fn context_press(&mut self, at: (f64, f64)) {
         let lines = self.context_lines(&self.arrangement());
         if let Some(ShownLine { pane: Some(id), .. }) = lines.iter().find(|l| self.inside(at, l.labels[0].rect)) {
             self.focus_pane(*id);
+        } else if self.window_line() == Some(context::Line::Lost) {
+            self.attach_again(true);
         }
     }
 

@@ -16,6 +16,7 @@ mod magnify;
 mod panes;
 mod programs;
 mod prompts;
+mod remote;
 mod scroll;
 mod selection;
 mod session;

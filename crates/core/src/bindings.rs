@@ -233,6 +233,16 @@ impl Category {
 }
 
 impl Action {
+    /// Whether it does nothing without the daemon: what it does is asked of it, or typed.
+    pub(crate) fn of_daemon(self) -> bool {
+        use Action::*;
+        match self {
+            NewWindow | SelectMode | ToggleWrap | ClearHistory | Find | OpenScrollback | EndSession | RenameSession | MoveSessionUp | MoveSessionDown
+            | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow => true,
+            _ => matches!(self.category(), Category::History | Category::Line),
+        }
+    }
+
     pub(crate) fn category(self) -> Category {
         use Action::*;
         match self {

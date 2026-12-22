@@ -7,7 +7,11 @@ use std::{
     time::Duration,
 };
 
-use subline_terminal_proto::{self as proto, Color, Cursor, CursorShape, Exit, Modes, Notice, Request, Screen, env::SessionEnv};
+use subline_terminal_proto::{
+    self as proto, Color, Cursor, CursorShape, Exit, Modes, Notice, Request, Screen,
+    env::SessionEnv,
+    remote::{Again, Refusal, Signs},
+};
 
 use super::{context::Line, *};
 use crate::tui::Canvas;
@@ -25,6 +29,7 @@ mod ime;
 mod keyboard;
 mod layouts;
 mod long_lines;
+mod lost;
 mod machines;
 mod on_screen;
 mod pages;
@@ -57,6 +62,17 @@ struct Rig {
     envs: Rc<RefCell<Vec<SessionEnv>>>,
     /// The machines whose connections the window let go.
     let_go: Rc<RefCell<Vec<String>>>,
+    far: Rc<RefCell<Far>>,
+}
+
+/// How another machine answers a window whose connection was lost, and what was asked of it.
+#[derive(Default)]
+struct Far {
+    /// What the next tries come to, in order; not reached once they run out.
+    answers: std::collections::VecDeque<Result<Option<Duration>, Refusal>>,
+    /// Each try, whether the user asked for it.
+    tries: Vec<bool>,
+    signs: Signs,
 }
 
 /// Connections that are socket pairs, the daemon's ends kept for the test; none past `takes`.
@@ -67,6 +83,7 @@ struct Pairs {
     envs: Rc<RefCell<Vec<SessionEnv>>>,
     machine: Option<String>,
     let_go: Rc<RefCell<Vec<String>>>,
+    far: Rc<RefCell<Far>>,
 }
 
 impl Connector for Pairs {
@@ -101,6 +118,25 @@ impl Connector for Pairs {
 
     fn let_go(&self, host: &str) {
         self.let_go.borrow_mut().push(host.to_owned());
+    }
+
+    fn attacher(&self, host: &str, count: usize, asked: bool) -> Box<dyn FnOnce() -> Result<Again, Refusal> + Send> {
+        let mut far = self.far.borrow_mut();
+        far.tries.push(asked);
+        let answer = far.answers.pop_front().unwrap_or_else(|| Err(Refusal::Unreached(format!("no route to {host}"))));
+        let again = answer.map(|up| {
+            let (streams, theirs): (Vec<_>, Vec<_>) = (0..count).map(|_| proto::Stream::pair().unwrap()).unzip();
+            for stream in &theirs {
+                stream.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+            }
+            self.daemon.borrow_mut().extend(theirs);
+            Again { streams, up }
+        });
+        Box::new(move || again)
+    }
+
+    fn signs(&self, _: &str) -> Signs {
+        self.far.borrow().signs.clone()
     }
 }
 
@@ -140,10 +176,11 @@ impl Rig {
     fn on(machine: Option<String>, start: Start, config: config::Config, abilities: Abilities) -> Self {
         let (daemon, takes, envs) = (Rc::new(RefCell::new(Vec::new())), Rc::new(Cell::new(None)), Rc::new(RefCell::new(Vec::new())));
         let let_go = Rc::new(RefCell::new(Vec::new()));
-        let connector = Pairs { daemon: daemon.clone(), takes: takes.clone(), envs: envs.clone(), machine, let_go: let_go.clone() };
+        let far = Rc::new(RefCell::new(Far::default()));
+        let connector = Pairs { daemon: daemon.clone(), takes: takes.clone(), envs: envs.clone(), machine, let_go: let_go.clone(), far: far.clone() };
         let mut view = View::new(start, config, Box::new(connector), abilities, (800, 400)).unwrap();
         view.slc.program = None;
-        Self { view, daemon, takes, envs, let_go, held: Modifiers::default() }
+        Self { view, daemon, takes, envs, let_go, far, held: Modifiers::default() }
     }
 
     /// The modifiers held from now on.
