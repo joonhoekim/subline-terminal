@@ -282,6 +282,8 @@ pub struct View {
     reaching: Option<(conn::Apart<Result<(), String>>, String)>,
     /// What ssh asks, the first shown.
     asking: std::collections::VecDeque<asking::Asked>,
+    /// Those of the machines whose ssh has its answer and is at work, the last answered last.
+    answered: Vec<asking::Answered>,
     far: far::Far,
     shown: Shown,
     /// Frames drawn.
@@ -385,6 +387,7 @@ impl View {
             health: health::Health::default(),
             reaching: None,
             asking: Default::default(),
+            answered: Vec::new(),
             far: Default::default(),
             frames: 0,
             size,

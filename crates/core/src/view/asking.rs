@@ -7,7 +7,7 @@ use subline_terminal_proto::remote::ask::{Kind, Question, Secret, Talk};
 use super::*;
 
 /// The most rows of what ssh said that are shown: a machine may say anything.
-const MOST_ROWS: usize = 12;
+pub(super) const MOST_ROWS: usize = 12;
 
 pub(super) struct Asked {
     /// The work whose ssh asks, and the machine it reaches.
@@ -18,6 +18,18 @@ pub(super) struct Asked {
     typed: Secret,
     /// ssh waits for it no more. The question stays until Enter or Esc: whoever was typing the
     /// answer would type the rest of it into the session, or into the next machine's question.
+    over: bool,
+}
+
+/// ssh had its answer and is at work: whether it lets the user in or asks again is not known
+/// yet. What is typed until then may be a password, so it waits here, in dots, and never goes to
+/// the session. The next secret ssh asks for has it.
+pub(super) struct Answered {
+    from: ConnId,
+    host: String,
+    talk: Talk,
+    typed: Secret,
+    /// ssh is through, with something typed that it did not ask for ([`Asked::over`]).
     over: bool,
 }
 
@@ -38,7 +50,7 @@ impl Asked {
 }
 
 /// `text` in rows of `cols` cells, broken between words where it can be.
-fn wrapped(text: &str, cols: usize) -> Vec<String> {
+pub(super) fn wrapped(text: &str, cols: usize) -> Vec<String> {
     use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
     let mut rows = Vec::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
@@ -63,7 +75,7 @@ fn wrapped(text: &str, cols: usize) -> Vec<String> {
 /// ssh says there whose words follow (`(me@box) `), which a machine could push out of sight with
 /// a long text to have its own words taken for ssh's. So does the `key`'s fingerprint, in the
 /// rows from the one with `SHA256:`, as it is what is to be compared before the answer.
-fn shortened(mut rows: Vec<String>, most: usize, key: bool) -> Vec<String> {
+pub(super) fn shortened(mut rows: Vec<String>, most: usize, key: bool) -> Vec<String> {
     let over = rows.len().saturating_sub(most);
     if over > 0 && most >= 3 {
         let print = key.then(|| fingerprint(&rows)).flatten().filter(|p| p.len() + 3 <= most);
@@ -96,11 +108,16 @@ impl View {
     pub(super) fn ssh_asks(&mut self, conn: ConnId) -> bool {
         let reaching = self.reaching.as_ref().filter(|(work, _)| work.id == conn).map(|(work, host)| (work.talk.clone(), host.clone()));
         let Some((talk, host)) = reaching.or_else(|| self.try_talk(conn).zip(self.machine.clone())) else { return false };
-        let before = self.asking.len();
+        let before = self.asked();
+        let mut clear = !before;
         while let Some(question) = talk.take() {
-            self.asking.push_back(Asked { from: conn, host: host.clone(), talk: talk.clone(), question, typed: Secret::default(), over: false });
+            let held = self.answered.extract_if(.., |a| a.from == conn).last();
+            // An answer that shows as it is typed gets nothing that may be a password.
+            let typed = held.map(|a| a.typed).filter(|_| question.kind == Kind::Secret).unwrap_or_default();
+            clear |= question.kind != Kind::Secret && self.asking.is_empty();
+            self.asking.push_back(Asked { from: conn, host: host.clone(), talk: talk.clone(), question, typed, over: false });
         }
-        if before == 0 && !self.asking.is_empty() {
+        if clear && !self.asking.is_empty() {
             self.ime.preedit.clear();
             self.shared.out.push(Effect::DiscardComposing);
             self.pointer.menu = None;
@@ -128,15 +145,31 @@ impl View {
     /// The work `conn` is over, and what its ssh asked with it.
     pub(super) fn asked_no_more(&mut self, conn: ConnId) {
         self.let_go_of(|a| a.from == conn);
+        self.answered.retain_mut(|a| {
+            if a.from == conn {
+                a.over = !a.typed.text().is_empty();
+                a.typed.clear();
+            }
+            a.from != conn || a.over
+        });
     }
 
     /// As [`Self::asked_no_more`] when the user gave the work up, who is not typing an answer.
     pub(super) fn asked_given_up(&mut self, conn: ConnId) {
         self.asking.retain(|a| a.from != conn);
+        self.answered.retain(|a| a.from != conn);
     }
 
     pub(super) fn asked(&self) -> bool {
-        !self.asking.is_empty()
+        !self.asking.is_empty() || !self.answered.is_empty()
+    }
+
+    /// Keys go to what ssh asks and are no answer to anything.
+    pub(super) fn asked_takes_nothing(&self) -> bool {
+        match self.asking.front() {
+            Some(asked) => asked.over || asked.question.kind == Kind::Notice,
+            None => self.answered.last().is_some_and(|a| a.over),
+        }
     }
 
     /// A key while ssh asks: none goes anywhere else.
@@ -146,8 +179,9 @@ impl View {
             self.perform(action);
             return;
         }
-        let Some(asked) = self.asking.front_mut() else { return };
         let ctrl = self.modifiers.ctrl;
+        let text = keys::search_text(event, &self.modifiers).filter(|_| !ctrl && !self.modifiers.alt && !self.modifiers.logo);
+        let Some(asked) = self.asking.front_mut() else { return self.answered_key(event, text) };
         if asked.over {
             if matches!(event.keysym, Keysym::Escape | Keysym::Return | Keysym::KP_Enter) {
                 self.asking.pop_front();
@@ -158,17 +192,18 @@ impl View {
         match event.keysym {
             Keysym::Escape => return self.give_up_asked(),
             Keysym::Return | Keysym::KP_Enter if asked.answered() => {
-                if let Some(Asked { question, typed, .. }) = self.asking.pop_front() {
+                if let Some(Asked { from, host, talk, question, typed, .. }) = self.asking.pop_front() {
                     // ssh takes `yes ` for neither yes nor no.
                     let secret = question.kind == Kind::Secret;
                     question.answer(if secret { typed.text() } else { typed.text().trim() });
+                    self.answered.push(Answered { from, host, talk, typed: Secret::default(), over: false });
                 }
             }
             Keysym::Return | Keysym::KP_Enter => asked.typed.clear(),
             Keysym::BackSpace => asked.typed.pop(),
             Keysym::u | Keysym::U if ctrl => asked.typed.clear(),
             _ => {
-                if let Some(text) = keys::search_text(event, &self.modifiers).filter(|_| !ctrl && !self.modifiers.alt && !self.modifiers.logo) {
+                if let Some(text) = text {
                     asked.typed.push(text);
                 }
             }
@@ -176,25 +211,54 @@ impl View {
         self.changed();
     }
 
+    /// A key, `text` when it types any, while ssh is at work on an answer. Enter sends nothing,
+    /// as nothing is asked.
+    fn answered_key(&mut self, event: &Key, text: Option<&str>) {
+        let Some(answered) = self.answered.last_mut() else { return };
+        match event.keysym {
+            Keysym::Escape | Keysym::Return | Keysym::KP_Enter if answered.over => drop(self.answered.pop()),
+            _ if answered.over => return,
+            Keysym::Escape => {
+                let (from, talk) = (answered.from, answered.talk.clone());
+                return self.give_up_reaching(from, &talk);
+            }
+            Keysym::Return | Keysym::KP_Enter => return,
+            Keysym::BackSpace => answered.typed.pop(),
+            Keysym::u | Keysym::U if self.modifiers.ctrl => answered.typed.clear(),
+            _ => answered.typed.push(text.unwrap_or_default()),
+        }
+        self.changed();
+    }
+
     /// Text an input method made, or pasted.
     pub(super) fn asked_text(&mut self, text: &str) {
-        if let Some(asked) = self.asking.front_mut().filter(|a| !a.over) {
-            asked.typed.push(text);
+        let typed = match self.asking.front_mut() {
+            Some(asked) => Some(&mut asked.typed).filter(|_| !asked.over),
+            None => self.answered.last_mut().filter(|a| !a.over).map(|a| &mut a.typed),
+        };
+        if let Some(typed) = typed {
+            typed.push(text);
         }
     }
 
     /// No answer: the machine is not reached now.
     fn give_up_asked(&mut self) {
-        let Some(asked) = self.asking.pop_front() else { return };
-        asked.talk.cancel();
-        self.asked_given_up(asked.from);
-        if self.reaching.take_if(|(work, _)| work.id == asked.from).is_some() {
+        if let Some(asked) = self.asking.pop_front() {
+            self.give_up_reaching(asked.from, &asked.talk);
+        }
+    }
+
+    /// The machine the work `conn` reaches, whose ssh asks through `talk`, is given up.
+    fn give_up_reaching(&mut self, conn: ConnId, talk: &Talk) {
+        talk.cancel();
+        self.asked_given_up(conn);
+        if self.reaching.take_if(|(work, _)| work.id == conn).is_some() {
             self.shared.told = None;
             if let Some(dialog) = &mut self.palette {
                 dialog.reach = None;
             }
         }
-        self.try_given_up(asked.from);
+        self.try_given_up(conn);
         self.changed();
     }
 
@@ -202,17 +266,22 @@ impl View {
     /// words before where typing goes.
     pub(super) fn asked_line(&self) -> (String, String, Option<String>) {
         let t = lang::t();
-        let Some(asked) = self.asking.front() else { return Default::default() };
+        let dots = |typed: &Secret| "•".repeat(typed.text().chars().count() + self.ime.preedit.chars().count());
+        let Some(asked) = self.asking.front() else {
+            let Some(Answered { host, typed, over, .. }) = self.answered.last() else { return Default::default() };
+            if *over {
+                return ((t.ask_over)(host), lang::hints(&[(Some("Esc"), t.close)]), None);
+            }
+            let caret = format!("{} › {}", (t.reaching)(host), dots(typed));
+            return (format!("{caret}▏"), lang::hints(&[(Some("Esc"), t.cancel)]), Some(caret));
+        };
         let host = &asked.host;
         if asked.over {
             return ((t.ask_over)(host), lang::hints(&[(Some("Esc"), t.close)]), None);
         }
         let said = match asked.question.kind {
             Kind::Notice => return ((t.ask_elsewhere)(host), lang::hints(&[(Some("Esc"), t.cancel)]), None),
-            Kind::Secret => {
-                let composing = self.ime.preedit.chars().count();
-                "•".repeat(asked.typed.text().chars().count() + composing)
-            }
+            Kind::Secret => dots(&asked.typed),
             _ => format!("{}{}", asked.typed.text(), self.ime.preedit),
         };
         let keys = if asked.question.kind == Kind::Secret { t.send_answer } else { t.ask_yes };

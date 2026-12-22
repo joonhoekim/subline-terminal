@@ -50,6 +50,15 @@ fn said(rig: &Rig) -> String {
     rig.view.asked_rows().iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n")
 }
 
+/// A question is shown: not only the keys held after an answer.
+fn asks(rig: &Rig) -> bool {
+    !rig.view.asked_rows().is_empty()
+}
+
+fn line(rig: &Rig) -> String {
+    rig.view.probe_state().context.unwrap().0
+}
+
 fn answers(rig: &Rig) -> Vec<String> {
     rig.far.borrow().answered.lock().unwrap().clone()
 }
@@ -95,7 +104,7 @@ fn a_password_not_taken_is_asked_again_and_said_so_and_a_code_after_it_is_anothe
     let (mut rig, reaching) = reach(&[("", "Password: "), ("", "Password: "), ("", "Verification code: ")]);
     let again = (lang::t().ask_again)("box");
     for (i, (words, repeated)) in [("Password:", false), ("Password:", true), ("Verification code:", false)].into_iter().enumerate() {
-        reaching.until(&mut rig, |rig| rig.view.asked());
+        reaching.until(&mut rig, asks);
         assert!(said(&rig).contains(words), "{}", said(&rig));
         assert_eq!(said(&rig).contains(&again), repeated);
         type_keys(&mut rig, &i.to_string());
@@ -164,4 +173,63 @@ fn a_long_text_of_the_machine_does_not_hide_whose_it_is() {
     reaching.until(&mut rig, |rig| rig.view.asked());
     let said = said(&rig);
     assert!(said.contains(&(lang::t().ask_title)("box")) && said.contains("(me@box)") && said.contains("passphrase"), "{said}");
+}
+
+#[test]
+fn what_is_typed_after_an_answer_waits_for_the_next_question_and_never_reaches_the_session() {
+    let (mut rig, reaching) = reach(&[("", "Password: "), ("", "Password: ")]);
+    reaching.until(&mut rig, asks);
+    type_keys(&mut rig, "wrong");
+    press_key(&mut rig, Keysym::Return);
+    // ssh is at work now: nothing is asked.
+    assert!(!asks(&rig) && rig.view.asked());
+    type_keys(&mut rig, "geX");
+    press_key(&mut rig, Keysym::BackSpace);
+    press_key(&mut rig, Keysym::Return);
+    rig.view.paste("he".into());
+    assert_eq!(line(&rig), format!("{} › ••••▏", (lang::t().reaching)("box")));
+    reaching.until(&mut rig, asks);
+    assert_eq!(line(&rig), "box › ••••▏", "it is the start of the next answer");
+    type_keys(&mut rig, "im");
+    press_key(&mut rig, Keysym::Return);
+    reaching.until(&mut rig, |rig| rig.view.reaching.is_none());
+    assert_eq!(answers(&rig), ["wrong", "geheim"]);
+    assert!(!rig.view.asked() && rig.inputs().is_empty());
+}
+
+#[test]
+fn what_is_typed_after_an_answer_is_not_shown_by_a_question_whose_answer_shows() {
+    let (mut rig, reaching) = reach(&[("", "Password: "), ("", UNKNOWN)]);
+    reaching.until(&mut rig, asks);
+    press_key(&mut rig, Keysym::Return);
+    type_keys(&mut rig, "geheim");
+    reaching.until(&mut rig, asks);
+    assert_eq!(line(&rig), "box › ▏");
+}
+
+#[test]
+fn what_is_typed_while_ssh_gets_through_is_dropped_and_said_so() {
+    let (mut rig, reaching) = reach(&[("", "Password: ")]);
+    reaching.until(&mut rig, asks);
+    press_key(&mut rig, Keysym::Return);
+    type_keys(&mut rig, "geh");
+    reaching.until(&mut rig, |rig| rig.view.reaching.is_none());
+    type_keys(&mut rig, "eim");
+    rig.view.input_method("비".into(), None);
+    assert_eq!(rig.view.ime.preedit, "", "it would show in the pane");
+    assert_eq!(line(&rig), (lang::t().ask_over)("box"));
+    press_key(&mut rig, Keysym::Return);
+    assert!(!rig.view.asked() && rig.inputs().is_empty());
+    type_keys(&mut rig, "l");
+    assert_eq!(rig.inputs().len(), 1, "and then the keys are the session's");
+}
+
+#[test]
+fn esc_gives_the_machine_up_while_ssh_is_at_work_on_an_answer() {
+    let (mut rig, reaching) = reach(&[("", "Password: "), ("", "Password: ")]);
+    reaching.until(&mut rig, asks);
+    press_key(&mut rig, Keysym::Return);
+    type_keys(&mut rig, "ge");
+    press_key(&mut rig, Keysym::Escape);
+    assert!(!rig.view.asked() && rig.view.reaching.is_none() && rig.inputs().is_empty());
 }
