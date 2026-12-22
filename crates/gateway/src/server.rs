@@ -3,7 +3,8 @@
 //! What a browser asks for: the page's files, open to whoever reaches the port, as there is
 //! nothing of the sessions in them; `POST /api/pair`, which takes a link's token; and, for a
 //! device let in, `GET /api/stream` (what it shows, a line of JSON for each change),
-//! `POST /api/input`, `POST /api/answer` and `POST /api/leave`.
+//! `POST /api/input`, `POST /api/file`, `POST /api/answer`, `POST /api/projects`,
+//! `POST /api/start` and `POST /api/leave`.
 
 use std::{
     collections::HashMap,
@@ -68,7 +69,7 @@ const READ_WITHIN: Duration = Duration::from_secs(30);
 const CHECK_EACH: Duration = Duration::from_secs(3);
 const WORD_EACH: u32 = 5;
 
-type Body = Either<Full<Bytes>, Channel<Bytes>>;
+pub type Body = Either<Full<Bytes>, Channel<Bytes>>;
 
 pub struct Server {
     pub store: Store,
@@ -84,6 +85,9 @@ pub struct Server {
     typing: tokio::sync::Mutex<()>,
     /// One answer at a time: what is read before it is still so when it is given.
     answering: tokio::sync::Mutex<()>,
+    /// One file at a time.
+    pub receiving: tokio::sync::Mutex<()>,
+    pub starting: tokio::sync::Mutex<()>,
 }
 
 /// One connection: the address it came to, what cuts it, and what fills the stream it is sent,
@@ -113,6 +117,8 @@ impl Server {
             next: AtomicU64::new(0),
             typing: tokio::sync::Mutex::default(),
             answering: tokio::sync::Mutex::default(),
+            receiving: tokio::sync::Mutex::default(),
+            starting: tokio::sync::Mutex::default(),
         }))
     }
 
@@ -198,7 +204,10 @@ impl Server {
         match asked {
             "stream" => self.stream(&request, device, connection),
             "input" => self.input(request, &device).await,
+            "file" => self.file(request, &device).await,
             "answer" => self.answer_ask(request, &device).await,
+            "projects" => self.projects(request, &device).await,
+            "start" => self.start(request, &device).await,
             "leave" => match self.store.revoke(device.id) {
                 Ok(_) => json_of(StatusCode::OK, &json!({})),
                 Err(e) => failed(&e),
@@ -248,8 +257,7 @@ impl Server {
         {
             eprintln!("subline-terminal serve: device {} was let in again as {} and is kept: {e}", before.id, device.id);
         }
-        let may = [(device.may.input, ", may type"), (device.may.answer, ", may answer")];
-        let may: String = may.iter().filter(|(may, _)| *may).map(|(_, words)| *words).collect();
+        let may: String = device.may.words().iter().map(|word| format!(", {word}")).collect();
         println!("Paired device {} ({}{may})", device.id, device.name);
         let mut response = json_of(StatusCode::OK, &json!({ "key": key }));
         let secure = if tls { "; Secure" } else { "" };
@@ -319,6 +327,9 @@ impl Server {
             /// Enter is typed after the text.
             #[serde(default)]
             enter: bool,
+            /// It goes in as a paste and stays in the input.
+            #[serde(default)]
+            paste: bool,
             /// Text the user typed at the computer and did not send is not heeded.
             #[serde(default)]
             anyway: bool,
@@ -326,7 +337,7 @@ impl Server {
         if !self.may.and(device.may).input {
             return refused(StatusCode::FORBIDDEN, "input");
         }
-        let Input { session, key, text, enter, anyway } = match body(request).await {
+        let Input { session, key, text, enter, paste, anyway } = match body(request).await {
             Ok(input) => input,
             Err(response) => return response,
         };
@@ -334,6 +345,7 @@ impl Server {
         let mut args = vec!["send".to_owned(), session];
         let mut more = |words: &[&str]| args.extend(words.iter().map(|&w| w.to_owned()));
         match (&key, &text) {
+            _ if paste && (enter || text.is_none()) => return refused(StatusCode::BAD_REQUEST, "input"),
             (Some(key), None) if KEYS.contains(&key.as_str()) => more(&["--key", key]),
             (None, Some(text)) if !text.is_empty() && text.len() <= TEXT => {
                 // A control character is a key the text never meant, and without the Enter that
@@ -345,6 +357,9 @@ impl Server {
                     return refused(StatusCode::BAD_REQUEST, "text");
                 }
                 more(&["--file", "-"]);
+                if paste {
+                    more(&["--paste"]);
+                }
                 if enter {
                     more(&["--enter", if anyway { "--now" } else { "--no-wait" }]);
                 }
@@ -443,7 +458,7 @@ impl Server {
 }
 
 /// The first line of what a command said of an error.
-fn said(error: &str, else_this: &str) -> String {
+pub fn said(error: &str, else_this: &str) -> String {
     covered(error.lines().next().unwrap_or(else_this).trim_start_matches("subline-terminal: "))
 }
 
@@ -488,8 +503,13 @@ impl Page<'_> {
     async fn show(&mut self, session: Option<u64>, rows: usize) -> Result<(), Gone> {
         let _ = self.server.store.seen(self.device.id);
         let colors = self.server.terminal.colors().await;
-        let May { input, answer } = self.server.may.and(self.device.may);
-        self.send(&json!({ "type": "hello", "now_ms": now_ms(), "input": input, "answer": answer, "colors": colors })).await?;
+        let May { input, answer, start } = self.server.may.and(self.device.may);
+        // So that a page need not send a file to learn that it is too large.
+        let file_limit = if input { self.server.terminal.file_limit().await } else { 0 };
+        let hello = json!({
+            "type": "hello", "now_ms": now_ms(), "input": input, "answer": answer, "start": start, "file_limit": file_limit, "colors": colors,
+        });
+        self.send(&hello).await?;
         let watched = self.server.terminal.sessions();
         let mut list = watched.latest.clone();
         list.mark_changed();
@@ -579,23 +599,23 @@ fn text(status: StatusCode, said: &'static str) -> Response<Body> {
     with_type(status, "text/plain; charset=utf-8", Bytes::from_static(said.as_bytes()))
 }
 
-fn json_of(status: StatusCode, value: &Value) -> Response<Body> {
+pub fn json_of(status: StatusCode, value: &Value) -> Response<Body> {
     with_type(status, "application/json", Bytes::from(value.to_string()))
 }
 
 /// Refused, with a word the page knows the reason by.
-fn refused(status: StatusCode, why: &str) -> Response<Body> {
+pub fn refused(status: StatusCode, why: &str) -> Response<Body> {
     json_of(status, &json!({ "refused": why }))
 }
 
 /// This server could not do its part: the reason is for the terminal it runs in.
-fn failed(e: &io::Error) -> Response<Body> {
+pub fn failed(e: &io::Error) -> Response<Body> {
     eprintln!("subline-terminal serve: {e}");
     refused(StatusCode::INTERNAL_SERVER_ERROR, "server")
 }
 
 /// The JSON a request has for its body.
-async fn body<T: serde::de::DeserializeOwned>(request: Request<Incoming>) -> Result<T, Response<Body>> {
+pub async fn body<T: serde::de::DeserializeOwned>(request: Request<Incoming>) -> Result<T, Response<Body>> {
     let kind = request.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok());
     if kind != Some("application/json") {
         return Err(refused(StatusCode::UNSUPPORTED_MEDIA_TYPE, "type"));

@@ -8,7 +8,7 @@
 // DIR gets the pictures (default target/web-check). $CHROMIUM names another browser.
 
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -17,7 +17,7 @@ const bin = join(process.env.CARGO_TARGET_DIR ?? join(root, "target"), "debug");
 const out = resolve(process.argv[2] ?? join(root, "target/web-check"));
 mkdirSync(out, { recursive: true });
 const dir = mkdtempSync(join(tmpdir(), "slt-web-"));
-const env = { ...process.env, SUBLINE_TERMINAL_SOCKET: join(dir, "sock"), XDG_CONFIG_HOME: dir, HOME: dir, SHELL: "/bin/sh", SUBLINE_TERMINALD: join(bin, "subline-terminald") };
+const env = { ...process.env, SUBLINE_TERMINAL_SOCKET: join(dir, "sock"), XDG_CONFIG_HOME: dir, HOME: dir, SHELL: "/bin/sh", TMPDIR: dir, PATH: `${join(dir, "bin")}:${process.env.PATH}`, SUBLINE_TERMINALD: join(bin, "subline-terminald") };
 delete env.SUBLINE_TERMINAL_ID;
 delete env.SUBLINE_TERMINAL_NAME;
 // Started from an agent's tool, what this starts is not that agent's.
@@ -316,10 +316,92 @@ async function cards(tab, id) {
   await tab.until("the list again", `document.querySelector("#app").dataset.view === "list"`);
 }
 
+/** What stands in for `slc`: one project, whose agent is a program that shows its instruction. */
+const SLC = String.raw`#!/bin/sh
+case "$*" in
+  "phone projects --json") echo '[{"id":"a1","project":"~/work/shop","agent":"claude"},{"id":"b2","project":"~/work/a-site-with-a-very-long-name-that-goes-on/web","agent":"codex"}]' ;;
+  "phone start a1 --json --branch fix/cart") sleep 1; text=$(cat); subline-terminal run -d --name shop -- sh -c 'echo "> $1"; exec sleep 600' sh "$text" >&2; id=$(subline-terminal ls --json | grep -o '"id": *[0-9]*\|"name": *"[^"]*"' | grep -B1 '"shop"' | tr -dc 0-9); echo "{\"session\":$id,\"notes\":[\"Setup command not run: approve it on the computer\"]}" ;;
+  *) echo "Error: that is no longer allowed. Look at the list again" >&2; exit 1 ;;
+esac`;
+
+/** Pictures and files on their way to a session, and work that begins. */
+async function sends(tab, id) {
+  const pick = async (...files) => {
+    const { result } = await tab.do("Runtime.evaluate", { expression: `document.querySelector("#files")` });
+    await tab.do("DOM.setFileInputFiles", { files, objectId: result.objectId });
+  };
+  const hint = () => tab.js(`document.querySelector("#sending-text").textContent`);
+  const said = (what, part) => tab.until(what, `!document.querySelector("#sending").hidden && document.querySelector("#sending-text").textContent.includes(${JSON.stringify(part)})`);
+  const at = join(dir, "shop front.jpg");
+  const xmp = Buffer.from("http://ns.adobe.com/xap/1.0/\0<x:xmpmeta exif:GPSLatitude='37,33.99N'/>");
+  const length = Buffer.from([0, xmp.length + 2]);
+  writeFileSync(at, Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1]), length, xmp, Buffer.from([0xff, 0xda, 0, 2, 1, 0xff, 0xd9])]));
+  writeFileSync(join(dir, "notes.txt"), "notes");
+  writeFileSync(join(dir, "large.mov"), Buffer.alloc((1 << 20) + 1));
+
+  const takes = `#sessions li[data-id="${id("takes")}"] a`;
+  await tab.js(`document.querySelector(${JSON.stringify(takes)}).scrollIntoView()`);
+  await tab.tap(takes);
+  await tab.until("the session", `document.querySelector("#screen").textContent.includes("ready")`);
+  check("the clip is large enough for a finger", await tab.js(`(() => { const r = document.querySelector("#attach").getBoundingClientRect(); return r.width >= 40 && r.height >= 44 && r.left >= 0; })()`));
+  await tab.picture("attach-dark");
+  await tab.js(`(() => { const real = fetch; globalThis.fetch = async (url, o) => { if (url === "/api/file") await new Promise((done, fail) => { setTimeout(done, 700); o.signal.addEventListener("abort", () => fail(new Error("aborted"))); }); return real(url, o); }; })()`);
+  await pick(at, join(dir, "notes.txt"));
+  await said("the name of what is sent", "shop front.jpg (1 of 2)");
+  await tab.picture("attach-sending");
+  await said("where the paths are", "without the place");
+  await until("the paths in the session", () => cli(["capture", "takes"]).replaceAll("\n", "").includes("notes.txt"));
+  check("a path with a space is one word and nothing is sent", /'[^']*shop front\.jpg' \S*notes\.txt/.test(cli(["capture", "takes"]).replaceAll("\n", "")));
+  await tab.picture("attach-typed");
+  await tab.tap("#words");
+  await tab.do("Input.insertText", { text: "look at these" });
+  await tab.tap("#send");
+  await until("the words after the paths", () => cli(["capture", "takes"]).replaceAll("\n", "").includes("look at these"));
+  await sleep(300);
+  check("the words that go with a file are sent without a question", await tab.js(`document.querySelector("#trouble").hidden && document.querySelector("#words").value === ""`));
+  await pick(at);
+  await said("the next file", "Sending");
+  await tab.tap("#sending-stop");
+  await tab.until("that it stopped", `document.querySelector("#trouble").textContent.startsWith("Stopped")`);
+  await pick(join(dir, "large.mov"));
+  await tab.until("that it is too large", `document.querySelector("#trouble").textContent.includes("1 MB")`);
+  await tab.picture("attach-large");
+  check("neither was typed", !(await hint()).includes("Sending") && !cli(["capture", "takes"]).includes("large"));
+  await tab.js("history.back()");
+  await tab.until("the list again", `document.querySelector("#app").dataset.view === "list"`);
+
+  await tab.js(`document.querySelector("#new-work").scrollIntoView()`);
+  await tab.tap("#new-work");
+  await tab.until("where work can start", `document.querySelectorAll("#work-projects label").length === 2`);
+  check("the form is as wide as the phone", await tab.js(`document.documentElement.scrollWidth <= 390 && [...document.querySelectorAll("#work *")].every((e) => e.getBoundingClientRect().right <= innerWidth + 1)`));
+  await tab.picture("work-dark");
+  await tab.size(390, 844, { scheme: "light" });
+  await tab.picture("work-light");
+  await tab.size(390, 844);
+  await tab.tap("#work-projects label");
+  await tab.js(`(() => { const t = document.querySelector("#work-text"); t.focus(); t.scrollIntoView(); })()`);
+  await tab.do("Input.insertText", { text: "Fix the cart: it forgets\nwhat was in it" });
+  await tab.js(`document.querySelector("#work-branch").focus()`);
+  await tab.do("Input.insertText", { text: "fix/cart" });
+  await tab.js(`document.querySelector("#work-start").scrollIntoView()`);
+  await tab.tap("#work-start");
+  await tab.until("that it starts", `document.querySelector("#work-start").disabled`);
+  await tab.tap("#work-start");
+  await tab.until("the session of the agent", `document.querySelector("#app").dataset.view === "session" && document.querySelector("#screen").textContent.includes("what was in it")`);
+  await tab.picture("work-started");
+  check("one agent started, and what was left out is said", JSON.parse(cli(["ls", "--json"])).filter((s) => s.name === "shop").length === 1 && (await tab.js(`document.body.innerText.includes("Setup command not run")`)));
+  await tab.js("history.back()");
+  await tab.until("the list again", `document.querySelector("#app").dataset.view === "list"`);
+  for (const name of ["shop", "takes"]) cli(["kill", name]);
+}
+
 let current;
 async function main() {
   mkdirSync(join(dir, "subline-terminal"));
-  writeFileSync(join(dir, "subline-terminal/config.toml"), '[colors]\ntheme_dark = "catppuccin-mocha"\ntheme_light = "catppuccin-latte"\n\n[agents]\nhold_permissions = true\n');
+  writeFileSync(join(dir, "subline-terminal/config.toml"), '[colors]\ntheme_dark = "catppuccin-mocha"\ntheme_light = "catppuccin-latte"\n\n[agents]\nhold_permissions = true\n\n[remote]\nupload_limit = 1\n');
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(join(dir, "bin/slc"), SLC, { mode: 0o755 });
+  symlinkSync(join(bin, "subline-terminal"), join(dir, "bin/subline-terminal"));
   start(join(bin, "subline-terminald"), [], { stdio: "ignore" });
   await until("the daemon", () => { try { return cli(["ls", "--json"]) !== undefined && execFileSync("test", ["-S", join(dir, "sock")]) !== null; } catch { return false; } });
   const id = (name) => JSON.parse(cli(["ls", "--json"])).find((s) => s.name === name).id;
@@ -341,7 +423,7 @@ async function main() {
   cli(["status", "done", "Reviewed, 2 minor findings"], id("review"));
 
   const serve = (...args) => start(join(bin, "subline-terminal"), ["serve", ...args]);
-  let server = serve("--listen", "127.0.0.1:0", "--input", "--answer");
+  let server = serve("--listen", "127.0.0.1:0", "--input", "--answer", "--start");
   const [link, port] = await said(server, /http:\/\/127\.0\.0\.1:(\d+)\/#pair=[\w-]+/);
 
   const browser = start(process.env.CHROMIUM ?? "chromium", ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${join(dir, "browser")}`, "--no-first-run", "--disable-gpu", "about:blank"]);
@@ -368,6 +450,10 @@ async function main() {
   check("what a session waits for reads as it was written", (await tab.js(`document.querySelector('#sessions li[data-id="${id("hostile")}"] .detail').textContent`)).endsWith("run rm txt.eliforp now"));
 
   await tab.size(390, 844);
+  cli(["run", "-d", "--name", "takes", "--", "sh", "-c", "printf 'ready\\033[?2004h'; exec cat >/dev/null"]);
+  await tab.until("the new session", `document.querySelectorAll("#sessions li").length === 8`);
+  await sends(tab, id);
+  await tab.until("the list as before", `document.querySelectorAll("#sessions li").length === 7`);
   await cards(tab, id);
   cli(["status", "waiting", "Permission to run cargo test -p auth --locked"], id("auth-refresh"));
 
