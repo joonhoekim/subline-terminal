@@ -1,6 +1,7 @@
 //! A shared activity frame for graphical and cell-based clients. Each client
 //! samples its own monotonic clock. Nothing here travels over the wire.
 
+use super::TextEffect;
 use std::time::Duration;
 
 // Three adjacent dots travel clockwise around the eight positions of a cell.
@@ -49,7 +50,7 @@ impl MotionStyle {
     }
 
     pub fn glyph(self, frame: Motion) -> &'static str {
-        self.frames()[frame.index]
+        self.frames()[frame.index()]
     }
 
     pub fn frames(self) -> [&'static str; 8] {
@@ -66,13 +67,23 @@ impl MotionStyle {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Motion {
-    index: usize,
     style: MotionStyle,
+    pub(super) step: u8,
+    pub(super) working: TextEffect,
+    pub(super) waiting: TextEffect,
+}
+
+impl Default for Motion {
+    fn default() -> Self {
+        Self { style: MotionStyle::default(), step: 0, working: TextEffect::default(), waiting: TextEffect::Breathe }
+    }
 }
 
 impl Motion {
+    pub(super) const CYCLE: u8 = 24;
+
     /// Sampling by elapsed time lets slow clients skip frames without queuing work.
     pub fn at(elapsed: Duration) -> Self {
         Self::at_tick(elapsed, Duration::ZERO)
@@ -81,7 +92,8 @@ impl Motion {
     /// Keep each step visible for at least one refresh on slower event loops.
     pub fn at_tick(elapsed: Duration, tick: Duration) -> Self {
         let step = tick.as_nanos().max(STEP.as_nanos());
-        Self { index: ((elapsed.as_nanos() / step) % ORBIT.len() as u128) as usize, style: MotionStyle::default() }
+        let tick = elapsed.as_nanos() / step;
+        Self { step: (tick % u128::from(Self::CYCLE)) as u8, ..Self::default() }
     }
 
     pub fn until_next(elapsed: Duration) -> Duration {
@@ -91,7 +103,7 @@ impl Motion {
 
     /// Index into the preview strip, shared by all styles.
     pub fn index(self) -> usize {
-        self.index
+        usize::from(self.step) % ORBIT.len()
     }
 
     pub fn with_style(self, style: MotionStyle) -> Self {
@@ -104,7 +116,7 @@ impl Motion {
 
     /// A light stays visible at the dimmest point of its cycle.
     pub fn intensity(self) -> f32 {
-        let phase = self.index as f32 / ORBIT.len() as f32;
+        let phase = self.index() as f32 / ORBIT.len() as f32;
         0.5 + 0.5 * Self::ease((2.0 * phase - 1.0).abs())
     }
 
@@ -125,7 +137,8 @@ mod tests {
             assert_eq!(Motion::at(at), Motion::at(end - Duration::from_nanos(1)));
             assert_ne!(Motion::at(at), Motion::at(end));
         }
-        assert_eq!(Motion::at(Duration::from_millis(1200)), Motion::default());
+        assert_eq!(Motion::at(Duration::from_millis(1200)).glyph(), Motion::default().glyph());
+        assert_eq!(Motion::at(Duration::from_millis(3600)), Motion::default());
     }
 
     #[test]

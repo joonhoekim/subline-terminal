@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use crate::{Activity, SessionId, SessionInfo};
 
 mod motion;
+mod text;
 pub use motion::{Motion, MotionStyle};
+pub use text::{TextEffect, TextTint};
 
 /// Recent output from a recognised agent suggests activity for this long.
 pub const BUSY_MS: u64 = 3000;
