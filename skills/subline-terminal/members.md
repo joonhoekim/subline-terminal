@@ -1,6 +1,6 @@
 # Members: other agents in panes
 
-When the user wants several agents and wants to see them, start each as an interactive agent in a session of its own, in a pane beside you or listed under you in the sidebar. The user watches each conversation and can step in.
+When leading a team in subline-terminal, give each member a session of its own. Use an interactive session when the user wants to watch or step in. Keep assignments managed by another application in that application's workflow.
 
 You lead: you give the work, answer, check and report. Claude Code's own agent teams are another way, for when the user asks for them; their leader has to be started with `subline-terminal claude`.
 
@@ -8,7 +8,7 @@ You lead: you give the work, answer, check and report. Claude Code's own agent t
 
 Do yourself what takes a few tool calls: a member starts by reading its instructions, and what you read already, anew. Every pass of work between agents loses part of what the sender knew.
 
-Give a member what can be done apart, needs much reading, checks another's work without having made it (a review), or the user wants to watch. What the user need not see is work for your own subagents, when you have them.
+Give a member an independent change or a review of work it did not write. A short search across files can go to a built-in subagent. If the user wants to follow the search, use a member.
 
 ## A member for each purpose
 
