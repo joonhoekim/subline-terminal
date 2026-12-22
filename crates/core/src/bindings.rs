@@ -252,10 +252,9 @@ impl Action {
     pub(crate) fn of_daemon(self) -> bool {
         use Action::*;
         match self {
-            NewWindow | NewSessionIn | SelectMode | SendSelection | ToggleWrap | ClearHistory | Find | OpenScrollback | EndSession | RenameSession | MoveSessionUp
-            | MoveSessionDown | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow | ResetTerminal | MuteSession | CopyContext => {
-                true
-            }
+            NewWindow | NewSessionIn | SelectMode | SendSelection | ToggleWrap | ClearHistory | Find | OpenScrollback | EndSession | RenameSession
+            | MoveSessionUp | MoveSessionDown | Split | SplitRight | SplitLeft | SplitDown | SplitUp | ViewPanes | PaneToWindow | ResetTerminal
+            | MuteSession | CopyContext => true,
             _ => matches!(self.category(), Category::History | Category::Line),
         }
     }
@@ -263,8 +262,8 @@ impl Action {
     pub(crate) fn category(self) -> Category {
         use Action::*;
         match self {
-            NewSession | NewSessionIn | Sessions | NextSession | PreviousSession | GoTo(_) | LastSession | NextWaiting | RenameSession | EndSession | MoveSessionUp
-            | MoveSessionDown | Sidebar | MuteSession | CopySessionName | CopySessionId => Category::Sessions,
+            NewSession | NewSessionIn | Sessions | NextSession | PreviousSession | GoTo(_) | LastSession | NextWaiting | RenameSession | EndSession
+            | MoveSessionUp | MoveSessionDown | Sidebar | MuteSession | CopySessionName | CopySessionId => Category::Sessions,
             Split | SplitRight | SplitDown | SplitLeft | SplitUp | FocusLeft | FocusRight | FocusUp | FocusDown | NextPane | PreviousPane | PromotePane
             | MovePaneLeft | MovePaneRight | MovePaneUp | MovePaneDown | ResizePanes | EqualizePanes | RetilePanes | ArrangePanes | TransposePanes
             | ZoomPane | FoldPane | FoldPanes | ViewPanes | ClosePane | PaneToWindow => Category::Panes,
