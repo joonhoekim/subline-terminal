@@ -2,11 +2,14 @@
 
 use std::{
     io::Write,
+    path::PathBuf,
     process::{Child, Stdio},
+    sync::mpsc,
 };
 
-use subline_terminal_proto::{Act, Activity, Request, Told};
+use subline_terminal_proto::{self as proto, Act, Activity, Listener, Notice, Request, Stream, Told};
 use subline_terminal_testkit::{
+    WITHIN,
     daemon::{Client, Daemon},
     wait,
 };
@@ -81,13 +84,42 @@ fn sending(daemon: &Daemon, text: &str) -> Child {
     daemon.cli(&["send", "other", text, "--enter"]).stderr(Stdio::piped()).spawn().unwrap()
 }
 
+/// A socket that passes on to the daemon what one command says and back what it answers, and
+/// tells when a draft kept the command from the session: nothing else shows that it waits.
+fn relay_telling_refusals(daemon: &Daemon) -> (PathBuf, mpsc::Receiver<()>) {
+    let path = daemon.dir.join("relay");
+    let listener = Listener::bind(&path).unwrap();
+    let mut to = Stream::connect(daemon.socket()).unwrap();
+    let (tell, refused) = mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut command, _) = listener.accept().unwrap();
+        let (mut asked, mut asking) = (command.try_clone().unwrap(), to.try_clone().unwrap());
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut asked, &mut asking);
+            // The daemon hangs up in its turn, which ends the thread below.
+            let _ = asking.shutdown(std::net::Shutdown::Both);
+        });
+        while let Ok(Some(notice)) = proto::read::<Notice>(&mut to) {
+            if matches!(notice, Notice::Held { taken: false, draft: true }) {
+                let _ = tell.send(());
+            }
+            if proto::write(&mut command, &notice).is_err() {
+                break;
+            }
+        }
+    });
+    (path, refused)
+}
+
 #[test]
 fn a_message_waits_for_the_users_draft_to_be_gone_unless_told_not_to() {
     let daemon = start("drafts-wait");
     line_editor(&daemon, "other", false);
     let _user = typing(&daemon, "other", "draft");
     shows(&daemon, "other", "has draft");
-    let sending = sending(&daemon, "message");
+    let (relay, refused) = relay_telling_refusals(&daemon);
+    let sending = daemon.cli(&["send", "other", "message", "--enter"]).env("SUBLINE_TERMINAL_SOCKET", relay).stderr(Stdio::piped()).spawn().unwrap();
+    refused.recv_timeout(WITHIN).expect("the message kept waiting by the draft");
     daemon.run(&["send", "other", "-now", "--enter", "--now"]).unwrap();
     shows(&daemon, "other", "ran draft-now");
     let sent = finish(sending);
