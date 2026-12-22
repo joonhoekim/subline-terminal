@@ -261,8 +261,9 @@ pub enum Act {
     Layout,
     /// What others type into it waits, for a few seconds at most, until this connection says
     /// [`Act::Release`] or ends: what this one types in between is not mixed with theirs. Not
-    /// taken while another connection holds it, nor with `unless_draft` while the user has typed
-    /// text that is not sent. Answered with [`Notice::Held`]; refused when the program has ended.
+    /// taken while another connection holds it, nor with `unless_draft` while text that the
+    /// user typed, or that was pasted, is not sent. Answered with [`Notice::Held`]; refused when
+    /// the program has ended.
     Hold { unless_draft: bool },
     /// The end of an [`Act::Hold`]: what waited goes to the program.
     Release,
@@ -277,6 +278,10 @@ pub enum Act {
     /// Its bells, notifications and states, and those of the sessions listed under it, are no
     /// longer told to the user (true) or are again. The list goes on showing them.
     Mute(bool),
+    /// As [`Act::Send`], text put in its input and left there for the user to send: a draft from
+    /// now on, as text the user types is ([`Act::Hold`]). Text between the brackets of a paste is
+    /// one with [`Act::Send`] too; this is for a program that did not ask for them.
+    Paste { bytes: Vec<u8>, from: Option<SessionId> },
 }
 
 /// Whether somebody is at a window ([`Request::Present`]).

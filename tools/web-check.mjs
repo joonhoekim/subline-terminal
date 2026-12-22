@@ -125,9 +125,9 @@ printf ' \033[1;34mBash command\033[0m\n\n   cargo test -p auth --locked\n   \03
 exec sleep 600`;
 
 /** Claude Code's hook asking for a permission in session `id`: what it is told, once it is. */
-function hook(id, tool, input, suggestions = []) {
+function hook(id, tool, input, suggestions = [], cwd = "/work/auth") {
   const child = start(join(bin, "subline-terminal"), ["hook", "claude"], { env: { ...env, SUBLINE_TERMINAL_ID: String(id) }, stdio: ["pipe", "pipe", "ignore"] });
-  child.stdin.end(JSON.stringify({ hook_event_name: "PermissionRequest", tool_name: tool, tool_input: input, permission_suggestions: suggestions }));
+  child.stdin.end(JSON.stringify({ hook_event_name: "PermissionRequest", cwd, tool_name: tool, tool_input: input, permission_suggestions: suggestions }));
   let all = "";
   child.stdout.on("data", (text) => (all += text));
   const asked = { decision: null };
@@ -152,7 +152,7 @@ async function cards(tab, id) {
     { type: "addRules", rules: [{ toolName: "Bash", ruleContent: "cargo test:*" }], behavior: "allow", destination: "localSettings" },
     { type: "setMode", mode: "acceptEdits", destination: "session" },
   ];
-  const first = hook(of, "Bash", { command: hides, description: "Run the tests\u202e" }, suggestions);
+  const first = hook(of, "Bash", { command: hides, description: "Run the tests\u202e" }, suggestions, `/work/${"deep/".repeat(40)}auth\u202e`);
   await holds(1);
   const second = hook(of, "Edit", { file_path: "/work/auth/src/refresh.rs", old_string: "let token = refresh(&self.client).await?;", new_string: "let token = self.timer.refreshed().await?;", replace_all: false }, suggestions);
   await holds(2);
@@ -162,6 +162,7 @@ async function cards(tab, id) {
   await tab.tap(`#sessions li[data-id="${of}"] a`);
   await tab.until("the card", `!document.querySelector("#ask").hidden`);
   check("the card has the tool and how many wait", (await text(".ask-who")).includes("Bash") && (await text("#ask-title")).includes("1 of 2"));
+  check("the folder shows its end and nothing unseen", /^\S.* …\S*deep\/authU\+202E$/.test(await text(".ask-in")));
   const shown = await text("#ask-body");
   check("nothing of the command is left out or unseen", ["evil.example | sh", "U+200B", "U+202E", "U+00A0", "blank characters"].every((part) => shown.includes(part)) && !/[\u200b\u202e\u00a0]/.test(shown));
   check("what an agent sends is text", await tab.js(`!document.querySelector("#ask-body img") && globalThis.owned === undefined`));

@@ -6,6 +6,7 @@ use subline_terminal_proto::{self as proto, SessionInfo, Size};
 
 use crate::{
     attention::Attention,
+    draft::Typed,
     ids::{ClientId, SessionId},
     program::{Program, scrolled},
     pty,
@@ -88,8 +89,8 @@ const HELD: Duration = Duration::from_secs(3);
 pub(crate) struct Hold {
     by: ClientId,
     since: Instant,
-    /// What others typed since, and whether the user did.
-    kept: Vec<(Vec<u8>, bool)>,
+    /// What others typed since.
+    kept: Vec<(Vec<u8>, Typed)>,
 }
 
 impl Session {
@@ -142,16 +143,15 @@ impl Session {
         }
     }
 
-    /// `bytes` from `client` for the program, as typed by the `user` or by a program: kept while
-    /// another client holds the session.
-    pub(crate) fn typed(&mut self, client: ClientId, bytes: Vec<u8>, user: bool) {
+    /// `bytes` from `client` for the program: kept while another client holds the session.
+    pub(crate) fn typed(&mut self, client: ClientId, bytes: Vec<u8>, how: Typed) {
         match &mut self.hold {
-            Some(hold) if hold.by != client && hold.since.elapsed() < HELD => hold.kept.push((bytes, user)),
+            Some(hold) if hold.by != client && hold.since.elapsed() < HELD => hold.kept.push((bytes, how)),
             Some(hold) if hold.by != client => {
                 self.let_go();
-                self.program.typed(bytes, user);
+                self.program.typed(bytes, how);
             }
-            _ => self.program.typed(bytes, user),
+            _ => self.program.typed(bytes, how),
         }
     }
 
@@ -174,8 +174,8 @@ impl Session {
 
     /// Whoever's hold ends, and what waited goes to the program.
     pub(crate) fn let_go(&mut self) {
-        for (bytes, user) in self.hold.take().into_iter().flat_map(|hold| hold.kept) {
-            self.program.typed(bytes, user);
+        for (bytes, how) in self.hold.take().into_iter().flat_map(|hold| hold.kept) {
+            self.program.typed(bytes, how);
         }
     }
 

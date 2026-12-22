@@ -29,7 +29,8 @@ fn asks(daemon: &Daemon, of: u64, tool: &str, input: &Value) -> Child {
         { "type": "addDirectories", "directories": ["/x"], "destination": "session" },
         { "type": "setMode", "mode": "acceptEdits", "destination": "session" },
     ]);
-    let event = json!({ "hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input, "permission_suggestions": suggestions });
+    let event =
+        json!({ "hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input, "permission_suggestions": suggestions, "cwd": "/work/build" });
     let mut command = daemon.cli(&["hook", "claude"]);
     command.env_remove("CLAUDE_CODE_ENTRYPOINT").env("SUBLINE_TERMINAL_ID", of.to_string());
     for var in AGENT_TOOL_VARS {
@@ -64,9 +65,11 @@ fn a_permission_is_answered_from_another_session_with_the_choice_named() {
     let p = held(&daemon);
     let number = p["id"].to_string();
     assert_eq!((&p["session_name"], &p["input"]["command"], p["always"].as_array().unwrap().len()), (&json!("member"), &json!("make install"), 2));
+    assert_eq!(p["cwd"], if cfg!(unix) { json!("/work/build") } else { Value::Null });
     let row = listed(&daemon, "member");
     assert_eq!((&row["permissions"], &row["status"]["state"]), (&json!([p["id"]]), &json!("waiting")));
     assert!(daemon.run(&["permissions"]).unwrap().contains(r#""command": "make install""#));
+    assert_eq!(daemon.run(&["permissions"]).unwrap().contains("\n  in /work/build\n"), cfg!(unix));
 
     assert!(daemon.run_in(member, &["answer", &number, "allow"]).unwrap_err().contains("another has to"));
     let which = daemon.run_in(lead, &["answer", &number, "always"]).unwrap_err();

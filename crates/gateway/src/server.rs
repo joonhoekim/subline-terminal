@@ -333,15 +333,18 @@ impl Server {
             /// Text the user typed at the computer and did not send is not heeded.
             #[serde(default)]
             anyway: bool,
+            /// The page's own paste is in the input, answered with this `used_ms`: not heeded
+            /// either, unless the session was used at the computer since.
+            after: Option<u64>,
         }
         if !self.may.and(device.may).input {
             return refused(StatusCode::FORBIDDEN, "input");
         }
-        let Input { session, key, text, enter, paste, anyway } = match body(request).await {
+        let Input { session: number, key, text, enter, paste, anyway, after } = match body(request).await {
             Ok(input) => input,
             Err(response) => return response,
         };
-        let session = format!("#{session}");
+        let session = format!("#{number}");
         let mut args = vec!["send".to_owned(), session];
         let mut more = |words: &[&str]| args.extend(words.iter().map(|&w| w.to_owned()));
         match (&key, &text) {
@@ -361,7 +364,7 @@ impl Server {
                     more(&["--paste"]);
                 }
                 if enter {
-                    more(&["--enter", if anyway { "--now" } else { "--no-wait" }]);
+                    more(&["--enter"]);
                 }
             }
             _ => return refused(StatusCode::BAD_REQUEST, "input"),
@@ -375,16 +378,23 @@ impl Server {
             if !self.store.holds(id) {
                 return None;
             }
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            Some(self.terminal.run(&args, text.as_deref().unwrap_or_default()).await)
+            let used = if paste || after.is_some() { self.terminal.used(number).await } else { None };
+            let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let heedless = anyway || (after.is_some() && after == used);
+            match (enter, paste) {
+                (true, _) => args.push(if heedless { "--now" } else { "--no-wait" }),
+                (_, true) if !heedless => args.push("--no-wait"),
+                _ => {}
+            }
+            Some((self.terminal.run(&args, text.as_deref().unwrap_or_default()).await, used.filter(|_| paste)))
         });
-        let ended = match typed.await {
+        let (ended, used) = match typed.await {
             Ok(Some(ended)) => ended,
             Ok(None) => return refused(StatusCode::UNAUTHORIZED, "device"),
-            Err(e) => Err(io::Error::other(e)),
+            Err(e) => (Err(io::Error::other(e)), None),
         };
         match ended {
-            Ok(ended) if ended.code == Some(0) => json_of(StatusCode::OK, &json!({})),
+            Ok(ended) if ended.code == Some(0) => json_of(StatusCode::OK, &used.map_or(json!({}), |used| json!({ "used": used }))),
             Ok(ended) if ended.code == Some(IN_THE_WAY) => refused(StatusCode::CONFLICT, "draft"),
             Ok(ended) => json_of(StatusCode::CONFLICT, &json!({ "refused": "terminal", "said": said(&ended.error, "nothing was typed") })),
             Err(e) => failed(&e),

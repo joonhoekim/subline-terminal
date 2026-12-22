@@ -7,7 +7,7 @@ use subline_terminal_testkit::wait;
 use super::helpers::*;
 
 fn asked(session: SessionId, input: &str) -> Permission {
-    Permission { session, agent: "claude".into(), tool: "Bash".into(), input: input.into(), always: vec!["always".into()], questions: Vec::new() }
+    Permission { session, agent: "claude".into(), tool: "Bash".into(), input: input.into(), always: vec!["always".into()], questions: Vec::new(), cwd: None }
 }
 
 /// A hook that holds `asked`: its connection and the request's number.

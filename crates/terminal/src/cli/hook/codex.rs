@@ -155,7 +155,8 @@ mod tests {
     #[test]
     fn a_process_is_read_with_its_parent_and_its_words() {
         let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
-        let read = process(child.id()).unwrap();
+        // A program that is just being started has no words yet.
+        let read = subline_terminal_testkit::wait("its words", || process(child.id()).filter(|read| read.1.get(1).is_some_and(|word| !word.is_empty())));
         let _ = child.kill();
         let _ = child.wait();
         assert_eq!((read.0, read.1[1].as_str()), (std::process::id(), "60"));

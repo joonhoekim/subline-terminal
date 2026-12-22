@@ -464,9 +464,41 @@ fn text_the_user_did_not_send_is_told_of_before_it_is_typed_over() {
     let body = |anyway: bool| json!({ "session": s.session("cat"), "text": "phone", "enter": true, "anyway": anyway });
     let first = s.post("/api/input", Some(&d), &body(false));
     assert_eq!((first.status, first.json()), (409, json!({ "refused": "draft" })));
-    assert!(!s.cli(&["capture", "cat"]).contains("phone"));
+    let file = |anyway: bool| json!({ "session": s.session("cat"), "text": "/a.jpg", "paste": true, "anyway": anyway });
+    assert_eq!(s.post("/api/input", Some(&d), &file(false)).json(), json!({ "refused": "draft" }));
+    assert!(!s.cli(&["capture", "cat"]).contains("phone") && !s.cli(&["capture", "cat"]).contains("a.jpg"));
     assert_eq!(s.post("/api/input", Some(&d), &body(true)).status, 200);
     s.shows("cat", "mine phone");
+    // A path is a draft too: words of another program do not go with it unasked.
+    assert_eq!(s.post("/api/input", Some(&d), &file(false)).status, 200);
+    assert_eq!(s.post("/api/input", Some(&d), &body(false)).json(), json!({ "refused": "draft" }));
+}
+
+#[test]
+fn words_go_with_the_file_before_them_and_not_with_text_typed_at_the_desk_since() {
+    let s = Served::start("after", &["--input"]);
+    let d = s.pair(&s.token());
+    s.cli(&["run", "-d", "--name", "cat", "--", "cat"]);
+    let of = s.session("cat");
+    let mut user = s.daemon.client();
+    user.send(Request::Attach { name: "cat".into(), size: Size { cols: 80, rows: 24, cell_width: 0, cell_height: 0 } });
+    user.sessions();
+    let attach = || {
+        let put = s.post("/api/input", Some(&d), &json!({ "session": of, "text": "/a.jpg", "paste": true }));
+        assert_eq!(put.status, 200);
+        put.json()["used"].as_u64().unwrap()
+    };
+    let words = |text: &str, used: u64| s.post("/api/input", Some(&d), &json!({ "session": of, "text": text, "enter": true, "after": used }));
+    assert_eq!(words(" is this", attach()).status, 200);
+    s.shows("cat", "/a.jpg is this");
+
+    let used = attach();
+    // Sent at the desk, where another text is begun.
+    user.send(Request::Input("\r".into()));
+    user.send(Request::Input("half a thought".into()));
+    user.sessions();
+    assert_eq!(words("and this", used).json(), json!({ "refused": "draft" }));
+    assert!(!s.cli(&["capture", "cat"]).contains("and this"));
 }
 
 #[test]
@@ -595,6 +627,7 @@ fn holds(s: &Served, of: u64, tool: &str, input: &Value, questions: Vec<Question
         input: input.to_string(),
         always: vec!["always allow Bash(make:*) (kept in session)".into()],
         questions,
+        cwd: Some("/work/a\u{202e}b".into()),
     };
     let mut hook = s.daemon.client();
     hook.send(Request::Permission { asked, for_ms: 60_000, again: None });
@@ -638,6 +671,7 @@ fn a_request_is_shown_whole_and_answered_once_whoever_is_first() {
     let (mut hook, id) = holds(&s, of, "Bash", &json!({ "command": long }), Vec::new());
     let ask = asked(&mut stream, id);
     assert_eq!((&ask["tool"], &ask["fields"]), (&json!("Bash"), &json!([{ "name": "command", "text": long, "json": false }])));
+    assert_eq!(ask["cwd"], "/work/a\u{202e}b", "the page writes out what is not seen");
     s.stream(&b, "").until("the list to say who asks", |m| m["type"] == "sessions" && m["changed"][0]["permissions"] == json!([id]));
 
     let answer = |device: &Device, body: Value| s.post("/api/answer", Some(device), &body);

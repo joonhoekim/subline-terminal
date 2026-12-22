@@ -20,11 +20,13 @@ pub fn paths_taken(screen: &Screen) -> bool {
 /// What may end an address written in the text but is more likely the sentence's.
 const TRAILING: &[char] = &['.', ',', ';', ':', '!', '?', '\'', '"', ')', ']', '}', '>'];
 
+/// The lines and blocks a border or a bar is drawn with are none of an address.
 fn breaks(c: char) -> bool {
-    c.is_whitespace() || "<>\"'`|{}^\\".contains(c) || c == '\0'
+    c.is_whitespace() || "<>\"'`|{}^\\".contains(c) || c == '\0' || ('\u{2500}'..='\u{259f}').contains(&c)
 }
 
-/// The address written through `col` of `text`, a row's characters, cell by cell.
+/// The address written through `col` of `text`, a row's characters, cell by cell. One cut short with
+/// an ellipsis is none: what is left would open something else.
 pub fn in_text(text: &[char], col: usize) -> Option<(String, Range<usize>)> {
     if col >= text.len() || breaks(text[col]) {
         return None;
@@ -55,6 +57,9 @@ pub fn in_text(text: &[char], col: usize) -> Option<(String, Range<usize>)> {
             break;
         }
         url.pop();
+    }
+    if url.contains('…') {
+        return None;
     }
     let from = start + word[..at].chars().count();
     let to = from + url.chars().count();
@@ -104,6 +109,8 @@ const JOINED: usize = 16;
 struct Line {
     chars: Vec<char>,
     cells: Vec<(usize, usize)>,
+    /// It goes on below what was read: past the screen's last row, or too far.
+    cut: bool,
 }
 
 fn line_through(screen: &Screen, row: usize) -> Option<Line> {
@@ -120,7 +127,7 @@ fn line_through(screen: &Screen, row: usize) -> Option<Line> {
     while last + 1 < rows && last - row < JOINED && goes_on(last) {
         last += 1;
     }
-    let mut line = Line { chars: Vec::new(), cells: Vec::new() };
+    let mut line = Line { chars: Vec::new(), cells: Vec::new(), cut: goes_on(last) };
     for r in first..=last {
         for (c, cell) in screen.cells[r * cols..(r + 1) * cols].iter().enumerate().filter(|(_, cell)| cell.flags & flags::WIDE_SPACER == 0) {
             line.chars.push(if cell.c == '\0' { ' ' } else { cell.c });
@@ -366,9 +373,47 @@ pub fn at(screen: &Screen, (row, col): (usize, usize), ground: &Ground, exists: 
         .position(|&cell| cell == (row, col))
         .or_else(|| line.cells.iter().position(|&cell| Some(cell) == col.checked_sub(1).map(|c| (row, c))))?;
     if let Some((target, span)) = in_text(&line.chars, at) {
-        return Some(Link { target, cells: line.cells[span].to_vec(), ..Link::default() });
+        // One whose end is not there would open something else.
+        let whole = !line.cut || span.end < line.chars.len();
+        return whole.then(|| Link { target, cells: line.cells[span].to_vec(), ..Link::default() });
     }
     file_link(&line, at, ground, exists).map(|(link, _)| link)
+}
+
+/// An address that reaches the right edge of a terminal shown inside another, and its cells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EdgeAddress {
+    /// None when its end is not on the screen.
+    pub target: Option<String>,
+    pub cells: Vec<(usize, usize)>,
+}
+
+/// The addresses of `screen` that a terminal inside another shows up to its right edge, `cols`
+/// cells wide. The outer terminal reads rows only, so it would open the part on one, with the
+/// border beside it.
+pub fn at_edge(screen: &Screen, cols: usize) -> Vec<EdgeAddress> {
+    let wide = screen.cols as usize;
+    let Some(edge) = cols.min(wide).checked_sub(1) else { return Vec::new() };
+    let mut out: Vec<EdgeAddress> = Vec::new();
+    let mut lines: Option<(usize, Line)> = None;
+    for row in 0..screen.cells.len() / wide {
+        let cell = &screen.cells[row * wide + edge];
+        if cell.link.is_some() || out.last().is_some_and(|a| a.cells.contains(&(row, edge))) {
+            continue;
+        }
+        // The rows of one line are read once.
+        if lines.as_ref().is_none_or(|(last, _)| row > *last) {
+            let Some(line) = line_through(screen, row) else { continue };
+            lines = Some((line.cells.last().map_or(row, |c| c.0), line));
+        }
+        let Some((_, line)) = &lines else { continue };
+        // The row's last character at the edge: a wide one that did not fit leaves its cell empty.
+        let Some(at) = line.cells.iter().rposition(|&(r, c)| r == row && c <= edge) else { continue };
+        let Some((target, span)) = in_text(&line.chars, at) else { continue };
+        let whole = !line.cut || span.end < line.chars.len();
+        out.push(EdgeAddress { target: whole.then_some(target), cells: line.cells[span].to_vec() });
+    }
+    out
 }
 
 /// What names the server of an `http:` or `https:` address, and where it is in the address. A
@@ -554,7 +599,12 @@ pub fn spots(screen: &Screen, ground: &Ground, exists: &dyn Fn(&Path) -> bool) -
                 at += 1;
                 continue;
             }
-            let found = in_text(&line.chars, at)
+            let address = in_text(&line.chars, at);
+            if let Some((_, span)) = address.as_ref().filter(|(_, span)| line.cut && span.end == line.chars.len()) {
+                at = span.end;
+                continue;
+            }
+            let found = address
                 .map(|(target, span)| (Spot::Link(Link { target, cells: line.cells[span.clone()].to_vec(), ..Link::default() }), span))
                 .or_else(|| file_link(&line, at, ground, exists).map(|(link, span)| (Spot::Link(link), span)))
                 .or_else(|| {
@@ -763,6 +813,45 @@ mod tests {
         assert_eq!(path("app/[id]/page.tsx", "id"), file("/r/app/[id]/page.tsx"), "brackets of the path's own, from inside them");
         assert_eq!(path("app/[id]/page.tsx", "page"), file("/r/app/[id]/page.tsx"));
         assert_eq!(path("src/main.r", "src"), None, "letters are never let go to find a file");
+    }
+
+    #[test]
+    fn an_address_ends_at_a_border_and_one_cut_short_is_none() {
+        let read = |text: &str, col| in_text(&text.chars().collect::<Vec<_>>(), col).map(|(url, _)| url);
+        for text in ["│https://a.org/b│next", "https://a.org/b┃", "━https://a.org/b▌"] {
+            assert_eq!(read(text, 4).as_deref(), Some("https://a.org/b"), "{text}");
+        }
+        assert_eq!(read("│https://a.org/b│next", 17), None);
+        assert_eq!(read("https://a.org/lon… 2 days", 4), None);
+        assert_eq!(read("https://a.org/\u{ac00}", 4).as_deref(), Some("https://a.org/\u{ac00}"));
+    }
+
+    #[test]
+    fn an_address_that_goes_on_below_the_screen_is_no_link() {
+        let mut s = text_screen("https://a.org/bc");
+        assert!(at(&s, (0, 3), &Ground::default(), &|_| false).is_some());
+        s.cells.last_mut().unwrap().flags |= flags::WRAPPED;
+        assert_eq!(at(&s, (0, 3), &Ground::default(), &|_| false), None);
+        assert_eq!(spots(&s, &Ground::default(), &|_| false), []);
+    }
+
+    #[test]
+    fn a_terminal_inside_another_tells_of_the_addresses_at_its_edge() {
+        let row = |text: &str, wraps: bool| {
+            let mut cells: Vec<Cell> = text.chars().map(|c| cell(c, 0)).collect();
+            cells.resize(12, cell(' ', 0));
+            cells[11].flags = if wraps { flags::WRAPPED } else { 0 };
+            cells
+        };
+        let rows = [row("x http://a.b", true), row("cdefghijklmn", true), row("o. http://a", false), row("http://a.bcd", false), row("http://e.fgh", true)];
+        let s = screen(12, rows.concat());
+        let found = at_edge(&s, 12);
+        assert_eq!(found.iter().map(|a| a.target.as_deref()).collect::<Vec<_>>(), [Some("http://a.bcdefghijklmno"), Some("http://a.bcd"), None]);
+        assert_eq!((found[0].cells[0], *found[0].cells.last().unwrap()), ((0, 2), (2, 0)));
+        assert_eq!((found[1].cells.len(), found[2].cells.len()), (12, 12), "one that ends at the border, and one that goes on below");
+        // A narrower view cuts what the screen has on one row.
+        assert_eq!(at_edge(&s, 11).len(), 4);
+        assert_eq!((at_edge(&s, 0), at_edge(&s, 30).len()), (Vec::new(), 3));
     }
 
     #[test]

@@ -543,7 +543,7 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 - Text you have typed into that session and not sent is not mixed with it. In Claude Code the text is put aside for a moment and brought back; with another program `send` waits until you send or clear it (a minute at most). With `--now`, or `agents.drafts = "ignore"` in the settings, it types at once ([What an agent is given](design/agents.md#text-the-user-is-typing)).
 - Once it has typed, it tells on stderr what it found in one line, `NAME<tab>WORD`: `typed` when the session was at rest, `typed-busy` when it was busy (the text may wait in its input), `waited-draft` when it waited for text the user was typing. When the same text already shows in the input (on the cursor's row) it says so in another line. stdout has only the time of `--mark`, so `mark=$(send … --mark)` stays as it is ([What an agent is given](design/agents.md#what-send-found)).
 
-When there is text the user was typing, `--enter` waits for it to go. When it is still there after a minute, `send` types nothing and ends with 3. With `--no-wait` too, it does not wait, and ends with 3 at once.
+When there is text the user was typing, `--enter` waits for it to go. When it is still there after a minute, `send` types nothing and ends with 3. With `--no-wait` too, it does not wait, and ends with 3 at once. `--paste --no-wait` does the same.
 
 `send NAME --key KEY` sends one key, in the way that program asked for. KEY is `enter`, `esc`, `tab`, `shift-tab`, `up`, `down`, `left`, `right` or `ctrl-c`.
 

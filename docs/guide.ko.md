@@ -543,7 +543,7 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 - 그 세션에 입력하고 아직 보내지 않은 글이 있으면 섞지 않는다. Claude Code에서는 그 글을 잠시 치워 두었다가 되돌려 놓고, 다른 프로그램에서는 그 글을 보내거나 지울 때까지(최대 1분) 기다린다. `--now`를 붙이거나 설정에서 `agents.drafts = "ignore"`로 하면 바로 친다([에이전트에게 제공하는 것](design/agents.ko.md#사용자가-입력하던-글)).
 - 친 뒤 stderr에 `NAME<탭>WORD` 한 행으로 무엇을 보았는지 알린다. `typed`는 세션이 쉬고 있었다는 것, `typed-busy`는 바빴다는 것(글이 입력 칸에서 기다릴 수 있다), `waited-draft`는 사용자가 입력하던 글을 기다렸다는 것이다. 같은 글이 이미 입력 칸에 보이면(커서가 있는 행에) 그것도 한 행 알린다. stdout에는 `--mark`의 시각만 찍으므로 `mark=$(send … --mark)`는 그대로 쓴다([에이전트에게 제공하는 것](design/agents.ko.md#send가-본-것)).
 
-사용자가 입력하던 글이 있으면 `--enter`는 그 글이 없어지기를 기다린다. 1분이 지나도 남아 있으면 아무것도 치지 않고 3으로 끝난다. `--no-wait`를 더하면 기다리지 않고 바로 3으로 끝난다.
+사용자가 입력하던 글이 있으면 `--enter`는 그 글이 없어지기를 기다린다. 1분이 지나도 남아 있으면 아무것도 치지 않고 3으로 끝난다. `--no-wait`를 더하면 기다리지 않고 바로 3으로 끝난다. `--paste --no-wait`도 그렇다.
 
 `send NAME --key KEY`는 키 하나를 그 프로그램이 청한 방식대로 보낸다. KEY는 `enter`, `esc`, `tab`, `shift-tab`, `up`, `down`, `left`, `right`, `ctrl-c`다.
 
