@@ -16,7 +16,7 @@ It is off by default. It takes the setting `agents.hold_permissions = true`, and
   | `allow` | Allows it this once |
   | `always [N]` | Allows it with the Nth "always" choice the agent gave. Only the one chosen goes back to the agent. N may be left out when there is one |
   | `deny [REASON]` | Refuses it and tells the agent why |
-  | `choose ANSWER...` | One answer to each question: an option's name or other words, and a JSON array (`'["S","M"]'`) for a question that takes several |
+  | `choose ANSWER...` | One answer to each question: an option's name, or other words where the question takes them, and a JSON array (`'["S","M"]'`) for a question that takes several |
 
 - **The agent's own screen can still be answered, and the first answer counts.** Once it is answered there, the request is over.
 - When nobody answers, it is over after 9 minutes 30 seconds. The hook ends with no decision, and the agent's screen goes on waiting. Claude Code ends a hook after 10 minutes, so this is shorter.
@@ -38,7 +38,7 @@ Claude Code does not end the hook when the permission is given on its screen. So
 | Agent | Permissions | Questions |
 | --- | --- | --- |
 | Claude Code (checked with 2.1.355) | The `PermissionRequest` hook. The "always" choices are its `permission_suggestions` | AskUserQuestion comes through the same hook. The answers go back in the tool's input (`updatedInput.answers`). A plan's approval (ExitPlanMode) is allowed or denied |
-| OpenCode 2 (checked with 2.5.1) | The plugin leaves `permission.asked` and answers with `once`, `always` or `reject` | Questions of words and options (`form.created`). A form with other fields, such as a number, is not left |
+| OpenCode 2 (checked with 2.5.1) | The plugin leaves `permission.asked` and answers with `once`, `always` or `reject` | Questions of words and options (`form.created`). A form with other fields, such as a number, or with conditions on an answer, such as a pattern, is not left |
 | Codex | Not held. 0.179.0 asks on its own screen only after the `PermissionRequest` hook ended, so its screen could not be answered while the request is held | |
 | Gemini CLI | Not held. Its permission notice (Notification) takes no decision back | |
 
@@ -51,7 +51,7 @@ Claude Code does not end the hook when the permission is given on its screen. So
 The workbench and remote screens go on watching the requests.
 
 - `permissions --watch` prints a line of JSON for each request held now, and then for each that comes and goes. `{"event":"pending", …}` has all the fields of `permissions --json`, and `{"event":"over","id":…,"how":…}` is one that is over.
-- In the protocol, `Request::Permissions { watch: true }` is answered once with `Notice::Permissions`, and after it come `Notice::Asked` and `Notice::AskOver`. The answer is `Request::Answer`. Nothing comes back when it is taken, and `Notice::Error` when it is refused.
+- In the protocol, `Request::Permissions { watch: true }` is answered once with `Notice::Permissions`, and after it come `Notice::Asked` and `Notice::AskOver`. The answer is `Request::Answer`. Nothing comes back when it is taken, and `Notice::Error` when it is refused. The daemon answers a connection's requests in order, so a client that sends `Request::List` after it knows by the `Notice::Sessions` that no refusal came before.
 - A client that reads too slowly is sent an error and cut off, as with `events`.
 - `permissions` in `ls --json` has the numbers of the requests each session holds.
 
@@ -62,8 +62,10 @@ The workbench and remote screens go on watching the requests.
 | `agent`, `tool` | The agent's command name and the tool's name |
 | `input` | The tool's input (JSON) |
 | `always` | An array of the "always" choices in words. The N of `answer ID always N` counts from 1 |
-| `questions` | `question`, `header`, `options` (`label`, `description`), `several` (more than one may be chosen) |
+| `questions` | `question`, `header`, `options` (`label`, `description`), `several` (more than one may be chosen), `other` (words that are none of the options are taken too) |
 | `since_ms`, `until_ms` | When it was asked, and when it will be over |
+
+What can be answered follows from these. A request with `questions` takes `choose` and `deny`. Any other takes `allow`, `deny`, and `always` for each entry of `always`.
 
 ## What the daemon keeps
 

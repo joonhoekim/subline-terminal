@@ -16,7 +16,7 @@
   | `allow` | 이번 한 번 허락한다 |
   | `always [N]` | 에이전트가 준 N번째 "항상" 선택으로 허락한다. 고른 것 하나만 에이전트에 돌려준다. 선택이 하나뿐이면 N을 뺀다 |
   | `deny [REASON]` | 거절하고 까닭을 에이전트에 알린다 |
-  | `choose ANSWER...` | 질문마다 답 하나. 선택지의 이름이나 다른 글이고, 여러 개를 고르는 질문에는 JSON 배열(`'["S","M"]'`)을 준다 |
+  | `choose ANSWER...` | 질문마다 답 하나. 선택지의 이름이거나, 질문이 받으면 다른 글이고, 여러 개를 고르는 질문에는 JSON 배열(`'["S","M"]'`)을 준다 |
 
 - **에이전트의 화면에서도 그대로 답할 수 있고, 먼저 온 답이 쓰인다.** 화면에서 답하면 요청은 닫힌다.
 - 아무도 답하지 않으면 9분 30초 뒤에 닫힌다. hook은 결정 없이 끝나고, 에이전트의 화면은 그대로 기다린다. Claude Code가 hook을 10분에 끊으므로 그보다 짧게 두었다.
@@ -38,7 +38,7 @@ Claude Code는 화면에서 허락해도 hook을 끝내지 않는다. 그래서 
 | 에이전트 | 권한 | 질문 |
 | --- | --- | --- |
 | Claude Code (2.1.355에서 확인) | `PermissionRequest` hook. "항상" 선택은 `permission_suggestions` | AskUserQuestion도 같은 hook으로 온다. 답을 도구의 입력(`updatedInput.answers`)에 넣어 돌려준다. 계획 승인(ExitPlanMode)은 허락하거나 거절한다 |
-| OpenCode 2 (2.5.1에서 확인) | 플러그인이 `permission.asked`를 맡기고 `once`·`always`·`reject`로 답한다 | 글과 선택지로 된 질문(`form.created`). 숫자 따위의 필드가 있는 양식은 맡기지 않는다 |
+| OpenCode 2 (2.5.1에서 확인) | 플러그인이 `permission.asked`를 맡기고 `once`·`always`·`reject`로 답한다 | 글과 선택지로 된 질문(`form.created`). 숫자 따위의 필드가 있거나 답에 조건(패턴 등)이 있는 양식은 맡기지 않는다 |
 | Codex | 맡기지 않는다. 0.179.0은 `PermissionRequest` hook이 끝난 뒤에야 제 화면에서 묻기 때문에, 맡겨 두면 화면에서 답할 수 없다 | |
 | Gemini CLI | 맡기지 않는다. 권한 알림(Notification)에 결정을 돌려줄 수 없다 | |
 
@@ -51,7 +51,7 @@ Claude Code는 화면에서 허락해도 hook을 끝내지 않는다. 그래서 
 워크벤치나 원격 화면은 요청을 계속 지켜본다.
 
 - `permissions --watch`는 지금 열린 요청마다, 그 뒤로는 요청이 오고 닫힐 때마다 JSON 한 줄을 찍는다. `{"event":"pending", …}`에는 `permissions --json`의 필드가 모두 있고, `{"event":"over","id":…,"how":…}`는 닫힌 것이다.
-- 프로토콜로는 `Request::Permissions { watch: true }`를 보내면 `Notice::Permissions`가 한 번 오고, 그 뒤로 `Notice::Asked`와 `Notice::AskOver`가 온다. 답은 `Request::Answer`다. 받아들여지면 아무 답도 오지 않고, 거절되면 `Notice::Error`가 온다.
+- 프로토콜로는 `Request::Permissions { watch: true }`를 보내면 `Notice::Permissions`가 한 번 오고, 그 뒤로 `Notice::Asked`와 `Notice::AskOver`가 온다. 답은 `Request::Answer`다. 받아들여지면 아무 답도 오지 않고, 거절되면 `Notice::Error`가 온다. 데몬은 한 연결의 요청에 차례로 답하므로, 뒤이어 `Request::List`를 보내고 그 답 `Notice::Sessions`가 올 때까지 거절이 없으면 받아들여진 것이다.
 - 구독한 클라이언트가 너무 늦게 읽으면 `events`처럼 오류를 받고 끊긴다.
 - `ls --json`의 `permissions`는 세션마다 열린 요청의 번호다.
 
@@ -62,8 +62,10 @@ Claude Code는 화면에서 허락해도 hook을 끝내지 않는다. 그래서 
 | `agent`, `tool` | 에이전트의 명령 이름과 도구 이름 |
 | `input` | 도구의 입력(JSON) |
 | `always` | "항상" 선택을 풀어 쓴 글의 배열. `answer ID always N`의 N은 1부터 센다 |
-| `questions` | `question`, `header`, `options`(`label`, `description`), `several`(여러 개를 고를 수 있다) |
+| `questions` | `question`, `header`, `options`(`label`, `description`), `several`(여러 개를 고를 수 있다), `other`(선택지에 없는 글도 받는다) |
 | `since_ms`, `until_ms` | 요청한 시각과 닫힐 시각 |
+
+무엇으로 답할 수 있는지는 여기서 정해진다. `questions`가 있는 요청에는 `choose`와 `deny`로, 나머지에는 `allow`, `deny`와 `always`의 항목마다 `always`로 답한다.
 
 ## 데몬이 두는 것
 

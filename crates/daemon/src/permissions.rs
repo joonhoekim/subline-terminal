@@ -92,10 +92,14 @@ pub(crate) fn fits(asked: &Permission, decision: &Decision) -> Result<(), String
         Decision::Choose(answers) if answers.len() != asked.questions.len() => {
             Err(format!("it asks {} questions, and {} were answered", asked.questions.len(), answers.len()))
         }
-        Decision::Choose(answers) => match asked.questions.iter().zip(answers).find(|(q, a)| a.is_empty() || (a.len() > 1 && !q.several)) {
-            Some((q, _)) => Err(format!("one answer is wanted to: {}", q.text)),
-            None => Ok(()),
-        },
+        Decision::Choose(answers) => asked.questions.iter().zip(answers).try_for_each(|(q, a)| {
+            let option = |said: &String| q.options.iter().any(|o| o.label == *said);
+            match () {
+                _ if a.is_empty() || (a.len() > 1 && !q.several) => Err(format!("one answer is wanted to: {}", q.text)),
+                _ if !q.other && !a.iter().all(option) => Err(format!("only its options answer: {}", q.text)),
+                _ => Ok(()),
+            }
+        }),
     }
 }
 
@@ -140,7 +144,7 @@ mod tests {
     fn an_answer_has_to_fit_what_is_asked() {
         let plain = asked(1, 1);
         let lasting = Permission { always: vec!["allow all".into()], ..asked(1, 1) };
-        let question = |several| Question { text: "Which?".into(), header: String::new(), options: Vec::new(), several };
+        let question = |several| Question { text: "Which?".into(), header: String::new(), options: Vec::new(), several, other: true };
         let asks = Permission { questions: vec![question(false), question(true)], ..asked(1, 1) };
         let choose = |answers: &[&[&str]]| Decision::Choose(answers.iter().map(|a| a.iter().map(|s| (*s).to_owned()).collect()).collect());
         assert!(fits(&plain, &Decision::Allow).is_ok() && fits(&plain, &Decision::Always(0)).is_err() && fits(&plain, &choose(&[])).is_err());
@@ -149,6 +153,9 @@ mod tests {
         assert!(fits(&asks, &Decision::Deny(String::new())).is_ok());
         assert!(fits(&asks, &choose(&[&["a"], &["b", "c"]])).is_ok());
         assert!(fits(&asks, &choose(&[&["a", "b"], &["c"]])).is_err(), "one of the first");
+        let red = subline_terminal_proto::Choice { label: "Red".into(), description: String::new() };
+        let options = Permission { questions: vec![Question { options: vec![red], other: false, ..question(false) }], ..asked(1, 1) };
+        assert!(fits(&options, &choose(&[&["Red"]])).is_ok() && fits(&options, &choose(&[&["red"]])).is_err(), "no other words");
         assert!(fits(&asks, &choose(&[&["a"], &[]])).is_err() && fits(&asks, &choose(&[&["a"]])).is_err());
     }
 }

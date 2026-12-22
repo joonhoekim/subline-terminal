@@ -95,6 +95,7 @@ fn questions(input: &Value) -> Vec<Question> {
         header: word(q, "header"),
         options: q["options"].as_array().into_iter().flatten().map(option).collect(),
         several: q["multiSelect"] == true,
+        other: true,
     };
     let asked = input["tool_input"]["questions"].as_array().filter(|_| input["tool_name"] == "AskUserQuestion");
     asked.into_iter().flatten().map(question).collect()

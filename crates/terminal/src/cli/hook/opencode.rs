@@ -42,8 +42,12 @@ pub fn event(input: &Value, here: &Path) -> Hook {
     }
 }
 
+/// What a field may ask of its answer that a [`Question`] does not tell: OpenCode would refuse
+/// an answer that does not keep to it.
+const BOUNDS: &[&str] = &["hidden", "when", "format", "pattern", "minLength", "maxLength", "minItems", "maxItems"];
+
 /// What the plugin holds a hook open for: a permission, or a form of questions. A form with a
-/// field of another kind than words is left to its own prompt.
+/// field of another kind than words, or with [`BOUNDS`], is left to its own prompt.
 pub fn asks(input: &Value) -> Option<Asks> {
     match input["hook_event_name"].as_str()? {
         "permission.hold" => {
@@ -69,9 +73,14 @@ fn question(field: &Value) -> Option<Question> {
         _ => return None,
     };
     field["key"].as_str()?;
+    if BOUNDS.iter().any(|b| !matches!(field[b], Value::Null | Value::Bool(false))) {
+        return None;
+    }
     let option = |o: &Value| Choice { label: word(o, "label"), description: word(o, "description") };
     let asks = text(field, "description").or_else(|| text(field, "title"))?;
-    Some(Question { text: asks, header: word(field, "title"), options: field["options"].as_array().into_iter().flatten().map(option).collect(), several })
+    let options: Vec<Choice> = field["options"].as_array().into_iter().flatten().map(option).collect();
+    let other = options.is_empty() || field["custom"] == true;
+    Some(Question { text: asks, header: word(field, "title"), options, several, other })
 }
 
 /// `decision` as the plugin takes it: the members of OpenCode's own reply.
@@ -150,16 +159,23 @@ mod tests {
         let options = json!([{ "value": "r", "label": "Red" }, { "value": "b", "label": "Blue" }]);
         let fields = json!([
             { "key": "q0", "title": "Colour", "description": "Which?", "type": "string", "options": options },
-            { "key": "q1", "title": "Sizes", "type": "multiselect", "options": options },
+            { "key": "q1", "title": "Sizes", "type": "multiselect", "options": options, "custom": true },
         ]);
         let form = json!({ "hook_event_name": "form.hold", "title": "t", "fields": fields });
         let asked = asks(&form).unwrap().questions;
         assert_eq!((asked[0].text.as_str(), asked[1].text.as_str(), asked[1].several), ("Which?", "Sizes", true));
+        assert_eq!((asked[0].other, asked[1].other), (false, true), "OpenCode refuses words where custom is not set");
         let chosen = Decision::Choose(vec![vec!["Red".into()], vec!["Blue".into(), "other".into()]]);
         assert_eq!(decided(&form, &chosen), json!({ "answer": { "q0": "r", "q1": ["b", "other"] } }));
         assert_eq!(decided(&form, &Decision::Deny(String::new())), json!({ "cancel": true, "message": "" }));
         let number = json!({ "hook_event_name": "form.hold", "fields": [{ "key": "n", "title": "How many", "type": "number" }] });
         assert!(asks(&number).is_none(), "left to its own prompt");
+        for bound in [json!({ "pattern": "^a" }), json!({ "when": [{ "key": "q0", "op": "eq", "value": "r" }] }), json!({ "hidden": true })] {
+            let mut field = json!({ "key": "n", "title": "Name", "type": "string", "hidden": false });
+            assert!(asks(&json!({ "hook_event_name": "form.hold", "fields": [field] })).is_some());
+            field.as_object_mut().unwrap().extend(bound.as_object().unwrap().clone());
+            assert!(asks(&json!({ "hook_event_name": "form.hold", "fields": [field] })).is_none(), "{bound}");
+        }
     }
 
     #[test]

@@ -27,7 +27,7 @@ pub struct Permission {
     pub questions: Vec<Question>,
 }
 
-/// A question of an agent, answered with one of its options or with other words.
+/// A question of an agent, answered with one of its options, or with other words where it takes them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Question {
     pub text: String,
@@ -36,6 +36,8 @@ pub struct Question {
     pub options: Vec<Choice>,
     /// Several options may be chosen.
     pub several: bool,
+    /// Words that are none of its options are an answer too.
+    pub other: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

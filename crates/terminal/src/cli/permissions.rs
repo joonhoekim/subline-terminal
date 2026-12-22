@@ -137,7 +137,7 @@ fn over(id: u64, how: Option<&str>) -> Value {
 fn to_json(p: &Pending) -> Value {
     let question = |q: &proto::Question| {
         let options: Vec<Value> = q.options.iter().map(|o| json!({ "label": o.label, "description": o.description })).collect();
-        json!({ "question": q.text, "header": q.header, "options": options, "several": q.several })
+        json!({ "question": q.text, "header": q.header, "options": options, "several": q.several, "other": q.other })
     };
     json!({
         "id": p.id,
