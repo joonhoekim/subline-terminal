@@ -58,6 +58,8 @@ pub(crate) fn pump(daemon: Arc<Mutex<Daemon>>, events: mpsc::Receiver<Message>) 
                     }
                     d = locked(&daemon);
                     d.hot_restart_asked(&events, &mut dirty);
+                    // Still here: what woke this thread meanwhile was not looked at.
+                    list_due = due(&mut d);
                 }
                 drop(d);
                 if !dirty.is_empty() {

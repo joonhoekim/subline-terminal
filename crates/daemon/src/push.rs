@@ -46,9 +46,9 @@ pub(crate) struct Message {
 
 impl Message {
     pub(crate) fn new(title: &str, text: &str, session: &str) -> Self {
-        let line: String = title.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+        let line = |s: &str| s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_owned();
         let text: String = text.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
-        Self { title: cut(line.trim(), TITLE), text: cut(text.trim(), TEXT), state: String::new(), session: session.to_owned() }
+        Self { title: cut(&line(title), TITLE), text: cut(text.trim(), TEXT), state: String::new(), session: line(session) }
     }
 
     /// Session `name` came to `state`, with `note`: nothing else of the session is said.
@@ -57,9 +57,11 @@ impl Message {
         Self { state: state.word().into(), ..Self::new(name, &text, name) }
     }
 
-    /// `messages` as one, a line each.
+    /// `messages` as one, a line each, none so long that another has no room.
     fn merged(messages: &[Self], dropped: usize) -> Self {
-        let mut lines: Vec<String> = messages.iter().map(|m| format!("{} · {}", m.title, m.text.replace('\n', " "))).collect();
+        let most = TEXT / (messages.len() + 1) - 1;
+        let line = |m: &Self| cut(&format!("{} · {}", m.title, m.text.replace('\n', " ")), most);
+        let mut lines: Vec<String> = messages.iter().map(line).collect();
         if dropped > 0 {
             lines.push(format!("and {dropped} more"));
         }
@@ -123,6 +125,10 @@ pub(crate) struct Pushes {
     /// When the commands of the last minute started, milliseconds since the Unix epoch.
     started: VecDeque<u64>,
     last: u64,
+    /// Who asked and is yet to hear that their message waits, or went with others.
+    later: Vec<ClientId>,
+    /// A hot restart comes: nothing more is started, which the exec would leave behind.
+    stopping: bool,
 }
 
 struct Running {
@@ -138,11 +144,19 @@ struct Running {
 }
 
 impl Pushes {
+    /// Waits for its turn. A session's state takes the place of the one before it that still
+    /// waits, which is no longer so.
     pub(crate) fn add(&mut self, message: Message, asker: Asker) {
-        if self.waiting.len() < WAIT {
+        let state = |m: &Message| !m.state.is_empty() && m.session == message.session;
+        if state(&message)
+            && let Some((before, _)) = self.waiting.iter_mut().find(|(m, _)| state(m))
+        {
+            *before = message;
+        } else if self.waiting.len() < WAIT {
             self.waiting.push_back((message, asker));
         } else {
             self.dropped += 1;
+            self.later.extend(asker);
         }
     }
 
@@ -157,17 +171,17 @@ impl Pushes {
 
     /// What may be sent at `now`: the one that waits, or those that do as one.
     fn next(&mut self, now: u64) -> Option<(Message, Asker)> {
-        while self.started.front().is_some_and(|at| now >= at.saturating_add(MINUTE_MS)) {
-            self.started.pop_front();
-        }
-        if self.waiting.is_empty() || self.running.len() >= AT_ONCE || self.started.len() >= IN_MINUTE {
+        // One in time to come started before the clock was set back.
+        self.started.retain(|at| (*at..at.saturating_add(MINUTE_MS)).contains(&now));
+        if self.stopping || self.waiting.is_empty() || self.running.len() >= AT_ONCE || self.started.len() >= IN_MINUTE {
             return None;
         }
         self.started.push_back(now);
         if self.waiting.len() == 1 && self.dropped == 0 {
             return self.waiting.pop_front();
         }
-        let all: Vec<Message> = self.waiting.drain(..).map(|(m, _)| m).collect();
+        let (all, askers): (Vec<Message>, Vec<Asker>) = self.waiting.drain(..).unzip();
+        self.later.extend(askers.into_iter().flatten());
         Some((Message::merged(&all, std::mem::take(&mut self.dropped)), None))
     }
 
@@ -208,12 +222,13 @@ impl Pushes {
                 waits,
             });
         }
-        self.waiting.iter_mut().filter_map(|(_, asker)| asker.take()).collect()
+        self.later.extend(self.waiting.iter_mut().filter_map(|(_, asker)| asker.take()));
+        std::mem::take(&mut self.later)
     }
 
     /// How long from `now` until one that waits may be sent, unless a command's end is waited for.
     pub(crate) fn wait(&self, now: u64) -> Option<Duration> {
-        let first = self.started.front().filter(|_| !self.waiting.is_empty() && self.running.len() < AT_ONCE)?;
+        let first = self.started.front().filter(|_| !self.stopping && !self.waiting.is_empty() && self.running.len() < AT_ONCE)?;
         Some(Duration::from_millis(first.saturating_add(MINUTE_MS).saturating_sub(now)))
     }
 
@@ -232,10 +247,19 @@ impl Pushes {
     /// A hot restart comes: the commands that run are given a moment. The threads to wait for.
     #[cfg(unix)]
     pub(crate) fn stop(&mut self) -> Vec<std::thread::JoinHandle<()>> {
+        self.stopping = true;
         for r in &self.running {
             r.stop.store(true, Ordering::Relaxed);
         }
         self.running.iter_mut().filter_map(|r| r.waits.take()).collect()
+    }
+
+    /// The hot restart failed: messages are sent again. The pushes whose commands ended
+    /// meanwhile, of which nobody was told.
+    #[cfg(unix)]
+    pub(crate) fn go_on(&mut self) -> Vec<u64> {
+        self.stopping = false;
+        self.running.iter().filter(|r| r.ended.lock().unwrap_or_else(PoisonError::into_inner).is_some()).map(|r| r.push).collect()
     }
 
     /// The messages the next daemon is to send: those that wait, and those whose command was
@@ -307,7 +331,7 @@ fn wait_for(mut child: Child, input: Vec<u8>, stop: &AtomicBool, program: &str) 
     while reads.as_ref().is_some_and(|r| !r.is_finished()) && Instant::now() < by {
         std::thread::sleep(Duration::from_millis(5));
     }
-    let said = String::from_utf8_lossy(&said.lock().unwrap_or_else(PoisonError::into_inner)).trim().replace('\n', " ");
+    let said = String::from_utf8_lossy(&said.lock().unwrap_or_else(PoisonError::into_inner)).trim().replace(char::is_control, " ");
     let said = said.strip_prefix(program).and_then(|s| s.strip_prefix(": ")).unwrap_or(&said);
     Outcome::Failed(if said.is_empty() { format!("{program}: {status}") } else { format!("{program}: {said} ({status})") })
 }
@@ -372,5 +396,63 @@ mod tests {
         }
         let (all, _) = p.next(1000 + MINUTE_MS).unwrap();
         assert_eq!(all.title, format!("{} messages", WAIT + 5));
+    }
+
+    fn asker(n: u64) -> Asker {
+        Some(ClientId(n))
+    }
+
+    /// Whom `send` answers that their message waits, with nothing left to send with.
+    fn answered(p: &mut Pushes, now: u64) -> Vec<u64> {
+        p.send(&["no-such-program".to_owned()], now, |_| ()).into_iter().map(|c| c.0).collect()
+    }
+
+    #[test]
+    fn whoever_asked_hears_that_it_waits_when_it_goes_with_others_or_is_one_too_many() {
+        let mut p = Pushes::default();
+        p.add(message("a", "x"), None);
+        p.add(message("b", "x"), asker(1));
+        assert_eq!(answered(&mut p, 1000), [1], "sent as one with another");
+        p.started = std::iter::repeat_n(1000, IN_MINUTE).collect();
+        for n in 0..WAIT as u64 + 1 {
+            p.add(message("c", "x"), asker(n));
+        }
+        assert_eq!(answered(&mut p, 1000).len(), WAIT + 1);
+    }
+
+    #[test]
+    fn one_long_message_does_not_push_the_others_out_of_the_one_they_go_in() {
+        let all = [message("a", &"x".repeat(TEXT)), message("b", "short"), message("c", "last")];
+        let one = Message::merged(&all, 3);
+        assert!(one.text.len() <= TEXT && one.text.contains("b · short\nc · last\nand 3 more"), "{}", one.text);
+        let many: Vec<Message> = (0..WAIT).map(|i| message(&format!("가{i}"), &"나".repeat(200))).collect();
+        let one = Message::merged(&many, 1);
+        assert!(one.text.contains("가99") && one.text.ends_with("and 1 more"), "{}", one.text);
+    }
+
+    #[test]
+    fn a_state_that_waits_gives_way_to_the_sessions_next() {
+        let mut p = Pushes::default();
+        for i in 0..20 {
+            let state = if i % 2 == 0 { Activity::Waiting } else { Activity::Done };
+            p.add(Message::of_state("api", state, &i.to_string()), None);
+        }
+        p.add(message("api", "its own"), None);
+        p.add(Message::of_state("web", Activity::Waiting, ""), None);
+        let (all, _) = p.next(0).unwrap();
+        assert_eq!((all.title.as_str(), all.text.as_str()), ("3 messages", "api · done: 19\napi · its own\nweb · waiting"));
+    }
+
+    #[test]
+    fn a_sessions_name_is_one_line_too_and_breaks_no_variable() {
+        let m = Message::of_state("a\0b\nX-Header: c", Activity::Done, "");
+        assert_eq!((m.title.as_str(), m.session.as_str()), ("a b X-Header: c", "a b X-Header: c"));
+    }
+
+    #[test]
+    fn a_clock_set_back_does_not_hold_the_messages() {
+        let mut p = Pushes { started: std::iter::repeat_n(90 * MINUTE_MS, IN_MINUTE).collect(), ..Pushes::default() };
+        p.add(message("a", "x"), None);
+        assert!(p.next(MINUTE_MS).is_some());
     }
 }

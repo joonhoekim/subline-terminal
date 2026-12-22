@@ -136,3 +136,22 @@ fn a_hot_restart_hands_over_what_was_not_sent_yet() {
     hot_restart(&daemon, &mut a);
     assert_eq!(wait("sent by the new daemon", || Some(pushed(&daemon.dir)).filter(|l| !l.is_empty())), ["kept"]);
 }
+
+#[test]
+fn a_hot_restart_that_fails_leaves_the_messages_to_this_daemon() {
+    let script = "[ -e \"$HOME/go\" ] || { printf 'x\\n' >> \"$HOME/began\"; sleep 60; }; printf '%s\\n' \"$SUBLINE_TERMINAL_PUSH_TEXT\" >> \"$HOME/pushed\"";
+    let daemon = start_with_program("push-restart-fails", COMMAND, "send", script);
+    let mut a = attached(&daemon, "a");
+    let mut c = daemon.client();
+    for i in 0..3 {
+        push(&mut c, &format!("kept {i}"));
+    }
+    wait("the commands running", || (std::fs::read_to_string(daemon.dir.join("began")).unwrap_or_default().lines().count() == 3).then_some(()));
+    std::fs::write(daemon.dir.join("go"), "").unwrap();
+    a.send(Request::HotRestart { program: daemon.dir.join("nothing-here") });
+    assert!(hot_restart_over(&mut a).is_some_and(|why| why.contains("could not become")));
+    wait("all of them", || {
+        let all = pushed(&daemon.dir).join(" ");
+        (0..3).all(|i| all.contains(&format!("kept {i}"))).then_some(())
+    });
+}

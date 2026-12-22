@@ -54,6 +54,9 @@ impl Daemon {
         self.take_in_what_is_owed(events, dirty);
         let err = hot_restart::exec(program, self.saved(), self.listener);
         self.revive_readers();
+        for push in self.pushes.go_on() {
+            self.push_ended(push);
+        }
         self.reply(client, Notice::Error(format!("could not become {}: {err}", program.display())));
     }
 
