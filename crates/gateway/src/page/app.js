@@ -177,7 +177,6 @@ function take(message) {
       paint(message.colors);
       $("may").textContent = mayType ? (mayAnswer ? words.mayBoth : words.typing) : mayAnswer ? words.mayAnswer : words.reading;
       about();
-      $("reads").hidden = mayType;
       break;
     case "sessions":
       for (const s of message.changed) sessions.set(s.id, s);
