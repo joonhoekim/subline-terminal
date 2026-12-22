@@ -145,10 +145,17 @@ export class Card {
     who.append(theirs("b", "", ask.agent), ` ${ask.questions.length ? words.asksYou : words.wantsTool} `);
     if (!ask.questions.length) who.append(theirs("b", "", ask.tool));
     const fields = ask.fields.map((f) => this.#field(f));
+    if (ask.cwd) fields.unshift(this.#folder(ask.cwd));
     if (!ask.questions.length) return [who, ...fields];
     const all = make("details", "ask-all");
     all.append(make("summary", "", words.askAll), ...fields);
     return [who, ...ask.questions.map((q, i) => this.#question(q, i)), all];
+  }
+
+  #folder(path) {
+    const e = make("p", "ask-in", `${words.inFolder} `);
+    e.append(theirs("span", "", path));
+    return e;
   }
 
   #field({ name, text, json }) {

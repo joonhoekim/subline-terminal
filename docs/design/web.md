@@ -47,7 +47,8 @@ It uses the stream of a `fetch`, not a WebSocket or `EventSource`, because the r
 
 When an agent's request is [held](permissions.md) in a session, a card with it stands between the session's screen and the input. The list marks the sessions that ask.
 
-- **All of it is shown before it can be allowed.** The tool, every part of its input, the "always" choices and the questions are in the part of the card that scrolls, and nothing is cut. "Allow" works once the end was in sight. Denying needs no reading.
+- **All of it is shown before it can be allowed.** The tool, every part of its input, the "always" choices and the questions are in the part of the card that scrolls, and nothing of them is cut. "Allow" works once the end was in sight. Denying needs no reading.
+- **The folder the tool is to run in** is under the tool's name, as `rm -rf build` says little without it. The home folder is `~`, and of a path longer than 120 characters the end is shown after a `…`.
 - **What cannot be seen is written out**, as `U+202E`: control characters, those that turn the direction of the text, those that show nothing, and spaces that are not the common one. A gap of 40 blank characters or more is written as its length, as it could push a command's end out of sight. So it is in the names of sessions too. An input of more than 300 parts is shown as its JSON.
 - The text of the agent is in the part that scrolls only. The title and the buttons have words of the page alone, in a font that a terminal's screen here does not have.
 - "Allow" is the lowest button. The ones between it and the part that scrolls (deny, always) only open a step, so a thumb that scrolls and slips allows nothing. On a phone on its side the buttons share one row, and "Allow" stands apart at its end.
@@ -57,7 +58,7 @@ When an agent's request is [held](permissions.md) in a session, a card with it s
 - When several requests wait in a session, the oldest is shown first and stays until it is over.
 - The card can be put away to see the screen. While a reason or an answer to a question is written, the reply field gives it its place.
 
-What is answered is what was shown. A request is sent to the page with a hash of its session, agent, tool, input, choices and questions, and the hash comes back with the answer. The server reads the request again just before it answers. If it is over or has another hash, the server answers nothing and the page says so. Answers are taken one after another, and the daemon takes one for a request ([Permission requests](permissions.md#while-a-request-is-held)). Whoever comes second, another phone or the desk, is told how it ended.
+What is answered is what was shown. A request is sent to the page with a hash of its session, agent, tool, folder, input, choices and questions, and the hash comes back with the answer. The server reads the request again just before it answers. If it is over or has another hash, the server answers nothing and the page says so. Answers are taken one after another, and the daemon takes one for a request ([Permission requests](permissions.md#while-a-request-is-held)). Whoever comes second, another phone or the desk, is told how it ended.
 
 ## Access
 

@@ -587,6 +587,7 @@ fn holds(s: &Served, of: u64, tool: &str, input: &Value, questions: Vec<Question
         input: input.to_string(),
         always: vec!["always allow Bash(make:*) (kept in session)".into()],
         questions,
+        cwd: Some("/work/a\u{202e}b".into()),
     };
     let mut hook = s.daemon.client();
     hook.send(Request::Permission { asked, for_ms: 60_000, again: None });
@@ -630,6 +631,7 @@ fn a_request_is_shown_whole_and_answered_once_whoever_is_first() {
     let (mut hook, id) = holds(&s, of, "Bash", &json!({ "command": long }), Vec::new());
     let ask = asked(&mut stream, id);
     assert_eq!((&ask["tool"], &ask["fields"]), (&json!("Bash"), &json!([{ "name": "command", "text": long, "json": false }])));
+    assert_eq!(ask["cwd"], "/work/a\u{202e}b", "the page writes out what is not seen");
     s.stream(&b, "").until("the list to say who asks", |m| m["type"] == "sessions" && m["changed"][0]["permissions"] == json!([id]));
 
     let answer = |device: &Device, body: Value| s.post("/api/answer", Some(device), &body);

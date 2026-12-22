@@ -1,6 +1,9 @@
 //! Where the daemon's socket is.
 
-use std::{io, path::PathBuf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 /// The socket clients attach to: this machine's daemon's ([`local_socket_path`]), or, when
 /// they attach to another machine's ([`crate::remote::VAR`]), its relay's beside it.
@@ -27,6 +30,27 @@ pub fn local_socket_path() -> PathBuf {
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state"));
     state.join("subline-terminal/sock")
+}
+
+/// `path` as a user reads it: `~` for the folder `home`. A name that only begins with a `~`
+/// is told apart from it.
+pub fn homely(path: &str, home: Option<&Path>) -> String {
+    let home = home.and_then(Path::to_str).map(|h| h.trim_end_matches(std::path::is_separator)).filter(|h| !h.is_empty());
+    match home.and_then(|h| path.strip_prefix(h)) {
+        Some("") => "~".into(),
+        Some(rest) if rest.starts_with(std::path::is_separator) => format!("~{rest}"),
+        _ if path.starts_with('~') => format!("./{path}"),
+        _ => path.into(),
+    }
+}
+
+/// The end of `text` in at most `most` characters: what is cut is at its beginning, and an
+/// ellipsis says so.
+pub fn ending(text: &str, most: usize) -> String {
+    match text.chars().count() {
+        n if n <= most => text.into(),
+        n => std::iter::once('…').chain(text.chars().skip(n - most.saturating_sub(1))).collect(),
+    }
 }
 
 /// The private hand-off between a captured image command and a local window.
@@ -66,7 +90,7 @@ pub fn picture_dir(id: crate::SessionId, create: bool) -> io::Result<PathBuf> {
 
 /// A local workbench holds a shared lock on a marker only while attached.
 /// The marker names a session number, never a source path.
-pub fn picture_child(dir: &std::path::Path) -> Option<crate::SessionId> {
+pub fn picture_child(dir: &Path) -> Option<crate::SessionId> {
     std::fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
         let name = entry.file_name();
         let id = name.to_str()?.strip_prefix("child-")?.split_once('-')?.0.parse().ok()?;
@@ -101,10 +125,31 @@ pub fn window_log() -> PathBuf {
 }
 
 /// The folder of the socket at `path`, made if missing, readable by its owner only.
-pub(crate) fn made(path: &std::path::Path) -> io::Result<PathBuf> {
+pub(crate) fn made(path: &Path) -> io::Result<PathBuf> {
     let dir = path.parent().ok_or_else(|| io::Error::other("socket path has no folder"))?.to_owned();
     std::fs::create_dir_all(&dir)?;
     #[cfg(unix)]
     std::fs::set_permissions(&dir, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700))?;
     Ok(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_home_folder_is_a_tilde_and_nothing_else_is() {
+        let told = |path, home: &str| homely(path, Some(Path::new(home)));
+        assert_eq!((told("/home/me", "/home/me"), told("/home/me/a b", "/home/me/")), ("~".into(), "~/a b".into()));
+        assert_eq!(told("/home/me2/a", "/home/me"), "/home/me2/a");
+        assert_eq!(told("/a", "/"), "/a");
+        assert_eq!(told("~/a", "/home/me"), "./~/a");
+        assert_eq!(homely("/home/me", None), "/home/me");
+    }
+
+    #[test]
+    fn a_long_text_keeps_its_end() {
+        assert_eq!(ending("/a/한글/b", 7), "/a/한글/b");
+        assert_eq!(ending("/a/한글/b", 5), "…한글/b");
+    }
 }
