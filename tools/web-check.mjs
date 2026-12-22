@@ -285,6 +285,22 @@ async function main() {
   await tab.do("Page.reload");
   await tab.until("the page in Korean", `document.querySelector("#send")?.textContent === "Enter" && document.documentElement.lang === "ko" && document.querySelector("#screen").textContent.includes("3. No")`);
   await tab.picture("small-korean");
+  // Connected again, until the sessions are told the page does not know which one a number is.
+  await tab.js(`(() => { const real = globalThis.fetch; globalThis.typed = 0; globalThis.fetch = (url, options) => {
+    if (url === "/api/input") globalThis.typed += 1;
+    if (!url.startsWith("/api/stream")) return real(url, options);
+    const hello = JSON.stringify({ type: "hello", now_ms: Date.now(), input: true, colors: null }) + "\\n";
+    return Promise.resolve(new Response(new ReadableStream({ start: (to) => { to.enqueue(new TextEncoder().encode(hello)); globalThis.greeted = true; options.signal.addEventListener("abort", () => to.error(new Error("aborted"))); } })));
+  }; globalThis.back = () => { globalThis.fetch = real; }; })()`);
+  await hide(true);
+  await hide(false);
+  await tab.until("the greeting", "globalThis.greeted === true");
+  await tab.js(`document.querySelector("#keys button").click()`);
+  await tab.until("why nothing is typed", `!document.querySelector("#trouble").hidden`);
+  check("nothing is typed before the sessions are known", (await tab.js("globalThis.typed")) === 0);
+  await tab.js("globalThis.back()");
+  await hide(true);
+  await hide(false);
   check(`nothing went wrong in the page: ${tab.problems.join("; ")}`, tab.problems.length === 0);
   execFileSync(join(bin, "subline-terminal"), ["serve", "revoke", "--all"], { env });
   await tab.until("the page of one not let in", `document.querySelector("#app").dataset.view === "start"`);

@@ -331,7 +331,10 @@ impl Server {
             (None, Some(text)) if !text.is_empty() && text.len() <= TEXT => {
                 // A control character is a key the text never meant, and without the Enter that
                 // sends it as one text a line's end is an Enter too.
-                if text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\t')) || (!enter && text.contains('\n')) {
+                if text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\t')) {
+                    return refused(StatusCode::BAD_REQUEST, "control");
+                }
+                if !enter && text.contains('\n') {
                     return refused(StatusCode::BAD_REQUEST, "text");
                 }
                 more(&["--file", "-"]);

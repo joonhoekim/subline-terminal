@@ -162,7 +162,6 @@ function out() {
 function take(message) {
   switch (message.type) {
     case "hello":
-      connected = true;
       retryIn = 500;
       $("link").hidden = true;
       behind = Date.now() - message.now_ms;
@@ -175,7 +174,14 @@ function take(message) {
     case "sessions":
       for (const s of message.changed) sessions.set(s.id, s);
       order = message.order;
-      for (const id of sessions.keys()) if (!order.includes(id)) sessions.delete(id);
+      for (const id of sessions.keys()) {
+        if (order.includes(id)) continue;
+        sessions.delete(id);
+        // A daemon started anew gives the number to another session.
+        drafts.delete(id);
+      }
+      // Only now does the page say which session is typed into.
+      connected = true;
       list();
       about();
       break;
@@ -399,8 +405,10 @@ function type(what) {
     if (response.ok) return true;
     if (response.status === 401) return out();
     const why = await response.json().catch(() => ({}));
+    if (response.status === 500) return trouble(words.unsure);
     if (why.refused === "draft") return trouble(words.draft, () => submit(true));
-    trouble(why.refused === "text" ? words.oneLine : why.said ? `${words.refused} ${why.said}` : words.refused);
+    const wrong = { text: words.oneLine, control: words.control }[why.refused];
+    trouble(wrong ?? (why.said ? `${words.refused} ${why.said}` : words.refused));
   };
   turn = turn.then(send, send);
   return turn;
