@@ -112,10 +112,10 @@ cargo build --release    # target/release
 nix build                # result (Linux)
 ```
 
-- `cargo build --release` builds the whole workspace. `subline-terminal` (the window and the commands) and `subline-terminald` (the daemon) appear in `target/release`, and both are needed. `subline-terminalw`, which appears with them, is the program that Windows' Start menu opens (on the other platforms it says so and ends).
-- `subline-terminal` looks for the daemon to start in this order: the program `SUBLINE_TERMINALD` points at, `subline-terminald` in the same folder as its own file, `subline-terminald` on `PATH`. So it is enough to put the two programs in the same folder.
+- `cargo build --release` builds the whole workspace. `subline-terminal` (the window and the commands) and `subline-terminald` (the daemon) appear in `target/release`, and both are needed. `subline-terminal-gateway` serves the phone's page ([`serve`](guide.md#seeing-the-sessions-from-a-phone-serve)), and without it only that command does not work. `subline-terminalw`, which appears with them, is the program that Windows' Start menu opens (on the other platforms it says so and ends).
+- `subline-terminal` looks for the daemon to start in this order: the program `SUBLINE_TERMINALD` points at, `subline-terminald` in the same folder as its own file, `subline-terminald` on `PATH`. So it is enough to put the two programs in the same folder. `subline-terminal-gateway` is looked for in that folder and on `PATH` too.
 - A built `subline-terminal` started as it is uses the same socket as the installed one. When a daemon of another build is running on that socket, it hot restarts that daemon into the daemon beside itself (when the daemon's protocol is newer it does not change it and says so. For Windows see [below](#windows)). To leave the installed daemon as it is, give another socket with `SUBLINE_TERMINAL_SOCKET` ([Guide](guide.md#files-and-environment-variables)).
-- `nix build` builds the flake's package ([NixOS](#nixos)). The two programs appear in `result/bin`, the desktop entry and the icon in `result/share`. It does not run the tests.
+- `nix build` builds the flake's package ([NixOS](#nixos)). The programs appear in `result/bin`, the desktop entry and the icon in `result/share`. It does not run the tests.
 - `nix develop` gives a shell that adds a bash with readline and the path of libGL (`LD_LIBRARY_PATH`) to that package's build inputs. Run `cargo build` and `cargo test` inside it.
 - The release profile is thin LTO. On Windows (MSVC) the C runtime is linked into the programs (`.cargo/config.toml`).
 - The packages needed to build on Linux are [below](#linux). The macOS app bundle and its signature are made by `tools/install.sh`.
@@ -196,7 +196,7 @@ tools/install.sh
 
 `tools/install.sh` builds release and installs the following (it calls `tools/linux-install.sh`).
 
-- `~/.local/bin/subline-terminal` and `~/.local/bin/subline-terminald` (`PREFIX` takes the place of `~/.local`). `~/.local/bin` must be on `PATH`.
+- `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald` and `~/.local/bin/subline-terminal-gateway` (`PREFIX` takes the place of `~/.local`). `~/.local/bin` must be on `PATH`.
 - `$XDG_DATA_HOME/applications/io.github.joonhoekim.SublineTerminal.desktop` and the icon (`$XDG_DATA_HOME/icons/hicolor/scalable/apps`). Without `XDG_DATA_HOME` it is `~/.local/share`.
 - The running daemon becomes the new version as [above](#the-running-daemon).
 
@@ -213,7 +213,7 @@ cargo install cargo-about --features cli    # makes the license notices that go 
 tools/package-linux.sh                      # target/subline-terminal-linux-ARCH-VERSION.tar.gz
 ```
 
-- The package is for the architecture of the machine that built it (x86_64, aarch64). It holds the two programs, `install.sh` (`tools/linux-install.sh`) and the `install-daemon.sh` and `install-names.sh` it reads, the desktop entry and the icon, `읽어보기.txt`, `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`.
+- The package is for the architecture of the machine that built it (x86_64, aarch64). It holds the three programs, `install.sh` (`tools/linux-install.sh`) and the `install-daemon.sh` and `install-names.sh` it reads, the desktop entry and the icon, `읽어보기.txt`, `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`.
 - The programs are built for glibc 2.35 whatever glibc the building machine has (`cargo zigbuild`). The distributions they run on are as [above](#linux-distributions-supported).
 - On the machine that received it, unpack it and run `bash install.sh` in that folder. What it installs and where are as for `tools/install.sh` above. It treats the running daemon as [above](#the-running-daemon), and `--end-sessions` is given as `bash install.sh --end-sessions`.
 - `tools/package-linux-test.sh PACKAGE` checks a package ([Testing](testing.md#releases)).
@@ -230,7 +230,7 @@ tools/install.sh
 What `tools/install.sh` does:
 
 - It builds release, makes `subline-terminal.app` and puts it in `~/Applications` (`APPS` changes it). It places the new app beside the old one and renames it into place, so it does not overwrite the running app.
-- It links `~/.local/bin/subline-terminal` and `~/.local/bin/subline-terminald` to the ones inside the app (`PREFIX` takes the place of `~/.local`). When this folder is not on `PATH` it says so.
+- It links `~/.local/bin/subline-terminal`, `~/.local/bin/subline-terminald` and `~/.local/bin/subline-terminal-gateway` to the ones inside the app (`PREFIX` takes the place of `~/.local`). When this folder is not on `PATH` it says so.
 - The running daemon becomes the new version as [above](#the-running-daemon). When it is a daemon that cannot hand its sessions over, neither the app nor the links are changed.
 - `codesign`, `lipo`, `sips`, `iconutil`, `qlmanage` and the linker are those of macOS and the Xcode Command Line Tools.
 
@@ -279,7 +279,7 @@ tools/install.sh
 
 What `tools/install.sh` does (it calls `tools/windows-install.ps1`):
 
-- It builds release and puts `subline-terminal.exe`, `subline-terminalw.exe` and `subline-terminald.exe` in `%LOCALAPPDATA%\Programs\subline-terminal` (`PREFIX` changes it). A program already in that place is renamed to `.old` (a running program cannot be overwritten), and the next installation deletes it.
+- It builds release and puts `subline-terminal.exe`, `subline-terminalw.exe`, `subline-terminald.exe` and `subline-terminal-gateway.exe` in `%LOCALAPPDATA%\Programs\subline-terminal` (`PREFIX` changes it). A program already in that place is renamed to `.old` (a running program cannot be overwritten), and the next installation deletes it.
 - It adds that folder to the user's `PATH` (seen from the next shell opened. Entries such as `%USERPROFILE%` are left as they are), and makes `subline-terminal` in the Start menu.
 - It asks what the running daemon is, as [above](#the-running-daemon). Windows has no hot restart ([Windows](design/windows.md#hot-restart)), so even a daemon that can hand its sessions over changes to the new version only when no session is running. When sessions are running and the protocol is the same, the old daemon is used as it is and the new daemon starts after those sessions end. When the protocol differs, it tells which sessions to end in a line that begins with `installed, but` and ends with 4.
 

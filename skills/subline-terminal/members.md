@@ -139,6 +139,13 @@ subline-terminal capture NAME1 -n 40         # what it asks, and the answers it 
 mark=$(subline-terminal send NAME1 $'\r' --mark)   # the key its screen asks for: here Enter
 ```
 
+When `subline-terminal permissions` lists the member's request, answer by its number instead of typing keys:
+
+```sh
+subline-terminal permissions                   # each request's number, its whole input, its choices
+subline-terminal answer 12 allow               # or: deny "use make", choose Blue
+```
+
 - Read what is asked before every answer: the next one may be another. Answer only members you started.
 - Accept what the work you gave it needs, this once rather than from now on.
 - Refuse what goes against your instructions or the brief, and say what to do instead.
@@ -148,10 +155,12 @@ mark=$(subline-terminal send NAME1 $'\r' --mark)   # the key its screen asks for
 
 ```sh
 mark=$(subline-terminal send NAME1 "Read $PWD/briefs/next.md and do it." --enter --mark)
-subline-terminal wait NAME1 --for any --since "$mark" --timeout 20s   # 124: not taken. Look with capture before sending again
+subline-terminal wait NAME1 --taken --since "$mark" --timeout 20s     # 124: not taken. Look with capture before sending again
 subline-terminal wait NAME1 --since "$mark" --timeout 60m
 ```
 
+- `wait --taken` goes by the member's hook. When it says `cannot be confirmed`, no hook tells what that program takes: look with `capture`. Slash commands such as `/compact` mostly do not show as taken.
+- When `send` said `typed-busy`, the next `done` may be of the work before.
 - Give a brief by its path: the member can read it again after `/compact` or a change.
 - When its CLI supports `/compact` and the conversation has grown long, send `/compact` first and wait for it.
 - When the user changes what is asked, write it in a file and send each member its path, but not to one that is `waiting`. The `done` that follows may be of the earlier work: look at the report.

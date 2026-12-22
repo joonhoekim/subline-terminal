@@ -627,6 +627,12 @@ pub(crate) const KNOBS: &[Knob] = &[
         "",
         "What send --enter does about text the user has typed into a session and not sent: keep, Claude Code puts it aside and brings it back, and with another program send waits until it is sent or cleared, a minute at most; ignore, the message is typed after it and sent with it",
     ),
+    knob(
+        "agents.hold_permissions",
+        field!(Bool: hold_permissions),
+        "",
+        "A permission or a question an agent stops at can also be answered from elsewhere, with subline-terminal answer: its hook holds the request for up to 9.5 minutes, the agent's own prompt works meanwhile, and the first answer counts. Claude Code and OpenCode 2, with their hook set. Any program of yours that reaches the daemon can answer",
+    ),
     knob("window.padding", field!(Number 0.0, 64.0, 1.0: padding), "px", "Padding on all four sides of each pane, in logical pixels"),
     knob(
         "window.opacity",
@@ -730,6 +736,7 @@ pub struct Config {
     pub(crate) open_file: String,
     pub(crate) answers: Answers,
     pub(crate) drafts: Drafts,
+    pub(crate) hold_permissions: bool,
 }
 
 impl Default for Config {
@@ -801,6 +808,7 @@ impl Default for Config {
             open_file: String::new(),
             answers: Answers::Agent,
             drafts: Drafts::Keep,
+            hold_permissions: false,
         }
     }
 }
@@ -866,7 +874,7 @@ pub(crate) fn hex_bytes(s: &str) -> Option<[u8; 3]> {
 }
 
 /// Three bytes as `#rrggbb`.
-pub(crate) fn hex_text([r, g, b]: [u8; 3]) -> String {
+pub fn hex_text([r, g, b]: [u8; 3]) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
@@ -930,6 +938,11 @@ impl Config {
         }
     }
 
+    /// The colours a window has in the OS's `appearance`.
+    pub fn colors_in(appearance: Appearance) -> subline_terminal_proto::Colors {
+        Self::load_in(appearance).0.palette.colors()
+    }
+
     pub fn parse(text: &str) -> (Self, Vec<String>) {
         Self::parse_in(text, Appearance::Unknown)
     }
@@ -962,6 +975,11 @@ impl Config {
     /// What a session an agent started waits at is left to the user.
     pub fn user_answers(&self) -> bool {
         self.answers == Answers::User
+    }
+
+    /// Whether an agent's hook holds a permission for an answer from elsewhere.
+    pub fn holds_permissions(&self) -> bool {
+        self.hold_permissions
     }
 
     /// `send --enter` leaves the user's draft as it was.

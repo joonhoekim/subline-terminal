@@ -89,6 +89,7 @@ Source: "{#BinDir}\subline-terminal.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BinDir}\subline-terminal.exe"; DestDir: "{app}"; DestName: "slt.exe"; Flags: ignoreversion; Tasks: shortname
 Source: "{#BinDir}\subline-terminalw.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BinDir}\subline-terminald.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinDir}\subline-terminal-gateway.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 #ifdef Notices
 Source: "{#Notices}"; DestDir: "{app}"; DestName: "THIRD-PARTY-NOTICES.txt"; Flags: ignoreversion
@@ -134,7 +135,7 @@ begin
   SetArrayLength(Result, 0);
   Query := 'SELECT ProcessId, ExecutablePath FROM Win32_Process WHERE Name = ''subline-terminald.exe''';
   if not DaemonOnly then
-    Query := Query + ' OR Name = ''subline-terminal.exe'' OR Name = ''subline-terminalw.exe'' OR Name = ''slt.exe''';
+    Query := Query + ' OR Name = ''subline-terminal.exe'' OR Name = ''subline-terminalw.exe'' OR Name = ''slt.exe'' OR Name = ''subline-terminal-gateway.exe''';
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Wmi := Locator.ConnectServer('.', 'root\CIMV2');
@@ -181,6 +182,7 @@ begin
   MoveAside(Dir, 'subline-terminal');
   MoveAside(Dir, 'subline-terminalw');
   MoveAside(Dir, 'subline-terminald');
+  MoveAside(Dir, 'subline-terminal-gateway');
   MoveAside(Dir, 'slt');
 end;
 

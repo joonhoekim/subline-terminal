@@ -24,6 +24,7 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 | `crates/surface` | — (package `subline-terminal-surface`) | Interaction with a terminal screen independent of the window and renderer. Keys and paste (`keys.rs`), mouse reports and wheel routing (`mouse.rs`), selection and copy (`selection.rs`), scroll motion, history and vertical scrollbar geometry (`scroll.rs`), picture cell coordinates (`picture.rs`), glyph clusters and shaping (`glyphs.rs`, `font.rs`), palette (`palette.rs`), cell shapes and decorations (`boxes.rs`, `decoration.rs`) |
 | `crates/core` | — (package `subline-terminal-core`) | The core that does not depend on a window. A library that uses no crate of a window system or of the OS. The table below |
 | `crates/terminal` | `subline-terminal`, on Windows `subline-terminalw` | The binary. `main.rs` only reads the command line and passes it on. The commands that open no window are in `cli/`, each platform's window in `platform/`. The table below |
+| `crates/gateway` | `subline-terminal-gateway` | The page in a phone's browser (`serve`, [the design](docs/design/web.md)). It reaches the sessions by running `subline-terminal`'s commands, and does not use the daemon's protocol. The server (`server.rs`), the checks of a request (`access.rs`), the devices and links (`store.rs`), running the commands (`terminal.rs`), the page (`page/`) |
 | `crates/testkit` | — | What the tests share: waiting until a state is reached, temporary folders, installing a new version, a daemon for each test and its client (`daemon::{Daemon, Client}`), a stub daemon that passes for a daemon of another protocol (`stub_daemon`, the example `stub-daemon`) |
 
 `crates/daemon`:
@@ -34,7 +35,7 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 | The PTY, the loop that reads the PTY into `alacritty_terminal::Term` | `pty.rs`, on Windows `pty_windows.rs`, `event_loop.rs` |
 | Recognising in the output what the parser drops (notifications, status, prompts), the answers to queries, pictures | `output.rs`, `scan.rs`, `answers.rs`, `pictures/` |
 | Cutting the screen, reading lines as text (prompts, the command history, the last lines), a client attached by bytes | `screen.rs`, `text.rs`, `tap.rs` |
-| Clients and sessions, what requests and events do to them, starting beside and asking a window for its layout, the layouts of closed windows | `daemon/`, `server.rs`, `layouts.rs` |
+| Clients and sessions, what requests and events do to them, starting beside and asking a window for its layout, the layouts of closed windows, the locks and the permission requests clients hold | `daemon/`, `server.rs`, `layouts.rs`, `locks.rs`, `permissions.rs` |
 | Hot restart: the format of the state handed over and the exec, the bytes that draw a terminal again | `hot_restart/`, `daemon/hot_restart.rs`, `dump.rs` |
 | The daemon tests (one file for each topic, what they share in `helpers.rs`) | `tests/sessions/` |
 
@@ -56,7 +57,7 @@ When the user says `slt`, they mean `subline-terminal`. Use `subline-terminal` i
 
 | What it does | Where |
 | --- | --- |
-| The commands that open no window: making, reading and ending sessions, status (`ls --json`, `status`, `say`, `peers`, `wait`), agent handover notes (`msg`), `hook claude`, `skill`, `config`, `prompt`, tmux compatibility, `attach --here`, starting beside, `layout`, `remote` (another machine's daemon through ssh) | `cli/` |
+| The commands that open no window: making, reading and ending sessions, status (`ls --json`, `status`, `say`, `peers`, `wait`), answering agents' permission requests (`permissions`, `answer`), agent handover notes (`msg`), `hook`, `skill`, `config`, `prompt`, tmux compatibility, `attach --here`, starting beside, `layout`, `remote` (another machine's daemon through ssh) | `cli/` |
 | The Wayland window (smithay-client-toolkit), GLES, text-input-v3, the clipboard, pointer shapes, the touchpad's pinch, fractional scale, notifications (D-Bus, `zbus`), opening a link in the desktop's app | `platform/linux/` |
 | The AppKit window (objc2, many windows in one process), Metal, the input method client, the menu bar, notifications | `platform/macos/` |
 | A terminal view in another macOS host and its local daemon connection | `lib.rs`, `platform/macos/{embedded,local}.rs` |

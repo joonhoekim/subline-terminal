@@ -37,7 +37,7 @@ impl Daemon {
 
     /// The thread that does what falls due looks again at when that is.
     pub(super) fn wake(&self) {
-        let _ = self.events.send(Message::Wake);
+        let _ = self.events.send(Message::Due);
     }
 
     /// The states that lasted are told: how long until the next, when one is still to settle.

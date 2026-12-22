@@ -15,6 +15,7 @@ mod ids;
 mod layouts;
 mod locks;
 mod output;
+mod permissions;
 mod pictures;
 mod program;
 #[cfg_attr(windows, path = "pty_windows.rs")]

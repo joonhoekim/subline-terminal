@@ -22,7 +22,7 @@ name="subline-terminal-windows-$version"
 work=$(mktemp -d)
 mkdir "$work/$name"
 "$root/tools/notices.sh" "$work/$name/THIRD-PARTY-NOTICES.txt" x86_64-pc-windows-msvc
-for exe in subline-terminal subline-terminalw subline-terminald; do cp "$root/target/release/$exe.exe" "$work/$name/"; done
+for exe in subline-terminal subline-terminalw subline-terminald subline-terminal-gateway; do cp "$root/target/release/$exe.exe" "$work/$name/"; done
 cp "$root/tools/windows-install.ps1" "$work/$name/install.ps1"
 cp "$root/LICENSE" "$work/$name/LICENSE.txt"
 # With the mark of UTF-8, which Notepad before 1903 needs.

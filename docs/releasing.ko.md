@@ -6,7 +6,7 @@
 
 ## 버전
 
-버전은 semantic versioning의 `MAJOR.MINOR.PATCH`다. workspace의 `Cargo.toml`에 하나만 있고, 두 프로그램과 패키지가 모두 그 버전이다.
+버전은 semantic versioning의 `MAJOR.MINOR.PATCH`다. workspace의 `Cargo.toml`에 하나만 있고, 프로그램들과 패키지가 모두 그 버전이다.
 
 | 자리 | 올리는 때 |
 | --- | --- |

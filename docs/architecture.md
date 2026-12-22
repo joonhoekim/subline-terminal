@@ -12,15 +12,18 @@ graph LR
   surface["subline-terminal-surface (crates/surface)"]
   core["subline-terminal-core (crates/core)"]
   daemon["subline-terminald (crates/daemon)"]
+  gateway["subline-terminal-gateway (crates/gateway)"]
   proto["subline-terminal-proto (crates/proto)"]
   terminal --> core --> proto
   core --> surface --> proto
   terminal --> proto
   daemon --> proto
+  gateway --> proto
 ```
 
 - `crates/proto` holds only what the daemon and a client must agree on. The daemon and the window know nothing of each other and share this crate only.
 - `crates/daemon` is the program that owns the sessions. It does not depend on the core: it runs without a window, and is not built again when the window's code changes.
+- `crates/gateway` is the program that serves the page for a phone's browser. Of `crates/proto` it uses only the socket path and the names of the environment variables, and it reaches the sessions with `subline-terminal`'s commands ([The page in a phone's browser](design/web.md)).
 - `crates/surface` decides how input reaches a program, how selection and copy work, how the viewport follows new output and scroll gestures, and where picture cells lie on a terminal screen. It shapes text and provides colour emoji pixels. It resolves cell colours and selection contrast and supplies geometry for box drawing, block elements, Powerline and text decorations. A host translates events into keys and cell coordinates and handles focus, sockets, the clipboard and drawing. Other hosts use the same rules without creating a whole window.
 - `crates/core` is the state of one window and its frame. It uses no crate of a window system or of the OS, so it is tested without a window and the three platforms behave alike. The commands that open no window also take from it the settings, the built-in prompt, the rules for guessing a session's status and the rules for what a window opens with.
 - `crates/terminal` is the binary. It reads the command line and passes it to a command that opens no window (`cli/`) or to that platform's window (`platform/`).
@@ -90,6 +93,7 @@ A message is postcard with its length in front, and there are two enums: request
 | Adding something the window must do | `Effect` in `crates/core/src/view/effect.rs`, and the places where the three platforms' windows take an `Effect` |
 | Handover notes that outlive sessions | `crates/terminal/src/cli/msg.rs`. Each job uses a local directory without the daemon |
 | Adding a request or a notice | The messages of `crates/proto` (added at the end of the enum, and `VERSION` raised), the daemon's `daemon/requests/`, the sending side (`crates/core/src/view/` or `crates/terminal/src/cli/`) |
+| Changing the phone's page | The HTML, CSS and JavaScript in `crates/gateway/src/page/`. What is sent to the page is in `changes.rs` (which picks only what changed) and `server.rs`, what the commands print in `crates/terminal/src/cli/` (`screen.rs`, `list.rs`) |
 | Recognising something in a program's output | `crates/daemon/src/scan.rs` (what the parser drops) and `answers.rs` (the answers to queries); what it does to `Daemon` is in `daemon/events.rs` |
 | Drawing something on the screen | `crates/core/src/view/draw.rs` (the steps of a frame) and `crates/core/src/scene/` |
 | Testing the window's behaviour | `crates/core/src/view/tests/` ([Testing](testing.md#layers)) |

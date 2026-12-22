@@ -69,6 +69,7 @@ What is not there for each topic is in that topic's document.
 - [Between the daemon and the terminal](design/protocol.md): the channel that hands interpreted state over, versions, sending the screen, reading without attaching
 - [passthrough attach](design/attach-here.md): attaching inside another terminal (`attach --here`)
 - [Locks on shared resources](design/locks.md): `lock` and `locks`, who holds and who waits, when a lock is let go, through a hot restart
+- [Answering an agent's permission requests from elsewhere](design/permissions.md): `permissions` and `answer`, which agents hold a request, when it is over, who can answer
 
 **The window**
 
@@ -93,9 +94,10 @@ What is not there for each topic is in that topic's document.
 
 - [What programs expect and ask](design/programs.md): the kitty keyboard, colours, the clipboard, notifications, queries, progress
 - [Shell integration](design/shell-integration.md): prompt marks, a command's result, the built-in prompt, telling when a command ends, remote shells
-- [Session status](design/status.md): told status and guessed status, OSC 7501, `status`, `peers`, `wait` and `say`, the Claude Code hook
+- [Session status](design/status.md): told status and guessed status, OSC 7501, `status`, `peers`, `wait` and `say`, the hooks of Claude Code, Codex, Gemini CLI and OpenCode
 - [What an agent is given](design/agents.md): the skill that teaches an agent the commands, how it is installed, what is for one agent alone
 - [Working with Orca](design/orca.md): the roles of Orca and subline-terminal, sessions an Orca agent starts, seeing Orca, the harness and orchestration, proposals and open questions
+- [The page in a phone's browser](design/web.md): the page of `serve`, how it reaches the sessions, letting a device in and what it may do, what is checked of a request and the limits, the threat model
 - [Sessions on another machine](design/remote.md): what works now, the way `remote` attaches to another machine's daemon through ssh (the relay and `proxy`), what a client in remote mode does not do
 
 **Platforms**

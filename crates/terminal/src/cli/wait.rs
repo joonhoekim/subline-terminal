@@ -1,4 +1,5 @@
-//! `wait`: until one of the sessions named, or all of them, come to a state asked for.
+//! `wait`: until one of the sessions named, or all of them, come to a state asked for; and
+//! `wait NAME --taken`: until its program took what was typed.
 
 use std::{io::Write, time::Duration};
 
@@ -152,6 +153,92 @@ fn wait_asked(words: &[&str], now: u64) -> Result<Wait> {
     })
 }
 
+/// How long a program no hook has told of yet is given to be told of: Codex starts its hooks
+/// only with the first prompt.
+const TOLD_WITHIN: Duration = Duration::from_secs(5);
+
+/// `wait NAME --taken --since MARK [--timeout DUR]`.
+#[derive(Debug, PartialEq)]
+struct Taken<'a> {
+    name: &'a str,
+    since: u64,
+    timeout: Option<Duration>,
+}
+
+/// The words of a wait for a prompt taken; none when they ask for a state.
+fn taken_asked<'a>(words: &'a [&'a str]) -> Option<Result<Taken<'a>>> {
+    let [name, rest @ ..] = words else { return None };
+    if name.starts_with("--") || !words.contains(&"--taken") {
+        return None;
+    }
+    const SPEC: &[Opt] = &[Opt::flag(&["--taken"]), Opt::value(&["--since"]), Opt::value(&["--timeout"])];
+    const FORM: &str = "wait NAME --taken --since MARK [--timeout 1m], of one session and with nothing else";
+    let Some(o) = options(rest, SPEC).filter(|o| o.rest.is_empty() && o.has("--since")) else { return Some(super::usage(FORM)) };
+    let since = o.value("--since").unwrap_or_default();
+    let Ok(since) = since.parse() else { return Some(super::usage(format!("not a mark: {since} (what `send --mark` printed)"))) };
+    let timeout = match o.value("--timeout").map(|t| duration(t).ok_or(t)) {
+        Some(Err(t)) => return Some(super::usage(format!("not a time: {t} (20m, 90s, 9m30s, 2h)"))),
+        given => given.and_then(std::result::Result::ok),
+    };
+    Some(Ok(Taken { name, since, timeout }))
+}
+
+/// Whether the program of `s` took a prompt at `since` or later: that it cannot is the error,
+/// and so is that nothing tells once it is `late` to begin to.
+fn taken(s: &SessionInfo, since: u64, late: bool) -> Result<bool> {
+    match s.taken_ms {
+        Some(at) if at >= since => Ok(true),
+        _ if s.ended.is_some() => Err(format!("{} ended, and is not known to have taken it", s.name).into()),
+        None if late => {
+            let program = s.program.as_deref().unwrap_or("the shell");
+            Err(format!("cannot be confirmed: no hook tells what {program} in {} takes (hook NAME --check)", s.name).into())
+        }
+        _ => Ok(false),
+    }
+}
+
+/// Waits until the program took what was typed at the mark: its line with `taken`, and 0.
+fn wait_taken(asked: &Taken) -> Result<i32> {
+    let start = std::time::Instant::now();
+    let names = [asked.name.to_owned()];
+    let mut known = Vec::new();
+    let over = each_list(Duration::from_millis(200), |list| {
+        if let Some(list) = list {
+            follow(&mut known, &names, &list)?;
+        }
+        let Some(s) = known.first() else { return Ok(None) };
+        let late = asked.timeout.is_some_and(|t| start.elapsed() >= t);
+        if taken(s, asked.since, late || start.elapsed() >= TOLD_WITHIN)? {
+            let _ = writeln!(std::io::stdout(), "{}\ttaken\t", s.name);
+            return Ok(Some(0));
+        }
+        Ok(late.then_some(TIMED_OUT))
+    })?;
+    Ok(over)
+}
+
+/// Gives `each` every list of the sessions as it comes, and nothing when none came for
+/// `apart`, until it returns something.
+fn each_list<T>(apart: Duration, mut each: impl FnMut(Option<Vec<SessionInfo>>) -> Result<Option<T>>) -> Result<T> {
+    let (lists, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // Until the wait is over and no longer hears.
+        if subscribe(|list| lists.send(Some(list)).err()).is_none() {
+            let _ = lists.send(None);
+        }
+    });
+    loop {
+        let list = match heard.recv_timeout(apart) {
+            Ok(Some(list)) => Some(list),
+            Ok(None) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("no daemon".into()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+        };
+        if let Some(t) = each(list)? {
+            return Ok(t);
+        }
+    }
+}
+
 /// The code `wait --exit-code` ends with: that of the first of `sessions` whose program ended,
 /// 1 when it gave none (it was killed or replaced); 0 when none ended.
 fn exit_code(sessions: &[&SessionInfo]) -> i32 {
@@ -163,21 +250,15 @@ fn exit_code(sessions: &[&SessionInfo]) -> i32 {
 /// `--exit-code` [`exit_code`]; [`TIMED_OUT`] when the time runs out first, for which only
 /// `--all` prints them. A guess that only the clock changes is looked at again each second.
 pub fn wait(words: &[&str]) -> Result<i32> {
+    if let Some(asked) = taken_asked(words) {
+        return wait_taken(&asked?);
+    }
     let Wait { names, waiter, timeout, exit_code: exits } = wait_asked(words, now_ms())?;
     let until = timeout.map(|t| std::time::Instant::now() + t);
-    let (lists, heard) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        // Until the wait is over and no longer hears.
-        if subscribe(|list| lists.send(Some(list)).err()).is_none() {
-            let _ = lists.send(None);
-        }
-    });
     let mut known = Vec::new();
-    loop {
-        match heard.recv_timeout(Duration::from_secs(1)) {
-            Ok(Some(list)) => follow(&mut known, &names, &list)?,
-            Ok(None) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("no daemon".into()),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+    each_list(Duration::from_secs(1), |list| {
+        if let Some(list) = list {
+            follow(&mut known, &names, &list)?;
         }
         let now = now_ms();
         let over = !known.is_empty() && waiter.over(&known, now);
@@ -192,23 +273,45 @@ pub fn wait(words: &[&str]) -> Result<i32> {
                 told.iter().for_each(|s| super::read(&mut daemon, proto::Target::Id(s.id)));
             }
         }
-        if over {
-            return Ok(if exits { exit_code(&told) } else { 0 });
-        }
-        if late {
-            return Ok(TIMED_OUT);
-        }
-    }
+        Ok(match () {
+            () if over => Some(if exits { exit_code(&told) } else { 0 }),
+            () if late => Some(TIMED_OUT),
+            () => None,
+        })
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use crate::cli::fixtures::*;
     use proto::Status;
     use subline_terminal_core::activity::activity;
+
+    #[test]
+    fn a_wait_for_a_prompt_taken_is_asked_of_one_session_from_a_mark() {
+        let asked = |words: &[&str]| taken_asked(words).map(|t| t.map(|t| (t.name.to_owned(), t.since, t.timeout)).map_err(|e| e.to_string()));
+        assert_eq!(asked(&["w", "--taken", "--since", "12", "--timeout", "1m"]), Some(Ok(("w".into(), 12, Some(Duration::from_secs(60))))));
+        assert_eq!(asked(&["w", "--since", "12"]), None, "a wait for a state");
+        for wrong in [&["w", "--taken"][..], &["w", "x", "--taken", "--since", "1"], &["w", "--taken", "--since", "1", "--for", "done"]] {
+            assert!(asked(wrong).unwrap().is_err(), "{wrong:?}");
+        }
+        assert!(asked(&["w", "--taken", "--since", "soon"]).unwrap().unwrap_err().contains("not a mark"));
+    }
+
+    #[test]
+    fn a_prompt_is_taken_when_a_hook_told_of_one_since_and_not_guessed_without_a_hook() {
+        let at = |taken_ms| SessionInfo { taken_ms, ..session(1, Path::new("/"), Some("claude"), None) };
+        assert!(taken(&at(Some(10)), 10, true).unwrap());
+        assert!(!taken(&at(Some(9)), 10, true).unwrap(), "the prompt before");
+        assert!(!taken(&at(None), 10, false).unwrap(), "its hook may yet tell");
+        assert!(taken(&at(None), 10, true).unwrap_err().to_string().starts_with("cannot be confirmed"));
+        let ended = |taken_ms| SessionInfo { ended: Some(Exit { code: Some(0) }), ..at(taken_ms) };
+        assert!(taken(&ended(Some(9)), 10, false).unwrap_err().to_string().contains("ended"));
+        assert!(taken(&ended(Some(11)), 10, false).unwrap(), "it took it first");
+    }
 
     #[test]
     fn a_wait_is_asked_of_several_sessions_for_states_and_from_a_time() {

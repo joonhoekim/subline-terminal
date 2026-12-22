@@ -59,6 +59,10 @@ impl Daemon {
             Request::Session(target, act) => self.act(client, target, act),
             Request::Lock { name, token, session, pid, command } => self.lock(client, name, token, session, pid, command),
             Request::Locks => self.list_locks(client),
+            Request::Permission { asked, for_ms, again } => self.permission(client, asked, for_ms, again),
+            Request::Permissions { watch } => self.list_permissions(client, watch),
+            Request::Answer { id, decision, from } => self.answer_permission(client, id, decision, from),
+            Request::PermissionsOver { session, only } => self.agent_went_on(session, only),
             Request::Notifies => self.notifies(client),
             Request::Push { title, text, from } => self.push(client, &title, &text, from),
             Request::Present(here) => self.present(client, here),
@@ -72,7 +76,7 @@ impl Daemon {
         }
     }
 
-    fn no_session(&self, client: ClientId, which: impl std::fmt::Display) {
+    pub(super) fn no_session(&self, client: ClientId, which: impl std::fmt::Display) {
         self.reply(client, Notice::Error(format!("no session {which}")));
     }
 

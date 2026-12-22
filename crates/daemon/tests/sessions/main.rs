@@ -20,6 +20,7 @@ mod lifecycle;
 mod list;
 mod locks;
 mod messages;
+mod permissions;
 mod pictures;
 #[cfg(unix)]
 mod prompts;

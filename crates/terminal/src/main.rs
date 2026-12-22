@@ -60,13 +60,19 @@ Sessions
                                               prints their names
   rename NAME NEW                             names a session NEW; a name taken is refused
   names [COUNT]                               COUNT names that no session has, 1 when not given
-  send NAME (TEXT | --file PATH) [--enter [--now]] [--mark] [--wait [500ms]] [--timeout 1m]
+  send NAME (TEXT | --file PATH) [--enter [--now | --no-wait]] [--mark] [--wait [500ms]]
+      [--timeout 1m]
                                               types TEXT, or the file's text (- for stdin), into a
                                               session; --enter types Enter after it and tells on
                                               stderr what it found, --mark prints the time for
                                               wait --since, --now does not heed what the user is
-                                              typing
+                                              typing, --no-wait ends with 3 at once when that is
+                                              in the way
+  send NAME --key KEY                         a key: enter, esc, tab, shift-tab, up, down, left,
+                                              right or ctrl-c
   capture NAME [-n LINES] [--rows]            a session's text by lines, or by the screen's rows
+  capture NAME --json [-n ROWS] [--watch]     its last rows with their colors as JSON; --watch
+                                              prints them again whenever they change
   history NAME                                the commands typed in a session
   exec NAME -- COMMAND...                     runs a line in a session and ends as it did
   wait NAME... [--all] [--for STATE,...] [--next | --since MARK] [--timeout 20m] [--exit-code]
@@ -78,6 +84,9 @@ Sessions
                                               wait, fail or end; prints every one, also when
                                               the time runs out (then it ends with 124);
                                               --exit-code ends as the first ended program did
+  wait NAME --taken --since MARK [--timeout 1m]
+                                              waits until its program took the text sent at MARK;
+                                              an error when no hook tells what it takes
   events                                      a line of JSON for each session made, renamed,
                                               respawned, ended or gone, each change of status
                                               and each message between sessions, until stopped
@@ -114,8 +123,17 @@ The session a command runs in
   status clear                                takes that back
   say [TEXT...]                               the session's last line in the sidebar
   peers [--changed | --json]                  the other sessions in the same git work tree
-  hook claude                                 Claude Code's hook: tells the session's status
-  hook claude --check                         whether Claude Code's settings call it at every event
+  permissions [--json]                        what agents wait for that `answer` can answer
+                                              (with agents.hold_permissions on)
+  permissions --watch                         a line of JSON for each now, and as they come and go
+  answer ID allow                             answers request ID of `permissions`, once
+  answer ID always [N]                        allows it with the agent's own lasting choice N
+  answer ID deny [REASON]                     refuses it, telling the agent why
+  answer ID choose ANSWER...                  answers its questions, one ANSWER each: an option,
+                                              other words, or a JSON array of several options
+  hook claude|codex|gemini|opencode           the agent's hook: tells the session's status
+  hook claude|codex|gemini|opencode --config  prints what connects it, and where that goes
+  hook claude|codex|gemini|opencode --check   whether the agent's settings have that
 
 Another machine
   remote HOST [COMMAND...]                    COMMAND, or a window when none is given, on the
@@ -124,6 +142,21 @@ Another machine
                                               which remote starts
   proxy                                       the other machine's end of a connection: joins
                                               standard input and output to the daemon
+
+A phone's browser
+  serve [--input] [--listen ADDRESS[:PORT]] [--origin URL]...
+                                              a page with the sessions, on 127.0.0.1:7780 until it
+                                              is stopped; prints a link and its QR code that let one
+                                              device in. Devices read; --input lets them type too.
+                                              To reach it from a phone, carry the port over ssh
+                                              (ssh -L 7780:127.0.0.1:7780 HOST), or have a private
+                                              network serve it with TLS (a VPN's own HTTPS proxy)
+                                              and name that address with --origin https://NAME.
+                                              --listen on a private network's address goes without
+                                              TLS: only where the network itself encrypts
+  serve pair [--read-only]                    another link, for one more device
+  serve devices                               the devices let in
+  serve revoke (NUMBER | --all)               a device no longer let in, at once
 
 The daemon
   daemon restart                              the daemon running becomes the one installed, its
@@ -144,6 +177,7 @@ Settings and shells
   config schema                               every setting: what it is, its kind, its default
   config get KEY                              a setting's value, its default when not set
   config check [FILE]                         the warnings of a settings file
+  config colors                               the colors in light and in dark mode, as JSON
   prompt [--status N] [--duration MS]         the built-in prompt, for a shell's PS1
   prompt --demo [NAME...]                     the prompt themes, drawn
   shell-integration bash|powershell|ssh       the script a shell takes the integration from
@@ -320,6 +354,7 @@ fn main() {
         },
         ["image", path] if !path.starts_with('-') || *path == "-" => cli::image::run(path).map(done),
         ["msg", rest @ ..] => cli::msg::run(rest).map(done),
+        ["serve", rest @ ..] => cli::serve::run(rest),
         ["self"] => list::own().map(done),
         ["status", words @ ..] => status::status(words).map(done),
         ["say", words @ ..] => status::say(words).map(done),
@@ -338,15 +373,25 @@ fn main() {
             Some(o) => cli::lock::locks(o.has("--json")).map(done),
             None => usage(&words),
         },
+        ["permissions", rest @ ..] => match options(rest, &[Opt::flag(&["--json"]), Opt::flag(&["--watch"])]).filter(|o| o.rest.is_empty()) {
+            Some(o) if o.has("--watch") => cli::permissions::watch(),
+            Some(o) => cli::permissions::list(o.has("--json")).map(done),
+            None => usage(&words),
+        },
+        ["answer", id, rest @ ..] => cli::permissions::answer(id, rest).map(done),
         #[cfg(unix)]
         ["claude", args @ ..] => cli::tmux::claude(args).map(done),
         #[cfg(not(unix))]
         ["claude", ..] => Err("subline-terminal claude is for macOS and Linux: on Windows, run claude in a session and its teammates in-process".into()),
-        ["hook", "claude"] => {
-            hook::run();
-            Ok(0)
-        }
-        ["hook", "claude", "--check"] => hook::check(),
+        ["hook", agent, rest @ ..] => match (hook::Agent::named(agent), rest) {
+            (Some(agent), []) => {
+                hook::run(agent);
+                Ok(0)
+            }
+            (Some(agent), ["--config"]) => hook::setup::config(agent),
+            (Some(agent), ["--check"]) => hook::setup::check(agent),
+            _ => usage(&words),
+        },
         ["kill", rest @ ..] if rest.first() == Some(&"--tree") => match options(rest, &[Opt::value(&["--tree"])]).filter(|o| o.rest.is_empty()) {
             Some(o) => sessions::kill_tree(o.value("--tree").unwrap_or_default()).map(done),
             None => usage(&words),
@@ -358,6 +403,7 @@ fn main() {
             Ok(count) if count > 0 => cli::names::print_names(count).map(done),
             _ => usage(&words),
         },
+        ["send", name, "--key", key] => sessions::send_key(name, key).map(done),
         ["send", name, rest @ ..] => sessions::send(name, rest),
         ["capture", name, options @ ..] => sessions::capture(name, options).map(done),
         ["history", name] => sessions::history(name).map(done),
@@ -408,6 +454,10 @@ fn main() {
         ["skill", "install", dir] => cli::skill::install(std::path::Path::new(dir)).map(done),
         ["config", "schema"] => {
             print!("{}", config::schema());
+            Ok(0)
+        }
+        ["config", "colors"] => {
+            cli::config::colors();
             Ok(0)
         }
         ["config", "get", key] => cli::config::get(key).map(done),
@@ -562,7 +612,9 @@ mod tests {
         assert_eq!(fault(&["status", "--of", "worker", "--why", "--since", "12"]), None);
         assert_eq!(fault(&["status", "busy", "--dir", "wt", "--transcript", "t.jsonl", "--resume", "claude --resume x"]), None);
         assert_eq!(fault(&["hook", "claude", "--check"]), None);
+        assert_eq!(fault(&["hook", "aider"]).as_deref(), Some("hook has no aider"));
         assert_eq!(fault(&["wait", "a", "b", "--for", "done", "--since", "$mark"]), None);
+        assert_eq!(fault(&["wait", "a", "--taken", "--since", "$mark"]), None);
         assert_eq!(fault(&["wait", "a", "b", "--all", "--timeout", "60m"]), None);
         assert_eq!(fault(&["send", "worker", "text", "--enter", "--mark"]), None);
 
@@ -602,7 +654,7 @@ mod tests {
         let new = command_usage("new").unwrap();
         assert_eq!(new.lines().count(), 2, "{new}");
         let send = command_usage("send").unwrap();
-        assert!(send.lines().count() == 6 && send.contains("types TEXT, or the file's text"), "the lines it goes on in: {send}");
+        assert!(send.lines().count() == 10 && send.contains("types TEXT, or the file's text"), "the lines it goes on in: {send}");
         assert!(command_usage("daemon").unwrap().lines().count() >= 6);
         assert!(command_usage("help").is_some() && command_usage("--version").is_some());
         assert_eq!(command_usage("nothing"), None);

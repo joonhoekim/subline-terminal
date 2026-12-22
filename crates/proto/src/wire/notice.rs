@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(doc)]
 use super::{Act, Request};
 use super::{
-    Activity, Exit, LockInfo, Locker, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket,
+    Activity, Decision, Exit, LockInfo, Locker, Over, Pending, Rows, SavedLayout, Screen, SessionId, SessionInfo, Ticket,
     layout::{Place, WindowLayout},
 };
 
@@ -107,6 +107,17 @@ pub enum Notice {
     Lock { name: String, held: bool, holder: Locker },
     /// The locks held, by name: the answer to [`Request::Locks`].
     Locks(Vec<LockInfo>),
+    /// The answer to [`Request::Permission`]: it is held, under this number.
+    AskHeld { id: u64 },
+    /// To the connection that holds a request: what was decided; none when nobody did, and the
+    /// agent asks as it would.
+    Decided(Option<Decision>),
+    /// The requests held, the oldest first: the answer to [`Request::Permissions`].
+    Permissions(Vec<Pending>),
+    /// To the clients that watch the requests: another is held.
+    Asked(Pending),
+    /// To the clients that watch the requests: request `id` is no longer held.
+    AskOver { id: u64, how: Over },
     /// Session `id` came to wait, finished or failed and stayed so for a moment, with nobody
     /// looking at it: to one client that said [`Request::Notifies`], a pane that shows the
     /// session when there is one, else a window's own connection. `ran_ms` is how long the turn

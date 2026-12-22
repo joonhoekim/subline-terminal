@@ -17,7 +17,7 @@ spec.loader.exec_module(picker)
 
 class Picks(unittest.TestCase):
     def test_every_source_file_has_a_rule_of_its_own(self):
-        files = subprocess.run(["git", "ls-files", "crates/surface", "crates/core", "crates/daemon", "crates/terminal"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
+        files = subprocess.run(["git", "ls-files", "crates/surface", "crates/core", "crates/daemon", "crates/gateway", "crates/terminal"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
         self.assertTrue(files)
         self.assertEqual([f for f in files if picker.tests_of(f) == picker.ALL], [])
 
@@ -38,8 +38,12 @@ class Picks(unittest.TestCase):
 
     def test_the_daemon_runs_the_tests_of_the_terminal_that_start_it(self):
         wanted = picker.filter_of(["crates/daemon/src/session.rs"])
-        for tests in (picker.DAEMON, "binary(sessions)", "binary(cli)", "binary(window)"):
+        for tests in (picker.DAEMON, "binary(sessions)", "binary(cli)", "binary(window)", "binary(serve)"):
             self.assertIn(tests, wanted)
+
+    def test_the_page_runs_its_own_tests_and_the_commands_it_calls_run_them_too(self):
+        self.assertEqual(picker.filter_of(["crates/gateway/src/page/app.js"]), f"{picker.QUICK['subline-terminal-gateway']} | binary(serve)")
+        self.assertIn("binary(serve)", picker.filter_of(["crates/terminal/src/cli/screen.rs"]))
 
     def test_the_protocol_the_testkit_and_the_dependencies_run_everything(self):
         for path in ("crates/proto/src/lib.rs", "crates/testkit/src/lib.rs", "Cargo.lock", ".config/nextest.toml", "flake.nix"):

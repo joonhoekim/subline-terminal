@@ -73,7 +73,7 @@ fn rule_words(s: &SessionInfo, rule: Rule, now: u64) -> String {
                 let by = match told.by {
                     Teller::Command => "the status command",
                     Teller::Report => "the program itself (OSC 7501)",
-                    Teller::Hook => "a hook (hook claude)",
+                    Teller::Hook => "a hook (subline-terminal hook)",
                 };
                 let changed = if told.changed_ms < st.since_ms { format!(", {} since {}", st.state.word(), ago(told.changed_ms, now)) } else { String::new() };
                 format!("told by {by} {}{changed}; it goes when process group {} leaves the front", ago(st.since_ms, now), told.group)
@@ -104,8 +104,8 @@ pub(super) fn why(s: &SessionInfo, now: u64, since: Option<u64>) -> String {
             _ => format!("  after {mark}: no, it came to that at {came}, before the mark\n"),
         };
     }
-    if s.status.is_none() && s.hook_ms.is_none() && s.program.as_deref() == Some("claude") {
-        out += "  no hook has told this session (subline-terminal hook claude --check)\n";
+    if let Some(agent) = s.program.as_deref().and_then(super::hook::Agent::named).filter(|_| s.status.is_none() && s.hook_ms.is_none()) {
+        out += &format!("  no hook has told this session (subline-terminal hook {} --check)\n", agent.name());
     }
     out
 }
@@ -118,12 +118,14 @@ pub struct Beside {
     /// Its agent conversation: the transcript, the command that opens it again.
     pub transcript: Option<String>,
     pub resume: Option<String>,
+    /// It took what was typed.
+    pub taken: bool,
 }
 
 fn set_status(id: SessionId, status: Option<(Activity, String)>, by: Teller, beside: Beside) -> Result<()> {
-    let Beside { dir, transcript, resume } = beside;
+    let Beside { dir, transcript, resume, taken } = beside;
     let agent = (transcript.is_some() || resume.is_some()).then_some((transcript, resume));
-    let told = proto::Told { status, by, dir: dir.map(|d| d.to_string_lossy().into_owned()), agent };
+    let told = proto::Told { status, by, dir: dir.map(|d| d.to_string_lossy().into_owned()), agent, taken };
     super::acted(&mut super::connect()?, &Request::numbered(id, Act::SetStatus(told)))
 }
 
@@ -132,8 +134,8 @@ fn set_status(id: SessionId, status: Option<(Activity, String)>, by: Teller, bes
 pub enum Note {
     Keep,
     Set(String),
-    /// A file written, as a path from `here`'s tree when it is in it.
-    Edited(String, PathBuf),
+    /// Files written, each as a path from `here`'s tree when it is in it.
+    Edited(Vec<String>, PathBuf),
 }
 
 /// The status said, with the note it had.
@@ -141,12 +143,14 @@ pub fn said(state: Activity, note: Note, old: &str) -> (Activity, String) {
     let note = match note {
         Note::Keep => old.to_owned(),
         Note::Set(n) => n,
-        Note::Edited(file, here) => {
-            let path = Path::new(&file);
-            let path = if path.is_relative() { here.join(path) } else { path.to_owned() };
-            let in_tree = |t: Tree| [path.clone(), real_file(&path)].into_iter().find_map(|p| p.strip_prefix(&t.root).ok().map(Path::to_owned));
-            let shown = tree(&here).and_then(in_tree).unwrap_or(path);
-            note_with(old, &shown.to_string_lossy())
+        Note::Edited(files, here) => {
+            let tree = tree(&here);
+            let shown = |file: &String| {
+                let path = here.join(file);
+                let in_tree = |t: &Tree| [path.clone(), real_file(&path)].into_iter().find_map(|p| p.strip_prefix(&t.root).ok().map(Path::to_owned));
+                tree.as_ref().and_then(in_tree).unwrap_or(path)
+            };
+            files.iter().fold(old.to_owned(), |note, file| note_with(&note, &shown(file).to_string_lossy()))
         }
     };
     (state, note)
@@ -183,9 +187,10 @@ pub fn status_words(words: &[&str], here: &Path) -> std::result::Result<(Note, B
         let joined = here.join(p);
         std::fs::canonicalize(&joined).unwrap_or(joined)
     };
-    let beside = Beside { dir: dir.map(path), transcript: transcript.map(|t| path(t).to_string_lossy().into_owned()), resume: resume.map(str::to_owned) };
+    let beside =
+        Beside { dir: dir.map(path), transcript: transcript.map(|t| path(t).to_string_lossy().into_owned()), resume: resume.map(str::to_owned), taken: false };
     let note = match (edited, note.is_empty()) {
-        (Some(file), true) => Note::Edited(file.to_owned(), here.to_owned()),
+        (Some(file), true) => Note::Edited(vec![file.to_owned()], here.to_owned()),
         (Some(_), false) => return Err("--edited takes one file and no note".into()),
         (None, true) => Note::Keep,
         (None, false) => Note::Set(note.join(" ")),
@@ -255,11 +260,11 @@ mod tests {
         assert_eq!(said(Activity::Idle, Note::Set("y".into()), "x").1, "y");
         // A path in the note is as the platform writes it.
         let in_tree = Path::new("src").join("src").join("a.rs");
-        let edited = said(Activity::Busy, Note::Edited("src/a.rs".into(), main.join("src")), "").1;
+        let edited = said(Activity::Busy, Note::Edited(vec!["src/a.rs".into()], main.join("src")), "").1;
         assert_eq!(edited, format!("edited {}", in_tree.display()), "relative to where it was said");
-        assert_eq!(said(Activity::Busy, Note::Edited(main.join("b.rs").to_string_lossy().into(), main.clone()), "edited a.rs").1, "edited b.rs, a.rs");
+        assert_eq!(said(Activity::Busy, Note::Edited(vec![main.join("b.rs").to_string_lossy().into()], main.clone()), "edited a.rs").1, "edited b.rs, a.rs");
         let elsewhere = dir.join("elsewhere").join("c.rs");
-        let edited = said(Activity::Busy, Note::Edited(elsewhere.to_string_lossy().into(), main.clone()), "").1;
+        let edited = said(Activity::Busy, Note::Edited(vec![elsewhere.to_string_lossy().into()], main.clone()), "").1;
         assert_eq!(edited, format!("edited {}", elsewhere.display()), "outside the tree, as it was given");
         #[cfg(unix)]
         {
@@ -267,9 +272,9 @@ mod tests {
             std::os::unix::fs::symlink(&main, dir.join("link")).unwrap();
             let (link, written) = (dir.join("link"), dir.join("link/src/d.rs"));
             std::fs::write(&written, "").unwrap();
-            assert_eq!(said(Activity::Busy, Note::Edited(written.to_string_lossy().into(), link.clone()), "").1, "edited src/d.rs");
+            assert_eq!(said(Activity::Busy, Note::Edited(vec![written.to_string_lossy().into()], link.clone()), "").1, "edited src/d.rs");
             let gone = link.join("src/gone.rs").to_string_lossy().into_owned();
-            assert_eq!(said(Activity::Busy, Note::Edited(gone, main), "").1, "edited src/gone.rs", "a file since deleted");
+            assert_eq!(said(Activity::Busy, Note::Edited(vec![gone], main), "").1, "edited src/gone.rs", "a file since deleted");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

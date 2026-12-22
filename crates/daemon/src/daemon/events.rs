@@ -172,6 +172,7 @@ impl Daemon {
         self.tidy_tree();
         self.tell_attached(id, Notice::Exited(proto::Exit { code }));
         self.locks_of_session_gone(id);
+        self.permissions_over(proto::Over::Ended, |p| p.asked.session == id);
         self.list_changed();
         if seen && as_it_should {
             self.kill(id);
@@ -252,10 +253,12 @@ impl Daemon {
 
     fn told(&mut self, id: SessionId, told: scan::Told) {
         let Some(s) = self.session_mut(id) else { return };
+        let waits = told.state == Some(proto::Activity::Waiting);
         s.program.report(told.state.map(|state| (state, told.note)));
         if let Some(percent) = told.progress {
             s.program.progress = Some(proto::Progress { kind: proto::ProgressKind::Normal, percent });
         }
+        self.permissions_reported(id, waits);
         self.list_changed();
     }
 

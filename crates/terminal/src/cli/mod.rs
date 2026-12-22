@@ -12,9 +12,12 @@ pub mod lock;
 pub mod msg;
 pub mod names;
 pub mod peers;
+pub mod permissions;
 pub mod prompt;
 pub mod push;
 pub mod remote;
+pub mod screen;
+pub mod serve;
 pub mod sessions;
 pub mod skill;
 pub mod status;
@@ -123,6 +126,9 @@ fn session_env() -> SessionEnv {
     subline_terminal_core::config::Config::load().0.session_env()
 }
 
+/// The error of a daemon that went before it answered.
+const HUNG_UP: &str = "the daemon hung up";
+
 /// What `pick` takes from the notices that answer `request`. The daemon's refusal is the error,
 /// and so is its hanging up before the answer came.
 fn ask<T>(daemon: &mut proto::Stream, request: &Request, mut pick: impl FnMut(Notice) -> Option<T>) -> Result<T> {
@@ -135,7 +141,7 @@ fn ask<T>(daemon: &mut proto::Stream, request: &Request, mut pick: impl FnMut(No
             return Ok(t);
         }
     }
-    Err("the daemon hung up".into())
+    Err(HUNG_UP.into())
 }
 
 /// The sessions there are.

@@ -266,6 +266,7 @@ pub(crate) static KO: Words = Words {
         "shell_integration.ssh" => "ssh에 셸 연동",
         "agents.answers" => "기다리는 에이전트에 답하기",
         "agents.drafts" => "보내지 않은 글 지키기",
+        "agents.hold_permissions" => "다른 곳에서 에이전트에 답하기",
         "panes.layout" => "pane 배치",
         "panes.auto_arrange" => "pane 자동 정리",
         "panes.stack" => "stack의 위치",

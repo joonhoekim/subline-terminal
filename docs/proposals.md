@@ -22,19 +22,13 @@ These are where this terminal differs from other tools. A new feature that weake
 - The skill adds no behaviour. The skill is in the binary, and a test checks that its commands match the real ones.
 - What went well in use: `send --enter` set a `/goal` in an agent's own session, and long Korean text arrived intact. One line pointing at a brief file gave five members their work, and `send --mark` with `wait --since` confirmed they took it. A `wait NAME... --timeout` left in the background took the members one by one as each finished. `send` to an ended session gives 1 with the reason, and `run -d` prints the name, which makes cleaning up easy.
 
-## 1. Confirming that the program took what `send` typed
-
-- **Met**: `send manager '/goal clear' --enter` ended with 0, which only says the text was typed. A member sent the same report twice because "the first may not have gone" (both had).
-- **Proposal**: confirm "taken" by the time `hook claude`'s `UserPromptSubmit` came (`wait --taken --since MARK`). **Slash commands may not fire that hook**; check first.
-- **Now**: `send --enter` says on stderr how it found the session when it typed (`typed`, `typed-busy`, `waited-draft`), and whether the same text was already in its input. There is no confirmation that the program took it.
-
-## 2. Lock names that do not meet between repositories
+## 1. Lock names that do not meet between repositories
 
 - **Met**: members of two repositories both ran `lock build -- …`, as the skill's example does. The builds of one waited more than 10 minutes behind the checks of the other, though nothing was shared but the processor. The members only saw "waiting".
 - **Proposal**: the skill names the lock after the repository (`myrepo-build`) and says that a name is shared by the whole machine, so that only what is really shared (a device, a timing run) gets a common name. While waiting, `lock` could also say the holder's folder when it is another repository.
 - **Now**: a name is one lock for every session. `locks` shows who holds it and who waits.
 
-## 3. Seeing the same images as the agent in a FreeHand fork
+## 2. Seeing the same images as the agent in a FreeHand fork
 
 - **Example**: an agent zooms in on clipped Korean text in [Design Lab](testing.md#design-lab). By the time the user opens the file, the next render may have overwritten it. The same file name can refer to two different views.
 - **Now**: when the agent adds images to the conversation, the [FreeHand](https://github.com/microsoft/FreeHand) terminal UI shows `Viewed` with their count and sizes. subline-terminal draws pictures a program sends using [kitty graphics](design/pictures.md), but the text alone does not identify the crop.

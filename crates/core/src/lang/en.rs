@@ -269,6 +269,7 @@ pub(crate) static EN: Words = Words {
         "shell_integration.ssh" => "Shell integration over ssh",
         "agents.answers" => "Who answers waiting agents",
         "agents.drafts" => "Keep your unsent text",
+        "agents.hold_permissions" => "Answer agents from elsewhere",
         "panes.layout" => "Pane layout",
         "panes.auto_arrange" => "Arrange panes by themselves",
         "panes.stack" => "Where the stack is",

@@ -64,13 +64,17 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 | 사용자에게 메시지 보내기, 휴대폰 등으로 (아래 "휴대폰으로 알리기"), 그 시험 | `subline-terminal push [--title TITLE] TEXT`, `subline-terminal push --test` |
 | 같은 git 작업 트리에서 일하는 다른 세션 | `subline-terminal peers [--json]` |
 | 세션들 가운데 하나가(`--all`이면 모두가) 어떤 상태가 되기를 기다리기 | `subline-terminal wait NAME... [--all] [--for STATE[,STATE…]] [--next \| --since MARK] [--timeout 20m] [--exit-code]` |
+| 보낸 글을 프로그램이 받을 때까지 기다리기 (에이전트의 hook이 있어야 한다) | `subline-terminal wait NAME --taken --since MARK [--timeout 1m]` |
 | 세션이 생기고 끝나고 상태가 바뀌고 세션 사이에 메시지가 오갈 때마다 JSON 한 줄씩 | `subline-terminal events` |
 | 세션 끝내기 | `subline-terminal kill NAME` |
 | 한 git 작업 트리의 세션을 모두 끝내기 (세션의 폴더나 알린 일하는 폴더가 PATH가 든 작업 트리 안인 것, 끝낸 이름을 찍는다) | `subline-terminal kill --tree PATH` |
 | 세션의 이름 바꾸기 (다른 세션의 이름이면 거절한다) | `subline-terminal rename NAME NEW` |
 | 어느 세션에도 없는 이름 얻기 (COUNT개, 없으면 하나. 한 줄에 하나씩) | `subline-terminal names [COUNT]` |
-| 세션에 글 보내기 (`--file`이면 파일의 글, `--enter`면 Enter까지, `--mark`면 `wait --since`가 받는 시각을 찍는다) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter] [--mark]` |
+| 세션에 글 보내기 (`--file`이면 파일의 글, `--enter`면 Enter까지, `--mark`면 `wait --since`가 받는 시각을 찍는다) | `subline-terminal send NAME (TEXT \| --file PATH) [--enter] [--mark] [--no-wait]` |
+| 세션에 키 하나 보내기 | `subline-terminal send NAME --key KEY` |
 | 세션의 글 읽기 (스크롤백까지, `-n`이면 마지막 그만큼의 줄, `--rows`면 화면의 행 그대로) | `subline-terminal capture NAME [-n LINES] [--rows]` |
+| 화면을 색까지 JSON으로 읽기 (`--watch`면 바뀔 때마다 한 줄씩) | `subline-terminal capture NAME --json [-n ROWS] [--watch]` |
+| 휴대폰의 브라우저에서 세션 보기 ([아래](#휴대폰에서-보기-serve)) | `subline-terminal serve [--input]` |
 | 세션에서 친 명령들 (종료 코드, 걸린 시간, 명령) | `subline-terminal history NAME` |
 | 세션에서 한 줄 실행하고 끝나기를 기다리기 | `subline-terminal exec NAME -- COMMAND...` |
 | 데몬을 디스크의 새 버전으로 바꾸기 | `subline-terminal daemon restart` |
@@ -509,9 +513,31 @@ subline-terminal send agent 'review the changes in src/auth' --enter
 - 그 세션에 입력하고 아직 보내지 않은 글이 있으면 섞지 않는다. Claude Code에서는 그 글을 잠시 치워 두었다가 되돌려 놓고, 다른 프로그램에서는 그 글을 보내거나 지울 때까지(최대 1분) 기다린다. `--now`를 붙이거나 설정에서 `agents.drafts = "ignore"`로 하면 바로 친다([에이전트에게 제공하는 것](design/agents.ko.md#사용자가-입력하던-글)).
 - 친 뒤 stderr에 `NAME<탭>WORD` 한 행으로 무엇을 보았는지 알린다. `typed`는 세션이 쉬고 있었다는 것, `typed-busy`는 바빴다는 것(글이 입력 칸에서 기다릴 수 있다), `waited-draft`는 사용자가 입력하던 글을 기다렸다는 것이다. 같은 글이 이미 입력 칸에 보이면(커서가 있는 행에) 그것도 한 행 알린다. stdout에는 `--mark`의 시각만 찍으므로 `mark=$(send … --mark)`는 그대로 쓴다([에이전트에게 제공하는 것](design/agents.ko.md#send가-본-것)).
 
+사용자가 입력하던 글이 있으면 `--enter`는 그 글이 없어지기를 기다린다. `--no-wait`를 더하면 기다리지 않고, 아무것도 치지 않은 채 3으로 끝난다.
+
+`send NAME --key KEY`는 키 하나를 그 프로그램이 청한 방식대로 보낸다. KEY는 `enter`, `esc`, `tab`, `shift-tab`, `up`, `down`, `left`, `right`, `ctrl-c`다.
+
 `--mark`를 붙이면 글을 치기 직전의 시각(Unix epoch부터의 밀리초)을 찍는다. `wait --since`에 준다([세션의 상태](#세션의-상태와-같은-트리의-다른-세션)).
 
 에이전트가 띄운 에이전트가 권한이나 질문에서 멈추면, 띄운 에이전트가 화면을 읽고 `send`로 대신 답한다. 직접 답하려면 설정에서 `agents.answers = "user"`로 한다. 그러면 다른 세션에서 부른 `send`는 waiting이라고 알린 세션에 입력하지 않고 오류로 끝난다([에이전트에게 제공하는 것](design/agents.ko.md#기다리는-세션에-답하기)).
+
+#### 권한 요청에 밖에서 답하기
+
+에이전트가 권한이나 질문에서 멈췄을 때, 그 세션을 열지 않고 다른 곳에서 답할 수 있다. 설정에서 `agents.hold_permissions = true`로 켜고(설정 화면에도 있다), [hook](#세션의-상태와-같은-트리의-다른-세션)을 연결한다. Claude Code와 OpenCode 2에서 된다.
+
+```sh
+subline-terminal permissions                          # 답을 기다리는 요청과 그 내용
+subline-terminal permissions --json
+subline-terminal answer 12 allow                      # 이번 한 번 허락
+subline-terminal answer 12 always 1                   # 에이전트가 주는 "항상" 선택 가운데 1번
+subline-terminal answer 12 deny "make를 써라"          # 거절하고 까닭을 알린다
+subline-terminal answer 14 choose Blue                # 질문에 답한다. 질문이 여럿이면 답도 그만큼
+subline-terminal permissions --watch                  # 요청이 오고 닫힐 때마다 JSON 한 줄
+```
+
+- 에이전트의 화면에서도 그대로 답할 수 있다. 먼저 온 답이 쓰이고, 그 뒤의 `answer`는 오류로 끝난다.
+- 9분 30초 동안 아무도 답하지 않으면 요청은 닫히고, 에이전트의 화면만 기다린다.
+- **내 계정으로 도는 프로그램은 무엇이든 답할 수 있다.** 에이전트가 띄운 세션도 그렇다. 요청한 세션 자신의 `answer`는 거절하고 `agents.answers = "user"`이면 모든 세션에서 거절하지만, 이것은 실수를 막을 뿐이다([누가 답할 수 있나](design/permissions.ko.md#누가-답할-수-있나)).
 
 `send`와 `ls`, `kill`은 데몬을 띄우지 않는다. 데몬이 없으면 `send`·`kill`은 오류로 끝나고 `ls --reports NAME`은 대상이 없어 오류로 끝난다. `ls`는 아무것도 찍지 않는다(`ls --json`은 `[]`). 데몬이 돌고 있는데 말이 통하지 않으면 `ls`도 오류로 끝난다(빈 목록이 아니다).
 
@@ -596,6 +622,8 @@ subline-terminal say                               # 다시 화면의 끝을 보
 - `dir`은 프로그램이 `status --dir`(Claude Code hook은 hook의 `cwd`)로 알린 일하는 폴더다. 세션의 폴더 `cwd`와 따로이고, 알린 상태와 함께 지워진다.
 - `agents`는 프로그램이 `status --transcript PATH --resume CMD`(Claude Code hook은 transcript와 `claude --resume <session_id>`)로 알린 에이전트 대화다: 서로 다른 것 최근 5개, 새 것부터 `[{ transcript, resume, cwd, at_ms }]`. 프로그램을 바꿔도, 핫 리스타트를 해도 남는다. 끝난 세션의 대화를 다른 곳에서 다시 열 때 쓴다.
 - `hook_ms`는 hook이 마지막으로 상태를 알린 시각이다(없으면 `null`).
+- `taken_ms`는 hook이 마지막으로 프롬프트를 받았다고 알린 시각이다. 아직 받은 것이 없으면 0, 앞의 프로그램에 대해 hook이 알린 적이 없으면 `null`이다.
+- `permissions`는 그 세션의 에이전트가 답을 기다리며 맡겨 둔 요청의 번호다([권한 요청에 밖에서 답하기](#권한-요청에-밖에서-답하기)).
 - `progress`는 앞의 프로그램이 알린 진행률(OSC 9;4: `cargo`, `systemd` 등)이다: `{"state": "normal"|"error"|"indeterminate"|"paused", "percent": 0~100}`, 알리지 않으면 `null`. 창에서는 상단바 아래 가장자리의 막대와 사이드바의 `40%`로 보인다.
 - `program`은 앞에 있는 프로그램의 이름이다(셸이 앞에 있으면 `null`). `run`으로 프로그램을 띄운 세션에서는 그 프로그램이다. 사이드바와 상단바에도 보인다. 세션에 출력이 올 때마다 다시 읽으므로, 프로그램이 `exec`로 다른 프로그램이 되면 이름도 따라 바뀐다.
 - `tree`는 세션 폴더(`dir`이 있으면 그 폴더)의 git 작업 트리, `repo`는 그 레포의 git 폴더, `branch`는 그 트리의 브랜치다. 같은 레포의 다른 worktree는 `tree`가 다르고 `repo`가 같다.
@@ -611,6 +639,7 @@ subline-terminal say                               # 다시 화면의 끝을 보
 - `wait NAME... --all`은 모두 done이나 idle(`--for`가 있으면 그 상태들)이 되거나, 하나라도 waiting, error, ended가 되면 끝난다. 이름을 준 세션마다 지금의 상태로 한 행을 찍고, 시간이 다 되었을 때도 찍는다.
 - 상태를 알리지 않는 세션은 `wait`가 출력으로 짐작한다: 3초 안에 출력이 있었으면 busy, 없었으면 idle이다. 셸이 앞에 있어도 같다. 그래서 막 띄운 셸이나 방금 출력한 셸의 세션은 `status --of`가 idle이라고 해도 `wait --for idle`이 출력이 멎을 때까지 기다린다. `run`으로 프로그램을 띄운 세션은 둘이 같다.
 - `wait --since MARK`는 MARK 뒤에 이른 상태만 센다. MARK는 `send --mark`가 찍은 것이다. 알린 상태는 MARK 이후에 알린 것만, 짐작한 상태는 MARK 이후에 출력이 있었던 것만 센다(`ended`는 늘 센다). 일을 보낸 세션이 그 일을 끝내기를 기다릴 때 쓴다. 보낼 때 그 세션은 쉬고 있어야 한다.
+- `wait NAME --taken --since MARK`는 프로그램이 MARK 뒤에 프롬프트를 받을 때까지 기다린다. 에이전트의 hook이 알리는 것만 믿으므로, hook이 없는 프로그램이면 `cannot be confirmed`로 끝난다. `/compact` 같은 슬래시 명령은 hook이 오지 않아 확인되지 않는다([보낸 글을 프로그램이 받았는지](design/status.ko.md#보낸-글을-프로그램이-받았는지)).
 
   ```sh
   mark=$(subline-terminal send agent 'review the changes in src/auth' --enter --mark)
@@ -619,6 +648,8 @@ subline-terminal say                               # 다시 화면의 끝을 보
   ```
 - `wait --next`는 `wait`를 부른 뒤에 이른 상태만 센다. 다른 쪽이 일을 주는 세션의 다음 `done`을 기다릴 때 쓴다.
 - 끝난 세션의 행은 셋째 칸에 프로그램의 종료 코드를 적는다(`build<TAB>ended<TAB>3`). `wait NAME --for ended --exit-code`는 그 코드로 끝나므로, 세션에서 돌린 테스트의 성패를 그대로 받는다. 창에 보이던 세션은 [0으로 끝나면 지워지므로](design/sessions.ko.md#스스로-끝난-세션), 끝난 뒤에 부른 `wait`는 그런 세션이 없다며 1로 끝난다. 나중에 읽을 결과는 `run -d`로 돌린다. 세션의 프로그램이 `respawn-pane`으로 바뀌면 `wait`는 그 세션을 `ended`로 보고, 새 프로그램의 상태로는 끝나지 않는다.
+- `ls --json`의 `row`, `depth`, `folded`는 사이드바에서의 행, 들여쓴 깊이, 접혔는지다. `row`로 정렬하면 사이드바의 순서가 된다.
+- `capture NAME --json`은 화면의 행마다 `runs`(같은 모양의 글과 그 색, 굵기, 링크)를 준다. `-n`은 끝에서부터의 행 수이고 스크롤백까지 센다. `--watch`는 바뀔 때마다 한 줄을 찍고 세션이 없어지면 끝난다. 붙지 않으므로 세션의 크기와 새 출력 표시가 그대로다.
 - `ls --watch`는 목록이 바뀔 때마다 JSON 한 줄을 찍고, 데몬이 새 버전으로 바뀌어도 이어 간다.
 - `events`는 일이 일어날 때마다 JSON 한 줄을 찍는다. `event`가 무엇인지 말한다: `made`, `renamed`(`from`), `respawned`, `ended`(`exit_code`), `gone`, `status`(`state`, `told`, `note`), `message`(`from`, `to`, `kind`: `typed`·`read`. 글은 들지 않는다). 줄마다 `ms`(Unix epoch 이후 밀리초)가 있다. 띄울 때 있던 것은 찍지 않으므로 `events`를 띄운 다음 `ls --json`으로 지금을 읽는다. 데몬이 새 버전으로 바뀌어도 이어 간다.
 
@@ -641,6 +672,7 @@ Claude Code용 `subline-terminal hook claude`는 표준 입력으로 hook의 JSO
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "PreToolUse": [{ "matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "PostToolUse": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "PostToolUseFailure": [{ "matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
     "Notification": [{ "hooks": [{ "type": "command", "command": "subline-terminal hook claude" }] }],
@@ -653,7 +685,30 @@ Claude Code용 `subline-terminal hook claude`는 표준 입력으로 hook의 JSO
 
 세션 밖이나 데몬이 없을 때는 아무것도 하지 않고 늘 성공으로 끝나므로, 다른 터미널에서 Claude Code를 써도 걸어 둘 수 있다.
 
+이 설정은 `subline-terminal hook claude --config`로도 찍는다.
+
 hook이 있으면 Claude Code는 일하는 폴더(`dir`, 그래서 worktree로 옮겨 간 세션은 `peers`와 `kill --tree`에서 그 트리의 것이다)와 대화(`agents`)도 알린다. `subline-terminal hook claude --check`는 `~/.claude/settings.json`(`$CLAUDE_CONFIG_DIR`이 있으면 `$CLAUDE_CONFIG_DIR/settings.json`)이 위 이벤트 가운데 어느 것에서 hook을 부르지 않는지 찍고, 하나라도 빠지면 1로 끝난다.
+
+#### Codex, Gemini CLI, OpenCode
+
+Codex, Gemini CLI, OpenCode 2도 hook으로 상태, 프롬프트와 답변, 고친 파일, 대화를 알린다. `--config`가 설정에 더할 것과 둘 곳을 찍고, `--check`가 제대로 들어갔는지 본다. 둘 다 파일을 고치지 않는다.
+
+```sh
+subline-terminal hook codex --config            # ~/.codex/hooks.json에 더할 것
+subline-terminal hook gemini --config           # ~/.gemini/settings.json에 더할 것
+subline-terminal hook opencode --config | sh    # ~/.config/opencode/plugins/subline-terminal에 플러그인을 쓴다
+subline-terminal hook codex --check             # 다 들어갔으면 0으로 끝난다
+```
+
+- 더한 것을 지우거나 플러그인 폴더를 지우면 되돌아간다.
+- Codex는 `~/.codex/config.toml`에 다음도 있어야 한다. 없으면 여러 창이 서버 하나를 함께 써서, 어느 세션의 일인지 몰라 아무것도 알리지 않는다. 다음에 시작할 때 Codex가 hook을 믿을지 묻는다.
+
+  ```toml
+  [features]
+  daemon_auto_start = false
+  ```
+- Gemini CLI의 권한 창을 Esc로 닫으면 다음 프롬프트까지 `waiting`으로 보인다.
+- OpenCode는 플러그인을 쓴 뒤 다시 시작한다. OpenCode 1은 지원하지 않는다.
 
 ### 공유 자원의 잠금
 
@@ -839,9 +894,40 @@ subline-terminal remote myserver ls              # 그 기계의 세션 목록
 - 새 세션은 그 기계의 홈 폴더에서, 그 기계 데몬의 환경으로 시작한다. 이 기계의 환경 변수와 폴더는 가지 않는다.
 - 연결이 끊기면 창이 다시 붙는다. 세션은 그 기계에 남는다.
 - 느린 회선에서는 ssh 설정의 `Compression yes`가 오가는 양을 크게 줄인다.
-- 휴대폰에서는 ssh 앱으로 `ssh -t HOST subline-terminal attach --here NAME`을 쓴다([다른 터미널 안에서 붙기](#다른-터미널-안에서-붙기-vs-code-등)).
+- 휴대폰의 브라우저에서는 [`serve`](#휴대폰에서-보기-serve)를 쓴다.
+- 휴대폰의 ssh 앱에서는 `ssh -t HOST subline-terminal attach --here NAME`을 쓴다([다른 터미널 안에서 붙기](#다른-터미널-안에서-붙기-vs-code-등)).
 
 붙는 방법은 [다른 기계의 세션](design/remote.ko.md)에 있다.
+
+### 휴대폰에서 보기 (`serve`)
+
+`serve`는 휴대폰의 브라우저로 세션을 보고, 기다리는 에이전트에 답하는 페이지를 연다. 띄운 동안에만 돈다.
+
+```sh
+subline-terminal serve                 # 읽기만
+subline-terminal serve --input         # 글과 키도 보낸다
+```
+
+띄우면 링크와 QR 코드가 나온다. 휴대폰에서 10분 안에 한 번 열면 그 브라우저가 30일 동안 들어온다. 목록은 사이드바의 순서 그대로이고, 세션을 누르면 화면과 스크롤백이 보인다. 휴대폰으로 보아도 책상에 있는 창의 크기와 새 출력 표시는 그대로다.
+
+기본은 이 기계의 `127.0.0.1:7780`만 듣는다. 휴대폰에서 닿게 하는 길은 둘을 권한다.
+
+- **ssh 터널**: 휴대폰의 ssh 앱에서 `ssh -L 7780:127.0.0.1:7780 HOST`를 띄워 두고 링크를 그대로 연다.
+- **사설 네트워크(VPN)**: 그 네트워크의 HTTPS 프록시가 `127.0.0.1:7780`으로 넘기게 하고, `serve --origin https://NAME`으로 띄운다. 링크가 그 주소로 나온다.
+
+`--listen 주소[:포트]`는 그 주소를 바로 듣는다. TLS가 없으므로 네트워크가 스스로 암호화할 때만 쓴다. 공유기나 카페의 Wi-Fi에서는 쓰지 않는다.
+
+| 하려는 것 | 명령 |
+| --- | --- |
+| 기기 하나 더 들이기 (`--read-only`면 읽기만) | `subline-terminal serve pair [--read-only]` |
+| 들어온 기기 보기 | `subline-terminal serve devices` |
+| 기기 내보내기 | `subline-terminal serve revoke (NUMBER \| --all)` |
+
+- `--input`으로 들인 기기는 모든 세션에 입력할 수 있다. 셸을 넘기는 것과 같으므로 휴대폰을 잃으면 `serve revoke`로 내보낸다.
+- 책상에서 치다 만 글이 있는 세션에 보내면 페이지가 먼저 묻는다.
+- 페이지가 가려지면 연결을 닫고, 다시 보이면 이어진다. 알림은 보내지 않는다.
+
+누가 무엇을 할 수 있고 무엇을 막지 않는지는 [휴대폰 브라우저의 페이지](design/web.ko.md#위협-모델)에 있다.
 
 ### 셸 연동
 
@@ -898,6 +984,7 @@ list-end = "Ctrl+X"       # 화면마다의 키도 여기에
 
 - `subline-terminal config schema`: 키마다 설명, 종류, 기본값.
 - `subline-terminal config get KEY`: 그 키의 지금 값(파일에 없으면 기본값)을 찍는다. `[keys]`의 키는 읽지 않는다.
+- `subline-terminal config colors`: 설정의 라이트와 다크 색(`background`, `foreground`, `selection`, 256색 `palette`)을 JSON으로.
 - `subline-terminal config check [FILE]`: 경고를 `파일 경로: 경고`로 한 행씩 찍는다. 경고가 있으면 실패로 끝난다. 틀린 값과 모르는 키는 경고일 뿐이고 그 키는 기본값을 지킨다.
 - 경고는 무엇이 틀렸는지를 값과 함께 말한다: 종류가 다르면 `size: "big" is not 6~72`, 범위를 벗어나면 `size: 200 is outside 6~72`, 없는 키면 `sessions.split: no such setting`, 없는 동작이면 `keys.pick-session: no such action`. `start = "pick"`처럼 이 문서와 `config schema`에 없는 이름과 값은 읽지 않고 같은 경고를 출력한다(`start: "pick" is not one of recent, new`).
 - `colors.palette`는 색 하나라도 읽지 못하면 그 목록 전체를 쓰지 않는다(16색이 테마의 것 그대로다).
