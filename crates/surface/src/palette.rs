@@ -82,23 +82,26 @@ impl Palette {
     /// `text` moved toward white or black, no further than it must, until it stands out from
     /// `behind` by `least` (WCAG's ratio). Where neither end reaches that, the better of them.
     pub fn readable(text: Rgb, behind: Rgb, least: f32) -> Rgb {
-        if contrast(text, behind) >= least {
+        let (own, under) = (light(text), light(behind));
+        let ratio = |over: f32| over.max(under) / over.min(under);
+        if ratio(own) >= least {
             return text;
         }
         let toward = |end: f32, by: f32| text.map(|v| v + (end - v) * by);
+        // The light of white and of black.
+        let ends = [(1.0, 1.05), (0.0, 0.05)];
         // The end on the text's own side of what is behind it first: light text stays light.
-        let own = if light(text) >= light(behind) { 1.0 } else { 0.0 };
-        let reached = [own, 1.0 - own].into_iter().find(|&end| contrast(toward(end, 1.0), behind) >= least);
-        let Some(end) = reached else {
-            return [[1.0; 3], [0.0; 3]].into_iter().max_by(|a, b| contrast(*a, behind).total_cmp(&contrast(*b, behind))).unwrap_or(text);
+        let [first, second] = if own >= under { ends } else { [ends[1], ends[0]] };
+        let Some((end, _)) = [first, second].into_iter().find(|(_, over)| ratio(*over) >= least) else {
+            return if ratio(ends[0].1) > ratio(ends[1].1) { [1.0; 3] } else { [0.0; 3] };
         };
         // Past where the text crosses what is behind it, the contrast only grows.
         let (mut short, mut enough) = (0.0, 1.0);
         for _ in 0..8 {
             let middle = (short + enough) / 2.0;
-            let tried = toward(end, middle);
-            let on_its_side = (light(tried) >= light(behind)) == (end == 1.0);
-            if on_its_side && contrast(tried, behind) >= least { enough = middle } else { short = middle }
+            let over = light(toward(end, middle));
+            let on_its_side = (over >= under) == (end == 1.0);
+            if on_its_side && ratio(over) >= least { enough = middle } else { short = middle }
         }
         toward(end, enough)
     }
