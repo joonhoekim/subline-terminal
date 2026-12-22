@@ -17,6 +17,8 @@ pub(crate) static KO: Words = Words {
     close: "닫기",
     open_link: "링크 열기",
     hidden_removed: |n| format!("보이지 않는 문자 {n}개를 뺐다"),
+    clashes: "겹치는 키",
+    every_setting: "모든 설정",
     copy: "복사",
     copy_without_indent: "들여쓰기 없이 복사",
     paste: "붙여넣기",

@@ -17,6 +17,8 @@ pub(crate) static EN: Words = Words {
     close: "close",
     open_link: "Open link",
     hidden_removed: |n| format!("{n} hidden characters removed"),
+    clashes: "conflicts",
+    every_setting: "every setting",
     copy: "Copy",
     copy_without_indent: "Copy without indentation",
     paste: "Paste",

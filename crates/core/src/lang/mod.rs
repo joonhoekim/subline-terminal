@@ -84,6 +84,9 @@ pub struct Words {
     pub(crate) open_link: &'static str,
     /// Of a paste, characters that show nothing taken out of it.
     pub(crate) hidden_removed: fn(usize) -> String,
+    /// In the settings: the keys that share a combination, and what lists everything again.
+    pub(crate) clashes: &'static str,
+    pub(crate) every_setting: &'static str,
     pub(crate) copy: &'static str,
     pub(crate) copy_without_indent: &'static str,
     pub(crate) paste: &'static str,

@@ -41,6 +41,7 @@ The keys that run only while one of the terminal's own screens (the list of sess
 | | `settings-sessions` | Ctrl+Tab, Ctrl+PageUp, Ctrl+PageDown | Leaves the settings or help page for the list of sessions |
 | | `settings-theme-copy` | Ctrl+D | Makes a theme of the user's own from the chosen theme |
 | | `settings-theme-rename` | Ctrl+R | Renames a theme the user made |
+| | `settings-conflicts` | Ctrl+K | Shows only the actions that share a key with another, and pressed again shows all |
 | | `settings-color-up`, `-down`, `settings-color-less`, `-more` | ↑↓, ←→ | In [choosing a colour](drawing.md#choosing-a-colour), choose a bar and move its value (with Shift a big step) |
 | The command history | `history-copy` | Ctrl+C (on macOS also Cmd+C) | Copies the output of the chosen command |
 | | `history-copy-command` | Ctrl+Y | Copies the command's text only |

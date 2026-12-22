@@ -17,6 +17,8 @@ pub(crate) static JA: Words = Words {
     close: "閉じる",
     open_link: "リンクを開く",
     hidden_removed: |n| format!("見えない文字を{n}個取り除きました"),
+    clashes: "重複するキー",
+    every_setting: "すべての設定",
     copy: "コピー",
     copy_without_indent: "インデントなしでコピー",
     paste: "貼り付け",

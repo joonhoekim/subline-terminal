@@ -41,6 +41,7 @@
 | | `settings-sessions` | Ctrl+Tab, Ctrl+PageUp, Ctrl+PageDown | 설정이나 도움말 페이지를 나가 세션 목록으로 간다 |
 | | `settings-theme-copy` | Ctrl+D | 고른 테마에서 사용자의 테마를 만든다 |
 | | `settings-theme-rename` | Ctrl+R | 사용자가 만든 테마의 이름을 바꾼다 |
+| | `settings-conflicts` | Ctrl+K | 같은 키를 쓰는 동작만 추려 보이고, 다시 누르면 모두 보인다 |
 | | `settings-color-up`·`-down`, `settings-color-less`·`-more` | ↑↓, ←→ | [색 고르기](drawing.ko.md#색-고르기)에서 막대를 고르고 값을 옮긴다(Shift와 함께면 큰 걸음) |
 | 명령 기록 | `history-copy` | Ctrl+C(macOS는 Cmd+C도) | 고른 명령의 출력을 복사한다 |
 | | `history-copy-command` | Ctrl+Y | 명령의 글만 복사한다 |
@@ -71,6 +72,7 @@
 | 설정 페이지 | 설정의 키(`settings-…`) |
 
 - 모든 동작과 화면마다의 키는 분류 하나에만 든다. 동작을 더하면 분류를 정하기 전에는 빌드되지 않고, 테스트가 `[keys]`의 이름마다 분류가 하나인지 본다.
+- 두 동작이 같은 키를 쓰면 설정의 키 묶음이 두 항목에 서로의 이름을 보인다. 터미널의 동작끼리, 한 화면의 키끼리, 그리고 터미널의 동작과 화면의 키가 겹친 것이다. pane 크기 바꾸기의 키는 그동안 터미널의 동작보다 먼저라 겹친 것으로 치지 않는다.
 - 화면마다의 키는 그 화면을 여는 동작과 같은 분류다. 찾기의 키는 `find`와 같이 화면과 스크롤에 든다.
 - 분류와 그 이름은 한 곳(`bindings.rs`와 `lang/`)에 있고, 도움말과 설정이 같이 쓴다. 도움말은 그 가운데 자주 쓰는 키만 보인다.
 
