@@ -71,7 +71,7 @@ The keys below follow the list's order and count running sessions only. The orde
 - Unseen output (`•`) and `!` are shown before the time in the list. `!` takes precedence over unseen output.
 - `!` is put on a session whose bell rang while no window showed it, and on a session shown in another pane of this window that got a bell or a notification (OSC 9 and the like) while the focus was in a different pane.
 - `•` is not put on a session that this window shows.
-- A notification from a session that no window shows is put up even when a window has the focus.
+- A notification from a session that no window shows is put up even when a window has the focus. Of several windows, only the one opened last puts it up.
 - Looking at that session clears the mark.
 - The daemon sends the list to the subscribed windows when the list changes, and knows for each session the time of the last output (`active_ms`), the time it was last used (`used_ms`), the unseen output and the bell.
 

@@ -108,7 +108,7 @@ This document collects what is not decided yet. Until it is decided, the "Now" w
 ### Bringing another process's window to the front
 
 - **Now**: when another window shows a session of the same tree, macOS brings that window of the same process to the front. On Linux and Windows, and on macOS when that window is another process's, the session opens in a new pane of this window.
-- **Known**: bringing another process's window needs telling that window through the daemon (a request and a notice added to the protocol). Wayland needs the activation token of the window pressed passed on (xdg-activation), and on Windows the process pressed must allow it with `AllowSetForegroundWindow`.
+- **Known**: another process's window can be told through the daemon (`Request::Raise`, used when a notification is clicked). What is left is the leave to come to the front. Wayland needs the activation token of the window pressed passed on (xdg-activation), and on Windows the process pressed must allow it with `AllowSetForegroundWindow`.
 - **Documents**: [Panes inside a window](design/panes.md#a-view-for-each-tree)
 
 ### Several views left of one tree
@@ -154,5 +154,5 @@ This document collects what is not decided yet. Until it is decided, the "Now" w
 ### Light or dark mode on Linux
 
 - **Now**: the window on Linux does not read the OS's light or dark mode. Even with `colors.theme_light` and `colors.theme_dark` written, it uses the theme of `colors.theme`.
-- **Known**: desktops tell the mode through the XDG desktop portal (`org.freedesktop.portal.Settings`) as `org.freedesktop.appearance` `color-scheme` (0 no preference, 1 dark, 2 light), and send the signal `SettingChanged` when it changes. Reading it needs a D-Bus client, which none of the crates depended on now has. The Linux window may depend on a D-Bus crate. The core, the daemon and the protocol may not. What is left to decide is how a mode that changes while a theme is being previewed behaves. Commands such as `gdbus` and `busctl` are not used, because which of them a distribution has differs.
+- **Known**: desktops tell the mode through the XDG desktop portal (`org.freedesktop.portal.Settings`) as `org.freedesktop.appearance` `color-scheme` (0 no preference, 1 dark, 2 light), and send the signal `SettingChanged` when it changes. The Linux window has a D-Bus client (`zbus`), which it connects only at its first notification. The core, the daemon and the protocol may not. What is left to decide is how a mode that changes while a theme is being previewed behaves. Commands such as `gdbus` and `busctl` are not used, because which of them a distribution has differs.
 - **Documents**: [Drawing](design/drawing.md#colour-themes-and-the-oss-light-or-dark-mode)

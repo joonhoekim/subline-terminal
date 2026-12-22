@@ -147,7 +147,15 @@ impl Daemon {
     /// Session `id` (`target`, as asked) listed under `parent`, else at the top; `client` is
     /// told why when it cannot be.
     fn list_under(&mut self, client: ClientId, id: SessionId, target: &Target, parent: Option<SessionId>) {
-        match self.set_parent(id, parent) {
+        let window = self.clients.get(&client).is_some_and(|c| c.notifies);
+        let set = self.set_parent(id, parent);
+        if set.is_ok()
+            && let Some(s) = self.session_mut(id)
+        {
+            // Moved in a window, a session stays whose it was, until it is taken to the top.
+            s.started_by_session = parent.is_some() && (s.started_by_session || !window);
+        }
+        match set {
             Ok(true) => self.list_changed(),
             Ok(false) => {}
             Err(why) => self.reply(client, Notice::Error(format!("session {target} cannot be listed there: {why}"))),

@@ -4,6 +4,7 @@
 use std::{io, time::Duration};
 
 use smithay_client_toolkit::{
+    activation::{ActivationHandler, ActivationState, RequestData},
     compositor::{CompositorHandler, CompositorState, FrameCallbackData},
     data_device_manager::{DataDeviceManagerState, data_device::DataDevice},
     delegate_registry,
@@ -57,6 +58,7 @@ mod clipboard;
 mod cursor;
 mod gestures;
 mod ime;
+mod notify;
 mod open;
 mod picker;
 mod picking;
@@ -64,6 +66,8 @@ mod render;
 mod scale;
 mod sheet;
 
+/// Where a program started finds its activation token.
+const TOKEN: &str = "XDG_ACTIVATION_TOKEN";
 const APP_ID: &str = "io.github.joonhoekim.SublineTerminal";
 
 struct App {
@@ -76,6 +80,10 @@ struct App {
     loop_handle: LoopHandle<'static, App>,
     qh: QueueHandle<App>,
     notices: channel::Sender<(view::ConnId, Option<Notice>)>,
+    notifier: notify::Notifier,
+    activation: Option<ActivationState>,
+    /// The token the window was started with, until it is first drawn.
+    token: Option<String>,
     gpu: Option<(Gpu, Renderer)>,
     /// Drawn at a fractional scale through a viewport, when the compositor offers it.
     fractional: Option<scale::Fractional>,
@@ -165,8 +173,11 @@ impl App {
             },
             Effect::Open(target) => open::open(target),
             Effect::Run { setting, words } => open_with(&mut self.view, setting, &words),
-            Effect::Notify { title, body } => {
-                drop(spawn_detached(std::process::Command::new("notify-send").args(["--app-name=subline-terminal", "--", &title, &body])));
+            Effect::Notify { title, body, session } => self.notifier.post(title, body, session),
+            Effect::Activate(token) => {
+                if let (Some(activation), Some(token)) = (&self.activation, token) {
+                    activation.activate::<App>(self.window.wl_surface(), token);
+                }
             }
             Effect::ImeCursor(rect) => self.ime.set_cursor(rect),
             Effect::DiscardComposing => self.ime.discard(),
@@ -178,7 +189,13 @@ impl App {
             Effect::Close => self.closed = true,
             // The compositor's title bar is its own, and a topbar is drawn inside the window.
             Effect::Colors { .. } | Effect::Topbar(_) => {}
-            Effect::NewWindow { args, cwd } => drop(spawn_detached(&mut new_window(self.view.program(), args, cwd))),
+            Effect::NewWindow { args, cwd, token } => {
+                let mut new = new_window(self.view.program(), args, cwd);
+                if let Some(token) = token {
+                    new.env(TOKEN, token);
+                }
+                drop(spawn_detached(&mut new));
+            }
             Effect::OpenMachine(host) => drop(spawn_detached(&mut machine_window(self.view.program(), host.as_deref()))),
             Effect::Become(exe, args) => {
                 use std::os::unix::process::CommandExt;
@@ -245,6 +262,10 @@ impl App {
         }
         gpu.swap();
         self.frame_pending = true;
+        // A window with nothing in it yet is none to bring to the front.
+        if let Some(token) = self.token.take() {
+            self.effect(Effect::Activate(Some(token)));
+        }
     }
 }
 
@@ -554,6 +575,11 @@ impl TouchHandler for App {
     }
 }
 
+impl ActivationHandler for App {
+    type RequestUdata = ();
+    fn new_token(&mut self, _: String, _: &RequestData<()>) {}
+}
+
 impl ProvidesRegistryState for App {
     fn registry(&mut self) -> &mut RegistryState {
         &mut self.registry
@@ -567,9 +593,10 @@ smithay_client_toolkit::delegate_dispatch2!(App);
 pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
     // An activation token is for the window started with it, not for what the window opens:
     // an app given one raises its own window, on whatever screen that is.
+    let token = std::env::var(TOKEN).ok().filter(|t| !t.is_empty());
     // Safety: no other thread has started yet.
     unsafe {
-        std::env::remove_var("XDG_ACTIVATION_TOKEN");
+        std::env::remove_var(TOKEN);
         std::env::remove_var("DESKTOP_STARTUP_ID");
     }
     // TODO(미결): the desktop's light or dark mode (the portal's color-scheme over D-Bus) is not
@@ -588,6 +615,16 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         .insert_source(received, |event, _, app: &mut App| {
             if let channel::Event::Msg((link, notice)) = event {
                 app.view.heard(link, notice);
+            }
+            app.apply();
+        })
+        .map_err(|e| io::Error::other(e.to_string()))?;
+
+    let (clicks, clicked) = channel::channel::<notify::Click>();
+    loop_handle
+        .insert_source(clicked, |event, (), app: &mut App| {
+            if let channel::Event::Msg(click) = event {
+                app.view.notification_clicked(click.session, click.token);
             }
             app.apply();
         })
@@ -629,6 +666,9 @@ pub fn run(start: Start) -> Result<(), Box<dyn std::error::Error>> {
         loop_handle,
         qh: qh.clone(),
         notices,
+        notifier: notify::Notifier::new(clicks),
+        activation: ActivationState::bind(&globals, &qh).ok(),
+        token,
         gpu: None,
         fractional,
         frame_pending: false,

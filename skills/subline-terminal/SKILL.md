@@ -36,6 +36,8 @@ Keep existing assignments with their coordinator. For an slc task, use the brief
 
 Use `status busy --transcript PATH --resume CMD` to report a conversation and how to reopen it when a hook does not. Update `say` after a status change to keep lines from appearing faded.
 
+When the user asks to be told away from the machine, send them `subline-terminal push --title TITLE TEXT`. It uses the user's `push.command` and leaves the machine: put no secrets, code or output in it. States are sent by themselves when the user set that up, so do not repeat them.
+
 ## Run a program
 
 Use the returned name even if you suggested one. A collision adds a number. Keep only sessions the user wants, and report their names.

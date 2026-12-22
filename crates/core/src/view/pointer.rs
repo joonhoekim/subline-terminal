@@ -475,6 +475,9 @@ impl View {
     /// The pointer at a surface point: pressed, moved, let go or turned, with the modifiers held
     /// as it was.
     pub fn pointer(&mut self, position: (f64, f64), kind: Pointer, modifiers: Modifiers) {
+        if !matches!(kind, Pointer::Over | Pointer::Leave) {
+            self.used();
+        }
         self.modifiers = modifiers;
         self.pointer.at = position;
         if self.viewer.is_some() {

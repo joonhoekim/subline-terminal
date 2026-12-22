@@ -38,7 +38,9 @@ mod on_screen;
 mod page_picks;
 mod pages;
 mod panels;
+mod presence;
 mod probing;
+mod raise;
 mod roles;
 mod session_list;
 mod sessions;
@@ -223,8 +225,14 @@ impl Rig {
         self.view.pointer(at, kind, self.held);
     }
 
-    /// The requests sent on connection `i` (in the order opened) since the last look.
+    /// The requests sent on connection `i` (in the order opened) since the last look, but that
+    /// it is a window's, which every one is told to be, and used ([`Self::sent_on`]).
     fn requests_on(&mut self, i: usize) -> Vec<Request> {
+        self.sent_on(i).into_iter().filter(|r| !matches!(r, Request::Notifies | Request::Present(_))).collect()
+    }
+
+    /// As [`Self::requests_on`], every one.
+    fn sent_on(&mut self, i: usize) -> Vec<Request> {
         let mut out = Vec::new();
         let mut daemon = self.daemon.borrow_mut();
         let Some(stream) = daemon.get_mut(i) else { return out };

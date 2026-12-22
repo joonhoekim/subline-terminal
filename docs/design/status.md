@@ -233,6 +233,53 @@ That `send` ended with 0 says the text was typed, not that the program took it. 
   In Codex 0.179.0 it comes for `/init` and not for `/compact` and `/new`. In Gemini CLI 0.47.0 it does not come for `/stats`, `/clear` and `/compress` (SessionStart confirms `/clear`). So `send --enter --mark` says this on stderr when the text begins with `/`.
 - Text sent to a busy Claude Code counts as taken when it goes into the queue. A `wait --since MARK` after it may first end at the done of the turn that was running. When `send` said `typed-busy`, check that the done is of the work sent.
 
+## Telling the user of a status
+
+- When a session comes to waiting, done or error and stays so for 1.5 seconds, the daemon tells one window (`Notice::State`). When it is busy again before that, nothing is told. This keeps a question answered at once, and work that goes on right after a turn ends, from being told.
+- Only a told status is told, and a waiting guessed from the bell or notification of a program known as an agent. Output that stopped is no evidence that the work finished, so done is not guessed.
+- A turn's length is from the first busy after a rest to done or error. A waiting in between does not break the turn. A turn whose start was not told is sent with its length unknown, and the window takes it as not short.
+- Nothing is told when:
+  - a client that shows the session has the focus. The workbench `slc` does not tell its focus, so while the session that `slc` runs in has the focus, every session `slc` shows is taken as looked at.
+  - a window received a notification or bell that the program sent itself, from 1.5 seconds before the session came to the status until it is told.
+- One window is told. A window says on each of its connections that it is a client that puts notifications up (`Request::Notifies`). When panes show the session, the owner is told, else the pane used last; when none does, the window opened last.
+- A session that another session started (a worker) is sent marked as one, and the window puts it up only when `notify.workers` is on. It is a worker when a client other than the user's window set its parent. The session of a pane the user split has a parent too, but is not a worker. A session moved to the top in a window is no longer a worker.
+- The window decides by its own settings which statuses to put up (`notify.states`, `notify.done_after`). An error is on together with done, whatever the turn's length.
+- A status told before a hot restart is not told again by the new daemon.
+
+## Sending to a phone
+
+- The daemon sends the user messages with `push.command`. It is the one way the terminal and the workbench reach the user when no window is open. No service is chosen for the user: their command decides it.
+- Two things are sent: the statuses of sessions, at the same moments as in [Telling the user of a status](#telling-the-user-of-a-status), and messages that programs send with `push` (`Request::Push`).
+- Of the statuses, only those `push.states` picks are sent. `notify.done_after` and `notify.workers` hold here too. A status is sent even when the program put up a notification of its own, because that one does not reach the phone.
+- With `push.when` at `away`, a status is sent only while nobody is at a window. Somebody is at a window that has the focus and got a key, the pointer or a touch within `push.away_after` minutes. The window measures that with the tick it has anyway and tells the daemon only when it changes (`Request::Present`), not for each key. Of a terminal with `attach --here`, the daemon goes by its focus and what is typed.
+- A status that came while somebody was there is kept, and sent once when nobody is any more. One that changed before that is let go of. Three seconds without anybody have to pass first, because the focus is nowhere for a moment as it goes from one window to another and as windows connect again after a hot restart.
+- A status's message has the session's name, the status and the note the program gave, and nothing else. The text on the screen and what was said with `say` are not in it.
+- The command is run as the list of its arguments, without a shell. The message is given as JSON on standard input, in environment variables, and in placeholders in the arguments. Placeholders are replaced once: one inside the text put in is not replaced again.
+- A title is one line of up to 200 bytes, and a text up to 4000 bytes. Control characters other than line breaks and tabs are left out.
+- The command has 20 seconds. Past that it is ended, with the processes it started (on Windows, that process alone).
+- Up to three run at once and up to ten in a minute. The rest wait and are sent merged into one message, each with an equal share of the room. A session's new status takes the place of its old one that still waits. Up to 100 wait, and of those past that only the number is said.
+- `push` says the result once the command ended. A message that has to wait is answered so at once. When a status or a merged message could not be sent, a window's line says why (`Notice::Trouble`), or the next window opened when there is none. It is not sent again.
+- A hot restart waits 1 second for commands that run, then stops them. The messages stopped and those that waited are sent by the new daemon. When a command had sent its message just before it was stopped, the same message may come twice.
+
+## Staying awake while work goes on
+
+- With `power.keep_awake` on (off by default), the daemon keeps the computer from going to sleep by itself while there is a session an agent works in. It needs no window, and the screen may turn off. The daemon reads the settings file of its own computer itself.
+- How each platform is kept awake:
+
+  | Platform | How |
+  | --- | --- |
+  | Linux | `systemd-inhibit --what=idle --mode=block`. Only going to sleep by itself is held: closing the lid, the sleep key and choosing sleep work as ever. `sleep` is not used, because logind then refuses a sleep the user asks for as well. It holds logind's `IdleAction` and the desktops that heed logind's `idle` lock, some of which keep the screen on too. A desktop that does not heed it still goes to sleep by its own setting |
+  | macOS | `caffeinate -i` |
+  | Windows | `SetThreadExecutionState(ES_CONTINUOUS \| ES_SYSTEM_REQUIRED)` in a thread of its own |
+
+- A session at work is one whose program told busy, and one whose agent told nothing and printed within 3 seconds.
+- So that a stuck session does not hold it for ever, a session does not count as at work when:
+  - for 10 minutes there was no output, no status told and no input from the user.
+  - for 12 hours there was only output, with no status told and no input from the user.
+- While a session is at work the daemon looks again every 10 seconds, and lets go 30 seconds after the last one finished.
+- On Linux and macOS the program runs a `cat` that ends when a pipe the daemon holds closes. So it ends with the daemon, however the daemon ends. A hot restart waits for that program to end first, and the new daemon starts it again.
+- When the computer cannot be kept awake, a window's line says why (`Notice::Trouble`), and it is tried again after 10 minutes. With no window, the next one opened says it.
+
 ## Claude Code hook
 
 `subline-terminal hook claude` takes a hook event of Claude Code on standard input and turns it into what `status`, `say` and `peers` do. How to set it up is in the [Guide](../guide.md).

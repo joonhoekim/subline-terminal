@@ -413,7 +413,7 @@ impl Settings {
             Kind::Bool { .. } => t().on_off.join(" · "),
             Kind::Color { .. } | Kind::Colors => "#rrggbb".into(),
             Kind::Keys => t().keys_range.into(),
-            Kind::Text { .. } => t().text_range.into(),
+            Kind::Text { .. } | Kind::Command { .. } => t().text_range.into(),
         };
         if matches!(e.kind, Kind::Theme { .. }) {
             r = self.draw_theme(c, r, (x, end), bottom, e);
