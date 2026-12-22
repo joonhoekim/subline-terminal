@@ -1,6 +1,9 @@
 //! What the user has typed into a program and not sent, guessed from the keys: the daemon sees
 //! what goes in, not what the program made of it.
 
+#[cfg(unix)]
+use crate::hot_restart::SavedDraft;
+
 /// How many characters are in the program's input line, as near as the keys tell.
 #[derive(Debug, Default)]
 pub(crate) struct Draft {
@@ -35,6 +38,21 @@ enum At {
 const LONGEST: usize = 64;
 
 impl Draft {
+    /// What a new daemon is handed of it, unless there is nothing to know: that of a program
+    /// whose process group in front is `group`. A sequence of keys cut in two is not in it.
+    #[cfg(unix)]
+    pub(crate) fn saved(&self, group: i32) -> Option<SavedDraft> {
+        let &Self { chars, aside, paste, backslash, at: _ } = self;
+        (chars > 0 || aside > 0 || paste || backslash).then_some(SavedDraft { chars: chars as u64, aside: aside as u64, paste, backslash, group })
+    }
+
+    /// The one an older daemon handed over.
+    #[cfg(unix)]
+    pub(crate) fn taken_over(saved: &SavedDraft) -> Self {
+        let &SavedDraft { chars, aside, paste, backslash, group: _ } = saved;
+        Self { chars: chars as usize, aside: aside as usize, at: At::Text, paste, backslash }
+    }
+
     /// There is one, as far as is known.
     pub(crate) fn any(&self) -> bool {
         self.chars > 0

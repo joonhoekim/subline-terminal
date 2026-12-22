@@ -158,6 +158,34 @@ fn a_hot_restart_does_not_wait_behind_a_flood_of_events() {
     assert_eq!(c.sessions().len(), 1);
 }
 
+/// What the user typed and did not send, a hot restart later: `send --enter` still does not
+/// join a line to it, and once it is sent there is none.
+#[test]
+fn a_draft_is_still_known_after_a_hot_restart() {
+    let daemon = start("hot-restart-draft");
+    let mut a = attached(&daemon, "x");
+    let held = |c: &mut Client| {
+        c.send(Request::named("x", Act::Hold { unless_draft: true }));
+        let held = c.until("whether it is held", |n| match n {
+            Notice::Held { taken, draft } => Some((*taken, *draft)),
+            _ => None,
+        });
+        c.send(Request::named("x", Act::Release));
+        held
+    };
+    a.send(Request::Input(b"echo mine".to_vec()));
+    assert_eq!(held(&mut a), (false, true));
+    hot_restart(&daemon, &mut a);
+    let mut b = daemon.client();
+    assert_eq!(held(&mut b), (false, true), "typed before it");
+    b.send(Request::Attach { name: "x".into(), size: SIZE });
+    b.until_text("$ echo mine");
+    assert_eq!(held(&mut b), (false, true), "the same program is in front");
+    b.send(Request::Input(b"\r".to_vec()));
+    b.until_line("mine");
+    assert_eq!(held(&mut b), (true, false), "sent");
+}
+
 /// All of what was typed comes to a program that reads it only after the hot restart to `to`.
 fn typed_is_read_after(daemon: &Daemon, to: PathBuf) {
     let mut a = attached(daemon, "x");
