@@ -245,8 +245,10 @@ impl View {
     /// The frame to draw now, glyphs put into the atlas on the way.
     pub fn frame(&mut self, atlas: &mut scene::Atlas, texture: &mut dyn scene::Texture) -> scene::Frame {
         let motion = self.shared.config.ui_motion.then(|| self.activity_frame());
+        self.sidebar.list.set_palette(&self.shared.palette);
         self.sidebar.list.begin_frame(motion);
         if let Some(page) = &mut self.page {
+            page.set_palette(&self.shared.palette);
             page.begin_frame(motion);
         }
         self.bars_linger();
@@ -327,6 +329,7 @@ impl View {
         }
         self.frames += 1;
         self.shared.dirty = false;
+        self.schedule_activity();
         frame
     }
 

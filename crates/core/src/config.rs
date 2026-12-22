@@ -22,7 +22,10 @@
 
 use std::path::PathBuf;
 
-use subline_terminal_proto::{activity::MotionStyle, env::SessionEnv};
+use subline_terminal_proto::{
+    activity::{MotionStyle, TextEffect},
+    env::SessionEnv,
+};
 use toml::Value;
 
 use crate::{
@@ -302,7 +305,7 @@ pub(crate) const KNOBS: &[Knob] = &[
         "A complete interface, fonts and colours. Each edition remembers its adjustments. Choose custom to return to your own settings",
     ),
     knob("ui.style", field!(Choice Style: style), "", "The style of the window controls and layout. Leaves the terminal font and colour theme alone"),
-    knob("ui.motion", field!(Bool: ui_motion), "", "Animate working indicators in all styles and pane focus in Garden and Instrument. Shared by all editions"),
+    knob("ui.motion", field!(Bool: ui_motion), "", "Animate activity marks, status text and previews in all editions, and pane focus in Garden and Instrument"),
     knob(
         "ui.activity_style",
         Kind::Choice {
@@ -312,6 +315,26 @@ pub(crate) const KNOBS: &[Knob] = &[
         },
         "",
         "The working indicator in all editions. Press Enter to compare the styles. Turn on ui.motion to animate the previews",
+    ),
+    knob(
+        "ui.text_effect",
+        Kind::Choice {
+            names: TextEffect::NAMES,
+            get: |c| c.ui_text_effect.key(),
+            set: |c, name| TextEffect::named(name).map(|effect| c.ui_text_effect = effect),
+        },
+        "",
+        "The text effect while a session is working. Enter previews the effects. Off keeps only the working indicator moving",
+    ),
+    knob(
+        "ui.waiting_effect",
+        Kind::Choice {
+            names: TextEffect::NAMES,
+            get: |c| c.ui_waiting_effect.key(),
+            set: |c, name| TextEffect::named(name).map(|effect| c.ui_waiting_effect = effect),
+        },
+        "",
+        "The text effect while a session needs an answer. The question mark stays in place. Enter previews the effects",
     ),
     knob(
         "ui.sidebar_width",
@@ -564,6 +587,8 @@ pub struct Config {
     pub(crate) ui_scale: f32,
     pub(crate) ui_motion: bool,
     pub(crate) ui_activity_style: MotionStyle,
+    pub(crate) ui_text_effect: TextEffect,
+    pub(crate) ui_waiting_effect: TextEffect,
     pub(crate) edition: Edition,
     pub(crate) style: Style,
     /// Sidebar width in logical pixels for Editorial and Workstation.
@@ -646,6 +671,8 @@ impl Default for Config {
             ui_scale: 1.0,
             ui_motion: true,
             ui_activity_style: MotionStyle::default(),
+            ui_text_effect: TextEffect::default(),
+            ui_waiting_effect: TextEffect::Breathe,
             edition: Edition::Custom,
             style: Style::default(),
             ui_sidebar_width: 256.0,
@@ -1392,6 +1419,7 @@ mod tests {
         agree(ThemeColor::ALL, ThemeColor::NAMES, ThemeColor::name, ThemeColor::named);
         agree(FlowPreset::ALL, FlowPreset::NAMES, FlowPreset::name, FlowPreset::named);
         agree(&MotionStyle::ALL, MotionStyle::NAMES, MotionStyle::key, MotionStyle::named);
+        agree(&TextEffect::ALL, TextEffect::NAMES, TextEffect::key, TextEffect::named);
         agree(lang::Choice::ALL, lang::Choice::NAMES, lang::Choice::name, lang::Choice::named);
         agree(&Mode::ALL, LAYOUTS, Mode::name, Mode::named);
         agree(Small::ALL, Small::NAMES, Small::name, Small::named);

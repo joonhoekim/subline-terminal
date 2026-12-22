@@ -4,10 +4,55 @@
 use std::collections::HashMap;
 
 pub use subline_terminal_proto::activity::{BUSY_MS, RANG_MS};
-use subline_terminal_proto::activity::{State, agent, project};
+use subline_terminal_proto::activity::{Motion, State, TextTint, agent, project};
 use subline_terminal_proto::{Activity, Color, Progress, ProgressKind, SessionId, SessionInfo};
 
-use crate::tui;
+use crate::{
+    palette::{Palette, Rgb, contrast},
+    tui,
+};
+
+/// The same ramps serve the cell grid, the settings samples and shaped labels.
+/// Keep a waiting session warm even as its words brighten.
+pub(crate) fn text_rgb(tint: TextTint, state: State, base: Rgb, palette: &Palette) -> Rgb {
+    let mix = |a: Rgb, b: Rgb, t: f32| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
+    let (accent, secondary, peak) = if state == State::Waiting {
+        let gold = palette.rgb(tui::YELLOW);
+        (mix(gold, palette.rgb(tui::RED), 0.8), mix(gold, palette.foreground, 0.65), palette.foreground)
+    } else {
+        let peak = if base == palette.foreground { palette.rgb(tui::ACCENT) } else { palette.foreground };
+        (palette.rgb(Color::Indexed(14)), palette.rgb(Color::Indexed(13)), peak)
+    };
+    let c = mix(mix(base, accent, tint.accent), secondary, tint.secondary);
+    let c = mix(c, peak, tint.peak);
+    let lift = (3.5 - contrast(c, palette.background)).clamp(0.0, 2.5) / 3.0;
+    mix(c, palette.foreground, lift)
+}
+
+pub(crate) fn text_colour(frame: Motion, state: State, start: usize, width: usize, total: usize, base: Color, palette: &Palette) -> Color {
+    let tint = frame.tint(state, start, width, total);
+    if tint == TextTint::default() {
+        return base;
+    }
+    let [r, g, b] = subline_terminal_surface::palette::byte(text_rgb(tint, state, palette.rgb(base), palette));
+    Color::Rgb(r, g, b)
+}
+
+/// Sample once for both halves of a wide character, after fitting the line.
+pub(crate) fn tint_cells(cells: &mut [subline_terminal_proto::Cell], frame: Motion, state: State, palette: &Palette) {
+    let total = cells.len();
+    let mut start = 0;
+    while start < total {
+        let cell = &cells[start];
+        let wide = cell.flags & subline_terminal_proto::flags::WIDE != 0 && start + 1 < total;
+        let width = 1 + usize::from(wide);
+        let ink = text_colour(frame, state, start, width, total, cell.fg, palette);
+        for c in &mut cells[start..start + width] {
+            c.fg = ink;
+        }
+        start += width;
+    }
+}
 
 /// It said what it does, or runs a program known to work on its own.
 pub fn at_work(s: &SessionInfo) -> bool {

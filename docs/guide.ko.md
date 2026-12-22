@@ -235,7 +235,9 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 - Silence는 창 조작에 필요한 경우만 앱 상단바를 표시한다. Ctrl+Shift+B로 사이드바를 접고 펼친다. Garden은 세션을 나뭇가지로 연결하고 포커스를 옮긴 pane에는 잎이 자란다.
 - Instrument는 pane 위의 채널을 클릭하거나 탭하면 그 pane으로 포커스가 이동한다. 프로그램이 진행률을 알리면 링에 표시한다. 채널 번호는 사이드바가 아닌 pane 순서다. 창이 작거나 `window.topbar`를 끄면 채널을 숨긴다.
 - 모양에서 `ui.activity_style`을 선택하고 Enter를 누르면 작업 중 표시 8가지를 한 번에 미리 볼 수 있다. 원하는 모양을 선택한 뒤 Enter로 확정하거나 설정 행에서 ←와 →로 바꾼다. 기본값은 `orbit`이다. 세션 목록과 pane 제목에 같은 모양이 나오고 작업 중에는 표시등의 밝기가 변한다.
-- `ui.motion`을 끄면 모든 에디션에서 작업 중 표시와 표시등이 움직이지 않는다. Garden과 Instrument에서 포커스를 옮길 때의 애니메이션도 꺼진다.
+- 모양에서 **작업 중 문장 효과**(`ui.text_effect`)나 **답변 대기 문장 효과**(`ui.waiting_effect`)를 선택하고 Enter를 누르면 같은 문장에 Highlight, Aurora, Breathe, Echo, Reveal, Finish, Off를 적용한 모습을 비교할 수 있다. Off를 선택하면 해당 상태의 문장만 정지한다. 작업 중 표시 모양은 따로 설정한다.
+- 기본으로 작업 중에는 Orbit 옆의 문장을 따라 밝은 색이 지나간다(Highlight). 답변을 기다릴 때는 노란 `?` 옆 문장의 색이 천천히 변한다(Breathe). 다른 상태의 문장은 움직이지 않는다.
+- `ui.motion`을 끄면 모든 에디션에서 상태 표시와 표시등, 문장, 미리보기가 움직이지 않는다. Garden과 Instrument에서 포커스를 옮길 때의 애니메이션도 꺼진다.
 - 사이드바의 기본값 `classic`은 터미널 글자 크기를 따라간다(`sessions.sidebar_width`, 16~60칸). `editorial`은 목차처럼 번호와 제목을, `workstation`은 상태등과 진행 막대를 강조한다. Classic을 제외한 스타일은 너비를 논리 픽셀로 저장한다(`ui.sidebar_width`, 184~440). 본문 글꼴 크기를 바꿔도 목록의 폭과 글자 크기는 그대로다.
 - 찾는 말이 있으면 [+ 새 세션]이 그 이름으로 만든다. 찾은 세션이 없으면 Enter도 그렇게 한다.
 - 세션 아래에는 그 세션의 마지막 줄들이 보인다(`sessions.preview_lines`, 기본 2): 가장 새 명령의 출력 끝, 프롬프트 표시가 없으면 화면의 끝이다. 여기서 그림은 `[IMAGE]`로 표시한다. Claude Code는 hook을 걸어 두면 보낸 프롬프트와 마지막 답변의 끝이 보인다(걸지 않으면 입력 칸 둘레의 글이 보인다).

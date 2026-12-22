@@ -397,14 +397,28 @@ impl Picker {
         }
         let name_end = right.max(least);
         let fits = name_end < badge_at;
+        let compact_status = self.indicator(s).filter(|_| self.simple);
         let fg = match (s.ended.is_some(), here || chosen) {
             (true, _) => DIM,
+            _ if compact_status.is_some_and(|i| i.state == State::Waiting) => YELLOW,
             (false, true) => ACCENT,
             (false, false) => Color::Foreground,
         };
         let (from, room) = (3 + indent, name_end.saturating_sub(3 + indent));
         let called = if numbered { fit_title(&s.title, room) } else { fit(&s.name, room) };
-        c.heading(r, from..name_end, called, fg, bg, here || chosen);
+        let effect = compact_status.filter(|_| from < end && room > 0 && !called.is_empty()).and_then(|status| self.text_motion(status.state));
+        let ink = match effect {
+            Some((motion, state)) if c.headings.is_some() => crate::activity::text_colour(motion, state, 0, 1, 1, fg, &self.palette),
+            _ => fg,
+        };
+        let used = width(&called).min(room).min(c.cols.saturating_sub(from));
+        c.heading(r, from..name_end, called, ink, bg, here || chosen);
+        if c.headings.is_none()
+            && let Some((motion, state)) = effect
+        {
+            let offset = r * c.cols + from;
+            crate::activity::tint_cells(&mut c.cells[offset..offset + used], motion, state, &self.palette);
+        }
         if fits {
             badge(c, r, badge_at, &when, Color::Foreground, if chosen { Color::Background } else { RAISED }, bg);
         }
@@ -443,7 +457,17 @@ impl Picker {
         // Under a title in the name's place, or with no title, the folder.
         let folder = s.dir.as_deref().or(s.cwd.as_deref()).map(tui::tilde).unwrap_or_default();
         let about = note.unwrap_or(if numbered || s.title.is_empty() { &folder } else { &s.title });
-        c.put(r + 1, col..about_end, &fit_title(about, about_end.saturating_sub(col)), DIM, bg, 0);
+        let waiting = doing.is_some_and(|i| i.state == State::Waiting);
+        let ink = if waiting { YELLOW } else { DIM };
+        let end_note = c.put(r + 1, col..about_end, &fit_title(about, about_end.saturating_sub(col)), ink, bg, 0);
+        let span = if waiting && end_note == col && from < about_end { from..from + 1 } else { col..end_note };
+        if !span.is_empty()
+            && r + 1 < c.rows
+            && let Some((motion, state)) = doing.and_then(|i| self.text_motion(i.state))
+        {
+            let offset = (r + 1) * c.cols;
+            crate::activity::tint_cells(&mut c.cells[offset + span.start..offset + span.end], motion, state, &self.palette);
+        }
         let last = &s.tail[s.tail.len().saturating_sub(self.preview)..];
         let faint = if crate::activity::said_before_change(s) { flags::DIM } else { 0 };
         for (n, line) in last.iter().enumerate() {

@@ -158,6 +158,9 @@ impl View {
     /// A finger rested where it went down: on a header it drags the pane, elsewhere it selects
     /// the word there, in the pane it is on.
     pub fn hold_elapsed(&mut self, id: i32, hold: u64) {
+        if id == ACTIVITY {
+            return self.refresh_activity(hold, self.activity_frame());
+        }
         if id == SETTLE {
             return self.settled(hold);
         }

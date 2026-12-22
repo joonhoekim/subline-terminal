@@ -260,20 +260,31 @@ fn the_settings_preview_keeps_moving_without_a_working_session() {
     rig.view.set_size((1280, 820));
     rig.view.open_settings();
     rig.view.input_method(String::new(), Some("ui.activity_style".into()));
-    let changes = |view: &mut View| {
-        view.effects();
-        for at in [Duration::ZERO, TICK] {
-            view.refresh_activity(proto::activity::Motion::at_tick(at, TICK));
-        }
-        view.effects().iter().any(|effect| matches!(effect, Effect::Redraw))
+    let timer = |view: &mut View| {
+        view.effects().into_iter().find_map(|e| match e {
+            Effect::Hold { id: ACTIVITY, hold, after } => {
+                assert!(!after.is_zero() && after <= proto::activity::Motion::until_next(Duration::ZERO));
+                Some(hold)
+            }
+            _ => None,
+        })
     };
     rig.frame();
-    assert!(changes(&mut rig.view));
+    let hold = timer(&mut rig.view).expect("the animation has a deadline");
+    rig.frame();
+    assert_eq!(timer(&mut rig.view), None, "the earlier timer is still pending");
+    let next = [Duration::ZERO, TICK].map(proto::activity::Motion::at).into_iter().find(|m| rig.view.page.as_ref().unwrap().work_changed(*m)).unwrap();
+    rig.view.refresh_activity(hold, next);
+    assert!(rig.view.effects().iter().any(|e| matches!(e, Effect::Redraw)));
+    rig.frame();
+    let hold = timer(&mut rig.view).expect("the next frame schedules its own timer");
     rig.view.shared.config.ui_motion = false;
     rig.frame();
-    assert!(!changes(&mut rig.view));
+    assert_eq!(timer(&mut rig.view), None);
+    rig.view.hold_elapsed(ACTIVITY, hold);
+    assert!(rig.view.effects().is_empty(), "a pending timer does nothing after disabling motion");
     rig.view.shared.config.ui_motion = true;
     rig.view.open_help();
     rig.frame();
-    assert!(!changes(&mut rig.view));
+    assert_eq!(timer(&mut rig.view), None, "the preview is hidden");
 }

@@ -107,7 +107,7 @@ pub enum Effect {
     /// process has it (`View::reveal`), is brought to the front; else `View::open_in_this_window`.
     Raise(String),
     /// `View::hold_elapsed(id, hold)` after this long: a finger resting, the pointer on a topbar
-    /// button, or the keys sizing the panes resting.
+    /// button, the keys sizing the panes resting, or the next activity frame.
     Hold {
         id: i32,
         hold: u64,

@@ -20,7 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use subline_terminal_proto::{
     Color, Cursor, CursorShape, Modes, Screen, SessionId, SessionInfo,
-    activity::{Motion, State},
+    activity::{Motion, State, TextEffect},
     flags,
 };
 
@@ -93,6 +93,7 @@ pub(crate) struct Picker {
     pub(crate) sessions: Vec<SessionInfo>,
     indicators: HashMap<SessionId, crate::activity::Indicator>,
     motion: Option<Motion>,
+    palette: crate::palette::Palette,
     work_shown: std::cell::Cell<bool>,
     /// The machine whose sessions these are, when it is another: on the remote button.
     pub(crate) machine: Option<String>,
@@ -244,8 +245,12 @@ impl Picker {
         self.indicators.get(&session.id)
     }
 
-    /// The list, pane titles and meters share one phase. Only a visible working mark
-    /// needs another frame on the window's next regular tick.
+    pub(crate) fn set_palette(&mut self, palette: &crate::palette::Palette) {
+        self.palette.clone_from(palette);
+    }
+
+    /// The list, pane titles and meters share one phase. Only a visible moving mark
+    /// or label needs another frame.
     pub(crate) fn begin_frame(&mut self, motion: Option<Motion>) {
         self.motion = motion;
         if let Some(page) = &mut self.settings {
@@ -254,9 +259,13 @@ impl Picker {
         self.work_shown.set(false);
     }
 
-    pub(crate) fn work_changed(&self, next: Motion) -> bool {
+    pub(crate) fn work_visible(&self) -> bool {
         let preview = self.tab == Tab::Settings && self.settings.as_ref().is_some_and(Settings::motion_shown);
-        (self.work_shown.get() || preview) && self.motion.is_some_and(|shown| shown != next)
+        (self.work_shown.get() || preview) && self.motion.is_some()
+    }
+
+    pub(crate) fn work_changed(&self, next: Motion) -> bool {
+        self.work_visible() && self.motion != Some(next)
     }
 
     fn work_motion(&self, state: State) -> Option<Motion> {
@@ -266,6 +275,12 @@ impl Picker {
         let motion = self.motion?;
         self.work_shown.set(true);
         Some(motion)
+    }
+
+    fn text_motion(&self, state: State) -> Option<(Motion, State)> {
+        let motion = self.motion.filter(|m| m.effect(state) != TextEffect::Off)?;
+        self.work_shown.set(true);
+        Some((motion, state))
     }
 
     pub(crate) fn mark(&self, status: &crate::activity::Indicator) -> &'static str {

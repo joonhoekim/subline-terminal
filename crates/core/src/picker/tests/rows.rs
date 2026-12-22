@@ -185,7 +185,44 @@ fn working_moves_in_one_cell_only_while_shown() {
     typing(&mut p, "review");
     p.begin_frame(Some(first));
     assert!(side(&p).iter().any(|l| l.contains("? check")));
+    assert!(p.work_changed(next), "the question stays still but the note changes colour");
+    p.begin_frame(Some(first.with_text(TextEffect::Highlight, TextEffect::Off)));
+    assert!(side(&p).iter().any(|l| l.contains("? check")));
     assert!(!p.work_changed(next));
+}
+
+#[test]
+fn status_text_changes_ink_in_place_across_wide_cells() {
+    use std::time::Duration;
+
+    let mut p = picker();
+    let mut s = session("review", 0, None);
+    s.status = Some(subline_terminal_proto::Status { state: Activity::Waiting, note: "승인 요청".into(), since_ms: 0 });
+    p.set_sessions(vec![s]);
+    let (r, start) = find(&p, "승인 요청");
+    let dark = Motion::default();
+    let bright = Motion::at(Duration::from_millis(1800));
+    p.begin_frame(Some(dark));
+    let before = p.side_screen(30, 20, false);
+    p.begin_frame(Some(bright));
+    let after = p.side_screen(30, 20, false);
+    assert_eq!(before.text(), after.text());
+    let i = r * 30 + start;
+    assert_eq!(after.cells[i - 2].c, '?');
+    assert_eq!(after.cells[i - 2].fg, YELLOW);
+    assert_ne!(before.cells[i].fg, after.cells[i].fg);
+    assert_eq!(after.cells[i].fg, after.cells[i + 1].fg);
+    assert_ne!(after.cells[i + 1].flags & flags::WIDE_SPACER, 0);
+    p.simple = true;
+    for ui in [false, true] {
+        p.begin_frame(Some(bright));
+        let (screen, headings) = p.side_layout(30, 20, false, ui);
+        assert!(p.work_visible());
+        assert!(screen.cells.iter().any(|c| c.c == '?' && c.fg == YELLOW));
+        if ui {
+            assert!(headings.iter().any(|h| h.text == "review"));
+        }
+    }
 }
 
 #[test]

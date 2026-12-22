@@ -212,7 +212,7 @@ fn build_once(atlas: &mut Atlas, texture: &mut dyn Texture, fonts: &mut Fonts, p
         }
     }
     if let Some(panel) = content.panel {
-        builder.panel(fonts, panel);
+        builder.panel(fonts, panel, palette);
     }
     builder.labels(fonts, content.labels);
     let (bg, a) = (palette.background, palette.opacity);

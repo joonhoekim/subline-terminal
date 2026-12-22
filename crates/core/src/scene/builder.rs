@@ -258,20 +258,31 @@ impl Builder<'_> {
         }
     }
 
-    pub(super) fn panel(&mut self, fonts: &mut Fonts, panel: &crate::picker::panel::Panel) {
+    pub(super) fn panel(&mut self, fonts: &mut Fonts, panel: &crate::picker::panel::Panel, palette: &Palette) {
         use crate::picker::panel::Paint;
         for part in &panel.paint {
             match part {
                 Paint::Shape(r, fg, shape) => super::shapes::draw(*shape, *r, |points| self.tri(points, *fg)),
                 Paint::Fill(rect, fg) => self.rect(rect.tuple(), *fg),
-                Paint::Text { rect, text, size, fg, mono, bold, right } => {
+                Paint::Text { rect, text, size, fg, mono, bold, right, effect } => {
                     if text.is_empty() {
                         continue;
                     }
                     let preview = panel.preview_fonts.as_ref().map(|pair| pair[usize::from(*mono)].as_deref().unwrap_or_default());
                     let line = fonts.panel_family(text, *bold, *mono, *size, rect.h, preview);
                     let x = if *right { rect.right() - line.width } else { rect.x };
-                    self.placed(fonts, &line.glyphs, (x.round(), rect.y), *fg, Some(*rect));
+                    let at = (x.round(), rect.y);
+                    if let Some((frame, state)) = effect {
+                        let total = line.width.min(rect.w).ceil() as usize;
+                        for glyph in &line.glyphs {
+                            let start = (at.0 + glyph.x as f32 - rect.x).max(0.0) as usize;
+                            let tint = frame.tint(*state, start, 1, total);
+                            let ink = crate::activity::text_rgb(tint, *state, *fg, palette);
+                            self.placed(fonts, std::slice::from_ref(glyph), at, ink, Some(*rect));
+                        }
+                    } else {
+                        self.placed(fonts, &line.glyphs, at, *fg, Some(*rect));
+                    }
                 }
             }
         }

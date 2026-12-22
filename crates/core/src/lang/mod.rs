@@ -199,6 +199,7 @@ pub struct Words {
     pub(crate) section: &'static str,
     pub(crate) group_colors: &'static str,
     pub(crate) group_window: &'static str,
+    pub(crate) activity_samples: [&'static str; 2],
     pub(crate) group_prompt: &'static str,
     pub(crate) group_agents: &'static str,
     pub(crate) group_keys: &'static str,

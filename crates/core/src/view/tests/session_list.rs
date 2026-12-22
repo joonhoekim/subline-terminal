@@ -3,6 +3,28 @@
 use super::*;
 
 #[test]
+fn a_waiting_note_needs_a_timer_only_while_visible_and_animated() {
+    let mut rig = beside_sidebar(&[]);
+    rig.frame();
+    assert_eq!(hold_asked(&mut rig), None, "idle");
+    let status = Some(proto::Status { state: proto::Activity::Waiting, note: "Confirm changes".to_owned(), since_ms: 0 });
+    rig.window(Notice::Sessions(vec![proto::SessionInfo { status, ..info("s") }]));
+    rig.frame();
+    let (ACTIVITY, hold) = hold_asked(&mut rig).expect("a visible waiting note") else { panic!("an activity timer") };
+
+    rig.view.sidebar.expanded = false;
+    rig.frame();
+    rig.view.effects();
+    rig.view.hold_elapsed(ACTIVITY, hold);
+    assert!(rig.view.effects().is_empty(), "no redraw or replacement timer after hiding the list");
+
+    rig.view.sidebar.expanded = true;
+    rig.view.shared.config.ui_waiting_effect = proto::activity::TextEffect::Off;
+    rig.frame();
+    assert_eq!(hold_asked(&mut rig), None, "waiting disabled separately");
+}
+
+#[test]
 fn the_list_takes_its_cells_and_a_press_on_a_session_shows_it_here() {
     let mut rig = Rig::sided(Start::New(None));
     rig.view.set_size((800, 400));

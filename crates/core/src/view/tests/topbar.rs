@@ -237,7 +237,7 @@ fn only_the_working_meter_lamp_pulses() {
     assert_eq!(changed, 1);
     rig.view.shared.config.ui_motion = false;
     rig.frame();
-    assert!(!rig.view.sidebar.list.work_changed(proto::activity::Motion::at_tick(TICK, TICK)));
+    assert!(!rig.view.sidebar.list.work_visible());
 }
 
 #[test]

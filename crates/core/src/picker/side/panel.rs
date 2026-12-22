@@ -12,7 +12,7 @@ use crate::{
 pub(crate) enum Paint {
     Fill(Rect, Rgb),
     Shape(Rect, Rgb, Shape),
-    Text { rect: Rect, text: String, fg: Rgb, size: f32, mono: bool, bold: bool, right: bool },
+    Text { rect: Rect, text: String, fg: Rgb, size: f32, mono: bool, bold: bool, right: bool, effect: Option<(Motion, State)> },
 }
 
 pub(crate) struct Panel {
@@ -96,13 +96,17 @@ impl Layout<'_> {
     }
 
     fn line(&mut self, rect: Rect, text: impl Into<String>, size: f32, fg: Rgb, role: Role) {
+        self.label(rect, text, size, fg, role, None);
+    }
+
+    fn label(&mut self, rect: Rect, text: impl Into<String>, size: f32, fg: Rgb, role: Role, effect: Option<(Motion, State)>) {
         let text = text.into();
         if !text.is_empty() && rect.w > 0.0 {
             let mono = matches!(role, Role::Detail | Role::End) && !matches!(self.style, Style::Silence | Style::Gameboy);
             let bold = matches!(role, Role::Title) && self.style != Style::Gameboy;
             let right = matches!(role, Role::End);
             let size = self.text_size(size, rect.h);
-            self.panel.paint.push(Paint::Text { rect, text, fg, size, mono, bold, right });
+            self.panel.paint.push(Paint::Text { rect, text, fg, size, mono, bold, right, effect });
         }
     }
 
@@ -477,6 +481,7 @@ impl Picker {
                 mono: !matches!(l.style, Style::Silence | Style::Garden | Style::Gameboy),
                 bold: false,
                 right: false,
+                effect: None,
             });
             l.panel.hits.push((input, Hit::Find));
         } else {
@@ -526,7 +531,9 @@ impl Picker {
         l.panel.hits.push((bound, Hit::Item(k)));
         l.item_surface(bound, chosen, hot, shown);
         let status = self.indicator(s);
-        let colour = if l.style == Style::Gameboy {
+        let colour = if status.is_some_and(|i| i.state == State::Waiting) {
+            p.rgb(YELLOW)
+        } else if l.style == Style::Gameboy {
             fg
         } else if s.ended.is_some() {
             p.rgb(RED)
@@ -655,9 +662,8 @@ impl Picker {
             l.panel.hits.push((r, Hit::Fold(k)));
             l.line(r, text, 12.0, if l.style == Style::Gameboy { fg } else { accent }, Role::Detail);
         }
-        if (self.simple || step < 52.0)
-            && let Some(status) = status
-        {
+        let compact = self.simple || step < 52.0;
+        if compact && let Some(status) = status {
             right -= 17.0;
             l.line(Rect::new(right, title_y, 16.0, title_h), self.mark(status), 12.0, colour, Role::Detail);
         }
@@ -675,11 +681,14 @@ impl Picker {
             _ if chosen || here => Role::Title,
             _ => Role::Name,
         };
-        l.line(
+        let effect = |area: Rect| status.filter(|_| area.w > 0.0 && area.right() > 0.0).and_then(|i| self.text_motion(i.state));
+        l.label(
             heading,
             title,
             size,
-            if here && l.style != Style::Gameboy {
+            if compact && status.is_some_and(|i| i.state == State::Waiting) {
+                colour
+            } else if here && l.style != Style::Gameboy {
                 accent
             } else if l.style == Style::Silence {
                 p.mix(0.84)
@@ -687,12 +696,13 @@ impl Picker {
                 fg
             },
             role,
+            if compact && !title.is_empty() { effect(heading) } else { None },
         );
         if !matches!(l.style, Style::Silence | Style::Garden) {
             let sep = if l.machine || l.style == Style::Instrument { 0.24 } else { 0.17 };
             l.fill(Rect::new(left, y + step - 1.0, w - left * 2.0, 1.0), p.mix(sep));
         }
-        if self.simple || step < 52.0 {
+        if compact {
             return;
         }
         let about = status.and_then(|i| i.note(s));
@@ -722,7 +732,8 @@ impl Picker {
             detail_end -= 42.0;
             l.line(Rect::new(detail_end, sub - 2.0, 42.0, 20.0), crate::activity::progress_text(progress), 15.0, colour, Role::End);
         }
-        l.line(Rect::new(x, sub, detail_end - x, 18.0), parts.join(" "), 12.0, if status.is_some() { colour } else { dim }, Role::Detail);
+        let detail = Rect::new(x, sub, detail_end - x, 18.0);
+        l.label(detail, parts.join(" "), 12.0, if status.is_some() { colour } else { dim }, Role::Detail, effect(detail));
         let line = match l.style {
             Style::Gameboy => 18.0,
             Style::Workstation => 16.0,
@@ -795,6 +806,42 @@ mod tests {
                 picker.simple = true;
                 assert_eq!(text_hit(&panel(&picker, style), glyph), Some(Hit::Item(0)));
             }
+        }
+    }
+
+    #[test]
+    fn only_the_visible_waiting_line_is_tinted_and_its_mark_stays_still() {
+        use subline_terminal_proto::{Activity, Status};
+
+        let mut picker = Picker::default();
+        let mut list = listed(&["review", "saved"]);
+        list[0].status = Some(Status { state: Activity::Waiting, note: "승인 요청".into(), since_ms: 0 });
+        list[1].status = Some(Status { state: Activity::Done, note: "ready".into(), since_ms: 0 });
+        picker.set_sessions(list);
+        for simple in [false, true] {
+            picker.simple = simple;
+            picker.begin_frame(None);
+            let still = panel(&picker, Style::Editorial);
+            assert!(!picker.work_visible());
+            let frame = Motion::default();
+            picker.begin_frame(Some(frame));
+            let active = panel(&picker, Style::Editorial);
+            assert!(picker.work_visible());
+            assert_eq!(active.hits, still.hits);
+            assert_eq!(active.text(), still.text());
+            let moving: Vec<_> = active
+                .paint
+                .iter()
+                .filter_map(|part| match part {
+                    Paint::Text { text, effect: Some(effect), .. } => Some((text.as_str(), *effect)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(moving, [(if simple { "review" } else { "? 승인 요청" }, (frame, State::Waiting))]);
+            picker.begin_frame(Some(frame.with_text(TextEffect::Highlight, TextEffect::Off)));
+            let disabled = panel(&picker, Style::Editorial);
+            assert_eq!(disabled.text(), still.text());
+            assert!(!picker.work_visible());
         }
     }
 

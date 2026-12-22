@@ -24,7 +24,7 @@ mod themes;
 
 use std::{cell::Cell, path::PathBuf};
 
-use subline_terminal_proto::activity::{Motion, MotionStyle};
+use subline_terminal_proto::activity::{Motion, MotionStyle, TextEffect};
 use toml_edit::{DocumentMut, Item, Value};
 
 use self::{
@@ -82,8 +82,21 @@ pub(crate) enum Group {
 }
 
 /// Keep the complete design next to the controls that can be mixed independently.
-const APPEARANCE: &[&str] =
-    &["ui.edition", "ui.style", "colors.theme", "font", "size", "line_height", "ui.font", "ui.scale", "ui.sidebar_width", "ui.motion", "ui.activity_style"];
+const APPEARANCE: &[&str] = &[
+    "ui.edition",
+    "ui.style",
+    "colors.theme",
+    "font",
+    "size",
+    "line_height",
+    "ui.font",
+    "ui.scale",
+    "ui.sidebar_width",
+    "ui.motion",
+    "ui.activity_style",
+    "ui.text_effect",
+    "ui.waiting_effect",
+];
 
 impl Group {
     const ALL: [Self; 9] = [Self::Appearance, Self::Start, Self::Programs, Self::Colors, Self::Window, Self::Prompt, Self::Agents, Self::Language, Self::Keys];
@@ -411,6 +424,7 @@ impl Settings {
                     "ui.edition" => Edition::NAMES.iter().any(|name| name.eq_ignore_ascii_case(term)),
                     "ui.style" => config::Style::NAMES.iter().any(|name| name.eq_ignore_ascii_case(term)),
                     "ui.activity_style" => MotionStyle::named(term).is_some(),
+                    "ui.text_effect" | "ui.waiting_effect" => TextEffect::named(term).is_some(),
                     "colors.theme" => crate::color_themes::COLOR_THEMES.iter().any(|(name, _)| name.eq_ignore_ascii_case(term)),
                     _ => false,
                 };
@@ -457,8 +471,10 @@ impl Settings {
         if theme_color(&e.key) {
             return self.color(&self.target(e));
         }
-        if e.key == "ui.activity_style" {
-            return (self.config.ui_activity_style.key().to_owned(), self.item(&e.key).is_some());
+        if matches!(e.key.as_str(), "ui.activity_style" | "ui.text_effect" | "ui.waiting_effect")
+            && let Kind::Choice { get, .. } = e.kind
+        {
+            return (get(&self.config).to_owned(), self.item(&e.key).is_some());
         }
         // The theme of one mode, not written, is the one for any.
         if config::THEME_KEYS[1..].contains(&e.key.as_str()) && self.item(&e.key).is_none() {

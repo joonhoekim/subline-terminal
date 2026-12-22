@@ -1,7 +1,11 @@
 //! Drawing the page: the search line, the groups, the entries, what the chosen one is told
 //! beside them, the keys along the bottom, and the list a value is chosen from.
 
-use subline_terminal_proto::{Color, activity::MotionStyle, flags};
+use subline_terminal_proto::{
+    Color,
+    activity::{MotionStyle, State, TextEffect},
+    flags,
+};
 
 use super::{
     Entry, Group, Hit, INTEGRATION, SWATCHES, Section, Settings, bars,
@@ -574,6 +578,23 @@ impl Settings {
         r + 1
     }
 
+    /// Compare effects on the same words, using the active icon and theme.
+    fn text_sample<H: Copy>(&self, c: &mut Canvas<H>, row: usize, end: usize, bg: Color, state: State, effect: TextEffect) {
+        if end <= 16 {
+            return;
+        }
+        let waiting = state == State::Waiting;
+        let (mark, ink) = if waiting { ("?", YELLOW) } else { (self.sample(self.config.ui_activity_style), ACCENT) };
+        c.put(row, 14..16, mark, ink, bg, 0);
+        let words = fit(t().activity_samples[usize::from(waiting)], end - 16);
+        let after = c.put(row, 16..end, &words, ink, bg, 0);
+        if let Some(frame) = self.motion.filter(|_| effect != TextEffect::Off && after > 16) {
+            self.motion_shown.set(true);
+            let offset = row * c.cols;
+            crate::activity::tint_cells(&mut c.cells[offset + 16..offset + after], frame.with_text(effect, effect), state, &self.config.palette);
+        }
+    }
+
     /// The themes as cards, each drawn as the prompt would be, the chosen one marked and kept in
     /// sight.
     fn draw_gallery<H: Copy + From<Hit>>(&self, c: &mut Canvas<H>, top: usize, g: &Gallery) {
@@ -609,6 +630,11 @@ impl Settings {
         let found = g.found();
         let selected = g.selected.min(found.len().saturating_sub(1));
         let now = self.chosen().map(|e| self.now(e)).unwrap_or_default();
+        let text_state = if g.what == Listed::Choice(TextEffect::NAMES) {
+            Some(if self.chosen().is_some_and(|e| e.key == "ui.waiting_effect") { State::Waiting } else { State::Working })
+        } else {
+            None
+        };
         let cards: Vec<_> = found.iter().map(|n| g.card(n, right.saturating_sub(4))).collect();
         let font = matches!(g.what, Listed::Fonts | Listed::UiFonts);
         let end = right.saturating_sub(1);
@@ -666,6 +692,11 @@ impl Settings {
                 }
             }
             c.put(r, start..name_end, &fit(name, name_end.saturating_sub(start)), Color::Foreground, bg, flags::BOLD);
+            if let Some(state) = text_state
+                && let Some(effect) = TextEffect::named(name)
+            {
+                self.text_sample(c, r, name_end, bg, state, effect);
+            }
             if *name == now {
                 c.put(r, name_end + 1..end, mark, crate::tui::GREEN, bg, flags::BOLD);
             }
@@ -922,6 +953,49 @@ mod tests {
         s.draw(&mut c, 3);
         let rows = c.cells.chunks(cols).map(|r| r.iter().filter(|c| c.flags & flags::WIDE_SPACER == 0).map(|c| c.c).collect()).collect();
         (rows, c)
+    }
+
+    #[test]
+    fn text_galleries_preview_the_same_words_and_write_only_the_chosen_state() {
+        use subline_terminal_proto::activity::Motion;
+
+        for (key, waiting, initial) in [("ui.text_effect", false, "highlight"), ("ui.waiting_effect", true, "breathe")] {
+            let (mut s, path) = page("");
+            choose(&mut s, key);
+            s.act(Hit::Edit);
+            assert_eq!(s.gallery.as_ref().unwrap().chosen().as_deref(), Some(initial));
+            s.begin_frame(Some(Motion::default()));
+            let (words, first) = rows_of(&s, 68, 24);
+            let sample = t().activity_samples[usize::from(waiting)];
+            for (i, effect) in TextEffect::ALL.iter().enumerate() {
+                let r = 3 + i * 2;
+                assert!(words[r].contains(effect.key()) && words[r].contains(sample), "{}", words[r]);
+                assert_eq!(first.at(r, 16), Some(Hit::Theme(i)));
+            }
+            assert!(s.motion_shown());
+            s.begin_frame(Some(Motion::at(std::time::Duration::from_millis(1500))));
+            let (_, later) = rows_of(&s, 68, 24);
+            assert_eq!(first.hits, later.hits);
+            let colours = |c: &Canvas<Hit>| c.cells[3 * c.cols + 16..4 * c.cols].iter().map(|c| c.fg).collect::<Vec<_>>();
+            assert_ne!(colours(&first), colours(&later));
+            s.act(Hit::Theme(1));
+            assert!(!path.exists());
+            assert_eq!(s.act(Hit::Edit), Some(crate::settings::Done::Written));
+            let saved = config::Config::parse(&std::fs::read_to_string(path).unwrap()).0;
+            assert_eq!(saved.ui_text_effect, if waiting { TextEffect::Highlight } else { TextEffect::Aurora });
+            assert_eq!(saved.ui_waiting_effect, if waiting { TextEffect::Aurora } else { TextEffect::Breathe });
+        }
+    }
+
+    #[test]
+    fn text_previews_stop_when_motion_is_disabled() {
+        let (mut s, _) = page("[ui]\nmotion = false\nwaiting_effect = 'OFF'\n");
+        choose(&mut s, "ui.waiting_effect");
+        s.act(Hit::Edit);
+        assert_eq!(s.gallery.as_ref().unwrap().chosen().as_deref(), Some("off"));
+        s.begin_frame(Some(subline_terminal_proto::activity::Motion::default()));
+        let _ = rows_of(&s, 38, 16);
+        assert!(!s.motion_shown());
     }
 
     #[test]

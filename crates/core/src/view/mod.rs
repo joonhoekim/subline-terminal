@@ -112,6 +112,8 @@ const DRAG: i32 = -3;
 const TIP: i32 = -4;
 /// The hold the panes' sizes wait on after a key of `resize-panes`.
 const SETTLE: i32 = -5;
+/// A one-shot timer for the next visible activity frame.
+const ACTIVITY: i32 = -6;
 /// How long the pointer rests on a topbar button before its tooltip shows.
 const TIP_AFTER: Duration = Duration::from_millis(500);
 /// The two fingers a trackpad's pinch stands for are this far apart when it begins.
@@ -290,6 +292,7 @@ pub struct View {
     flows: Flows,
     focus_transition: Option<FocusTransition>,
     activity_start: Instant,
+    activity_pending: Option<u64>,
     /// The views left, one for each tree, the latest first: their layouts, the panes detached.
     views: Vec<panes::Kept>,
     slc: slc::Slc,
@@ -375,6 +378,7 @@ impl View {
             flows: Flows::default(),
             focus_transition: None,
             activity_start: Instant::now(),
+            activity_pending: None,
             views: Vec::new(),
             following: None,
             seen: (String::new(), None),
@@ -503,13 +507,40 @@ impl View {
     }
 
     fn activity_frame(&self) -> proto::activity::Motion {
-        proto::activity::Motion::at_tick(self.activity_start.elapsed(), TICK).with_style(self.shared.config.ui_activity_style)
+        let config = &self.shared.config;
+        proto::activity::Motion::at(self.activity_start.elapsed())
+            .with_style(config.ui_activity_style)
+            .with_text(config.ui_text_effect, config.ui_waiting_effect)
     }
 
-    fn refresh_activity(&mut self, next: proto::activity::Motion) {
+    /// Only a frame that drew a moving label, mark or preview needs another.
+    /// Input and terminal output can draw intervening frames on the same timer.
+    fn schedule_activity(&mut self) {
+        if self.activity_pending.is_some() || !self.shared.config.ui_motion {
+            return;
+        }
+        if !self.sidebar.list.work_visible() && !self.page.as_ref().is_some_and(picker::Picker::work_visible) {
+            return;
+        }
+        let delay = proto::activity::Motion::until_next(self.activity_start.elapsed());
+        let after = Duration::from_millis(delay.as_nanos().div_ceil(1_000_000) as u64);
+        self.holds += 1;
+        self.activity_pending = Some(self.holds);
+        self.shared.out.push(Effect::Hold { id: ACTIVITY, hold: self.holds, after });
+    }
+
+    fn refresh_activity(&mut self, hold: u64, next: proto::activity::Motion) {
+        if self.activity_pending != Some(hold) {
+            return;
+        }
+        self.activity_pending = None;
+        if !self.shared.config.ui_motion {
+            return;
+        }
         if self.sidebar.list.work_changed(next) || self.page.as_ref().is_some_and(|page| page.work_changed(next)) {
-            // An idle window has no pending frame callback. Wake its event loop.
             self.changed();
+        } else {
+            self.schedule_activity();
         }
     }
 
@@ -518,7 +549,6 @@ impl View {
     pub fn tick(&mut self) {
         self.reconnect_now();
         self.reload();
-        self.refresh_activity(self.activity_frame());
         self.ask_browse();
         self.told_lapsed();
         self.offered_picture();

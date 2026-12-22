@@ -95,6 +95,7 @@ The keys below follow the list's order and count running sessions only. The orde
 What a session's status is and how it is told is in [Status](status.md). This section is how the list draws it.
 
 - The second row starts with the status mark. Busy uses the single-cell animation selected in `ui.activity_style`, or `▸` when `ui.motion` is off. Waiting `?` (yellow), done `✓` (green) and error `✕` (red) stay still. Idle has no mark.
+- A working or waiting session can tint its detail line, or its title in a compact list. The text, line breaks and pointer targets stay in place. A visible effect requests the next frame on a 150 ms clock shared with the working marks. Hiding the list stops those requests unless another visible mark or preview needs a frame.
 - After the mark comes the note when there is one, and the title when there is not. The progress goes between the mark and the note. The note is shown only when there is a status mark.
 - Every told status is drawn, and of the guessed statuses only waiting. A guessed busy changes as time passes, so drawing it would need a timer.
 
