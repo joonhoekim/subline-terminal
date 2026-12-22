@@ -808,6 +808,7 @@ preview_lines = 2         # the number of last lines shown under a session in th
 simple = false            # with true the sidebar of a new window shows the sessions a row each (the Simple button at the top of the sidebar changes it for each window)
 
 [window]
+padding = 0               # 0–64 logical pixels on each side of every pane (default 0)
 decorations = "client"    # on desktops that give no title bar
 topbar_folders = 2        # only the last two folders in the topbar (…/git/subline-terminal). With 0 (the default) the whole path
 
@@ -871,7 +872,7 @@ list-end = "Ctrl+X"       # the keys of each screen are here too
 - Supply the edition fonts separately: D2Coding for Classic, Iosevka and Baskerville for Editorial and Editorial Night, NeoDunggeunmo for Workstation and Gameboy, and GalmuriMono11 for Workstation Day. Silence, Garden and Instrument use Iosevka with Helvetica Neue, Georgia and Avenir Next respectively. Install them on the system or put the font files in `fonts` beside `config.toml` and restart the app. Missing fonts fall back to other families.
 - For a separate typeface for titles, press Enter at `ui.font`. The list includes proportional fonts. Press Enter to apply one or pick “Terminal grid” at the top to go back. `ui.scale` scales titles. In the `editorial` and `workstation` sidebars it scales all text relative to the sizes of that style.
 - `language`: `auto` (the default) looks at the first value there is of `LC_ALL`, `LC_MESSAGES` and `LANG`, in that order (ko, ja, and English for the rest). The settings' descriptions (`config schema`) and the words of the CLI are in English.
-- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.padding` (logical pixels, default 8), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `paste.confirm`, `hints.style`, `hints.color` (in their sections above).
+- Other keys: `line_height` (a multiple of the text size, default 1.3), `window.opacity` (only the default background is see-through, default 1), `window.decorations` (`none` (the default) or `client`: the window draws the title bar and the close button itself), `window.topbar` (whether the topbar shows, default `true`), `wrap` (whether long lines are wrapped onto the next row, default `true`), `notify.command_after`, `paste.confirm`, `hints.style`, `hints.color` (in their sections above).
 
 ### Files and environment variables
 

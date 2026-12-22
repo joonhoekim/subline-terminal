@@ -195,7 +195,7 @@ impl View {
         let cols = self.side_cols();
         let row = (y * self.shared.scale - self.side_origin().1 as f64) / self.shared.fonts.cell_height as f64;
         let col = self.side_col(x);
-        cols > 0 && row >= 0.0 && col >= 0.0 && (col as usize).abs_diff(cols - 1) <= slop
+        cols > 0 && row >= 0.0 && col >= 0.0 && (col as usize).abs_diff(cols - 1) <= slop && (slop > 0 || self.before_terminal_text(x, cols))
     }
 
     /// The edge dragged across: the list follows, the session keeps its size until let go.

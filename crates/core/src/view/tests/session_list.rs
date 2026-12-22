@@ -12,7 +12,8 @@ fn the_list_takes_its_cells_and_a_press_on_a_session_shows_it_here() {
         _ => panic!("{requests:?}"),
     };
     assert_eq!(size.cols, rig.view.grid_of(rig.view.panes.focus).cols);
-    assert!(size.cols < rig.view.full_grid().cols - rig.view.shared.config.sidebar_width as u16, "less the list and the pane's margin");
+    let room = rig.view.buffer_size().0 as f32 - rig.view.docked_width();
+    assert_eq!(size.cols, (room / rig.view.shared.fonts.cell_width).floor() as u16, "all whole columns beside the list");
     rig.notice(Notice::Attached { name: "s".into() });
     rig.notice(Notice::Screen(screen(&["$ "], Modes::default())));
     rig.window(Notice::Sessions(vec![proto::SessionInfo { attached: 1, ..info("s") }, info("other")]));
@@ -30,6 +31,24 @@ fn the_list_takes_its_cells_and_a_press_on_a_session_shows_it_here() {
     rig.pointer((at.0 + 1.0, at.1), Pointer::Release(Some(mouse::Button::Left)));
     assert_eq!(attach_asked(&rig.requests()).as_deref(), Some("other"), "let go without a drag");
     assert!(!rig.view.sidebar.focused, "the keys back to the session");
+}
+
+#[test]
+fn the_first_pixel_of_text_beside_the_list_belongs_to_the_terminal() {
+    let rig = beside_sidebar(&[]);
+    let place = rig.view.place();
+    assert_eq!(place.text, place.body, "no padding by default");
+    let scale = rig.view.shared.scale;
+    let at = |x: f32| (x as f64 / scale, (place.text.y + 2.0) as f64 / scale);
+    assert_eq!(rig.view.press_to(at(place.text.x - 1.0), By::Pointer, true), press::PressTo::Edge);
+    assert_eq!(rig.view.press_to(at(place.text.x), By::Pointer, true), press::PressTo::Program);
+}
+
+#[test]
+fn configured_padding_insets_all_four_sides() {
+    let rig = Rig::with(Start::New(None), config::Config { padding: 8.0, topbar: false, ..Default::default() });
+    let place = rig.view.place();
+    assert_eq!(place.text, place.body.inset(8.0 * rig.view.shared.scale as f32));
 }
 
 #[test]

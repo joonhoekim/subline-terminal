@@ -529,13 +529,12 @@ fn the_panes_begin_at_the_sidebars_line_as_at_a_border() {
     let crate::boxes::Shape::Rect(x, _, w, ..) = crate::boxes::shapes('│', last).unwrap()[0] else { panic!("a line") };
     let a = rig.view.arrangement();
     let left = a.tiles.tiles.iter().map(|(_, t)| t).min_by(|p, q| p.rect.x.total_cmp(&q.rect.x)).unwrap();
-    assert_eq!(left.rect.x, x, "the left pane begins at the sidebar's line, which lies on it");
-    assert!(w <= rig.view.pad());
+    assert_eq!(left.rect.x, x + w, "without padding the pane starts just beyond the sidebar's line");
     let header = left.header.expect("a header");
     assert_eq!(header.x, left.rect.x, "its header is not cut");
     let right = a.tiles.tiles.iter().map(|(_, t)| t).max_by(|p, q| p.rect.x.total_cmp(&q.rect.x)).unwrap();
     let border = a.tiles.borders[0].line;
-    assert_eq!((right.rect.x, right.text.x - border.x), (border.x, left.text.x - x), "as a pane begins at a border");
+    assert_eq!((right.rect.x, right.text.x, left.text.x), (border.x, border.x, left.rect.x), "no padding in either pane");
     assert!(rig.view.chrome(&a).iter().all(|l| l.rect.x >= x), "nothing over the sidebar");
 }
 

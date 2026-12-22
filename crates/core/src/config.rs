@@ -546,7 +546,7 @@ pub(crate) const KNOBS: &[Knob] = &[
         "",
         "What send --enter does about text the user has typed into a session and not sent: keep, Claude Code puts it aside and brings it back, and with another program send waits until it is sent or cleared, a minute at most; ignore, the message is typed after it and sent with it",
     ),
-    knob("window.padding", field!(Number 0.0, 64.0, 1.0: padding), "px", "The margin round the text, logical pixels"),
+    knob("window.padding", field!(Number 0.0, 64.0, 1.0: padding), "px", "Padding on all four sides of each pane, in logical pixels"),
     knob(
         "window.opacity",
         field!(Number 0.1, 1.0, 0.05: palette.opacity),
@@ -668,7 +668,7 @@ impl Default for Config {
             hint_style: hints::Style::Box,
             hint_color: hints::Tint::Yellow,
             line_height: 1.3,
-            padding: 8.0,
+            padding: 0.0,
             sidebar: true,
             sidebar_width: 28.0,
             preview_lines: 2,
@@ -1127,10 +1127,10 @@ mod tests {
     #[test]
     fn the_files_settings_the_rest_default() {
         let (c, warnings) = Config::parse(
-            "font = \"Noto Sans Mono\"\nsize = 16\nline_height = 1.5\n[colors]\nbackground = \"#000000\"\npalette = [\"#ff0000\"]\n[window]\ndecorations = \"client\"\npadding = 0\nopacity = 0.8\n",
+            "font = \"Noto Sans Mono\"\nsize = 16\nline_height = 1.5\n[colors]\nbackground = \"#000000\"\npalette = [\"#ff0000\"]\n[window]\ndecorations = \"client\"\npadding = 8\nopacity = 0.8\n",
         );
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!((c.line_height, c.padding, c.palette.opacity), (1.5, 0.0, 0.8));
+        assert_eq!((c.line_height, c.padding, c.palette.opacity), (1.5, 8.0, 0.8));
         assert_eq!((c.font.as_deref(), c.size, c.decorations), (Some("Noto Sans Mono"), 16.0, Decorations::Client));
         assert_eq!(c.palette.background, [0.0, 0.0, 0.0]);
         assert_eq!(c.palette.rgb(subline_terminal_proto::Color::Indexed(0)), [1.0, 0.0, 0.0]);

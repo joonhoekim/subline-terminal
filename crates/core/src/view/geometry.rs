@@ -125,10 +125,8 @@ impl View {
         room
     }
 
-    /// Where the terminal area begins beside a sidebar of `cols` cells, buffer pixels: at the
-    /// line drawn down the middle of its last cell. The line then lies on the left pane's first
-    /// pixels as a border between panes lies on the next pane's, and the pane's margin and
-    /// header follow it as they follow a border.
+    /// The sidebar rule sits in the pane's left padding. Reserve any part that does not
+    /// fit so the rule never covers the first column of text.
     pub(super) fn side_end(&self, cols: usize) -> f32 {
         if cols == 0 {
             return 0.0;
@@ -136,7 +134,7 @@ impl View {
         let fonts = &self.shared.fonts;
         let cell = (self.pad() + (cols - 1) as f32 * fonts.cell_width, 0.0, fonts.cell_width, fonts.cell_height);
         let line = crate::boxes::shapes('│', cell).into_iter().flatten().find_map(|s| match s {
-            crate::boxes::Shape::Rect(x, ..) => Some(x),
+            crate::boxes::Shape::Rect(x, _, width, ..) => Some(x + (width - self.pad()).max(0.0)),
             crate::boxes::Shape::Tri(_) => None,
         });
         line.unwrap_or(cell.0 + cell.2)
@@ -288,6 +286,11 @@ impl View {
         (x * self.shared.scale - self.pad() as f64) / self.shared.fonts.cell_width as f64
     }
 
+    /// The last sidebar cell can extend past its rule into the first terminal cell.
+    pub(super) fn before_terminal_text(&self, x: f64, cols: usize) -> bool {
+        x * self.shared.scale < f64::from(self.side_end(cols) + self.pad())
+    }
+
     /// The sidebar's place: where its first cell is, buffer pixels.
     pub(super) fn side_origin(&self) -> (f32, f32) {
         if self.styled() { (0.0, self.bar_height()) } else { self.window_cell_grid().origin }
@@ -312,7 +315,8 @@ impl View {
         let l = self.window_cell_grid();
         let col = (x * self.shared.scale - ox as f64) / l.cell.0 as f64;
         let row = (y * self.shared.scale - oy as f64) / l.cell.1 as f64;
-        (col >= 0.0 && row >= 0.0 && (col as usize) < cols).then_some((row as usize, col as usize))
+        (col >= 0.0 && row >= 0.0 && (col as usize) < cols && (self.sidebar.drawer || self.before_terminal_text(x, cols)))
+            .then_some((row as usize, col as usize))
     }
 
     /// Reserve space only on the settings page. Its preview is not an input target and

@@ -211,7 +211,7 @@ When it is off, a new pane goes [where master stack puts it](#where-a-new-pane-g
 
 ### Borders and padding
 
-- Each pane has padding inside it (`window.padding`).
+- Each pane has the same padding on all four sides (`window.padding`). It defaults to zero.
 - A border is drawn as a 1 pixel line midway between the paddings of two neighbouring panes (the theme's foreground, faint).
 - The ratios of a split node are added up from the front to work out where each child's end must be. Each child gets the largest size whose inside, without the padding and the header, is a whole number of cells, with its end not past that place. So moving one border leaves the other borders where they are.
 - The pixels left over go to the last child.
@@ -229,7 +229,7 @@ When it is off, a new pane goes [where master stack puts it](#where-a-new-pane-g
 - Pressing it twice shows that pane alone.
 - No menu opens over a header.
 - Only whole rows below the header count towards the PTY's height.
-- While the sidebar shows, the terminal area begins at the line drawn down the middle of the sidebar's last cell. The line lies on the left pane's first pixels as a border between panes does, and the left pane's header and margin follow it as another pane's follow a border. So the left pane looks like the others, and nothing of a pane is drawn over the sidebar.
+- The line down the middle of the sidebar's last cell fits inside the left pane's padding. If the padding is too narrow, the sidebar takes the extra pixels the line needs. The first column of text takes pointer presses across its full width.
 
 ### Minimum size
 
