@@ -46,7 +46,7 @@ The folder:
 The buttons:
 
 - The button at the left end collapses the sidebar and brings it back.
-- The remote, right of the sidebar button, is which machine's daemon the window is attached to. On a window on another machine it is `⇄ HOST` on the accent colour (with ` · connecting again` while it connects again), and on this machine's a button shaped as a screen. Pressing it brings up [Opening a remote window](#opening-a-remote-window).
+- The remote, right of the sidebar button, is which machine's daemon the window is attached to. On a window on another machine it is `⇄ HOST` on the accent colour (with ` · disconnected` while the connection is lost and ` · connecting again` during a try), and on this machine's a button shaped as a screen. Pressing it brings up [Opening a remote window](#opening-a-remote-window).
 - A local desktop window that can run slc has an `slc` button beside the remote button. It starts `slc --window` directly in the home folder and keeps the previous pane layout. Each window tracks its own session by ID so a reused name cannot select another session. The name starts with `slc-view-` so slc can omit its own sessions.
 - The workbench has its own list and panes. From launch until slc exits, it uses the whole terminal area. The terminal hides its topbar, including client window controls, its meter and its sidebar. It leaves session and pane keys to slc and refuses requests to add a pane. When slc exits, the terminal restores its controls, pane layout and focus.
 - At the right are the buttons for splitting, the command history, find and the command palette (`>_`). When the window decorations are `client`, the close button comes to the right of them.
@@ -87,6 +87,7 @@ Each pane's line shows one thing: the first, in this order, of what is up in tha
 4. hints
 5. The command history
 6. Find
+7. How far the files being copied to another machine are, with Esc to cancel ([Sessions on another machine](remote.md#pasting-and-dropping-files))
 
 ### The window's line
 
@@ -95,8 +96,9 @@ The window's line shows one thing: the first, in this order, of what is up in th
 1. The command palette
 2. While the list has the keys: a refusal, a question ("Sure? Once more"), the name being typed
 3. What the window tells for a moment: why something was not done ([Refused input](#refused-input)), the result of changing the panes, a hint
-4. The preview (while a session chosen in the list is looked at)
-5. The key hints while the list has the keys
+4. That the connection to another machine is lost, and Enter to try again ([Sessions on another machine](remote.md#when-the-connection-is-lost)). A press on it tries again
+5. The preview (while a session chosen in the list is looked at)
+6. The key hints while the list has the keys
 
 ### When the window's line and a pane's line overlap
 
@@ -209,7 +211,7 @@ A dialog that opens a window attached to another machine's daemon. It is the com
 
 - The topbar's remote, the [⇄ Remote] button at the bottom of the sidebar, and `remote` (no key by default) bring it up. Pressing the topbar's remote again puts it away.
 - The context line begins with `Remote › `. While nothing is typed, how a host is written (`user@host`, `ssh://user@host:port`, a Host of `~/.ssh/config`) follows the cursor.
-- On a window on another machine, "Close remote connection" and "Open a local window" come first ([Sessions on another machine](remote.md#from-a-window)).
+- On a window on another machine, "Close remote connection" and "Open a local window" come first, and before them "Reconnect to the remote machine now" while the connection is lost ([Sessions on another machine](remote.md#from-a-window)).
 - What is typed comes last as a host, a single word too ("New host" at its right). Unlike the palette, it comes also when other things are found.
 - When one is chosen with Enter or a press, the dialog stays and the row says "Connecting…" at its right. Once attached, the dialog goes and that machine's window comes up. When it cannot attach, the row's right says the last line ssh said in red, and the dialog stays so that the destination can be changed and chosen again. Typing clears what the row said.
 - Which machines are listed and how they are attached to is in [Sessions on another machine](remote.md#from-a-window).

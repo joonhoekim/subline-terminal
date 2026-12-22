@@ -134,6 +134,65 @@ impl Selection {
     }
 }
 
+/// A tab stop is every so many columns.
+const TAB: usize = 8;
+
+/// `text`, copied from the screen, without the indentation all its lines share: what they are
+/// indented by beyond it is kept, and blank lines do not count. The first line may begin
+/// further on in its row: `start` is the column it begins at when only blanks are before it,
+/// none when words are, and then it stays as it is and does not count either.
+///
+/// A tab on the screen is a cell with a tab and blanks up to its stop, so indentation is
+/// counted in columns. Tabs left over stay tabs when the lines move by whole stops, and are
+/// blanks otherwise.
+pub fn without_indent(text: &str, start: Option<usize>) -> String {
+    let lines: Vec<(Option<usize>, &str)> = text.split('\n').enumerate().map(|(i, line)| (if i == 0 { start } else { Some(0) }, line)).collect();
+    let blanks = |line: &str| line.bytes().take_while(|b| matches!(b, b' ' | b'\t')).count();
+    let shared = lines.iter().filter(|(_, line)| !line.trim().is_empty()).filter_map(|(from, line)| from.map(|from| from + blanks(line))).min().unwrap_or(0);
+    if shared == 0 {
+        return text.into();
+    }
+    let mut out = String::new();
+    for (i, (from, line)) in lines.into_iter().enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        let Some(from) = from else {
+            out.push_str(line);
+            continue;
+        };
+        let (indent, words) = line.split_at(blanks(line));
+        // The column up to which a tab taken over stands for the blanks after it.
+        let mut covered = shared;
+        for (col, c) in (from..).zip(indent.chars()) {
+            if col < covered {
+                continue;
+            }
+            let stop = (col / TAB + 1) * TAB;
+            if c == '\t' && shared.is_multiple_of(TAB) && from + indent.len() >= stop {
+                out.push('\t');
+                covered = stop;
+            } else {
+                out.push(' ');
+            }
+        }
+        out.push_str(words);
+    }
+    out
+}
+
+impl Selection {
+    /// The text as `text` gives it, without the indentation its lines share.
+    pub fn text_without_indent(&self, screen: &Screen) -> String {
+        let cols = screen.cols as usize;
+        let (row, col) = self.span(screen).0;
+        let cells = |row: usize| screen.cells.chunks(cols.max(1)).nth(row).unwrap_or_default();
+        let goes_on = row > 0 && cells(row - 1).last().is_some_and(|c| c.flags & flags::WRAPPED != 0);
+        let blank = cells(row).iter().take(col).all(|c| matches!(c.c, ' ' | '\t' | '\0'));
+        without_indent(&self.text(screen), (blank && !goes_on).then_some(col))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,6 +226,42 @@ mod tests {
             scrolled: 0,
             images: vec![],
         }
+    }
+
+    #[test]
+    fn the_indentation_lines_share_is_dropped_and_what_is_beyond_it_kept() {
+        assert_eq!(without_indent("  if a {\n    b\n\n  }\n", Some(0)), "if a {\n  b\n\n}\n", "blank lines do not count");
+        assert_eq!(without_indent("a\n  b", Some(0)), "a\n  b", "one without any leaves all as they are");
+        assert_eq!(without_indent("    한글\n      b", Some(0)), "한글\n  b");
+        assert_eq!(without_indent("   \n  ", Some(0)), "   \n  ", "nothing but blanks");
+    }
+
+    #[test]
+    fn a_first_line_begun_further_on_counts_by_its_column_or_not_at_all() {
+        assert_eq!(without_indent("  one\n    two\n      three", Some(2)), "one\ntwo\n  three", "begun inside its indentation");
+        assert_eq!(without_indent("one\n  two", Some(4)), "one\ntwo", "what was not selected is not made up");
+        assert_eq!(without_indent("one\n    two\n      three", None), "one\ntwo\n  three", "begun after words");
+    }
+
+    #[test]
+    fn tabs_count_as_the_columns_they_take() {
+        let tab = "\t       ";
+        assert_eq!(without_indent(&format!("{tab}a\n{tab}{tab}b"), Some(0)), "a\n\tb", "whole stops: tabs stay tabs");
+        assert_eq!(without_indent(&format!("{tab}a\n        b"), Some(0)), "a\nb", "a tab and eight blanks are the same");
+        assert_eq!(without_indent(&format!("    a\n{tab}b"), Some(0)), "a\n    b", "part of a tab is blanks");
+        assert_eq!(without_indent(&format!("{tab}  \t     a\n{tab}b"), Some(0)), "  \ta\nb", "a tab after blanks goes to the same stop");
+    }
+
+    #[test]
+    fn a_selection_knows_what_is_before_its_first_line() {
+        let s = screen(&["  fn a() {", "    b", "  }"], &[]);
+        let from = |at| Selection { anchor: at, head: (2, 11), unit: Unit::Char }.text_without_indent(&s);
+        assert_eq!(from((0, 0)), "fn a() {\n  b\n}");
+        assert_eq!(from((0, 1)), "fn a() {\n  b\n}", "begun inside the indentation");
+        assert_eq!(from((0, 5)), "a() {\n  b\n}", "begun in the middle of the line");
+        // The second row carries on the first: it has no indentation of its own.
+        let s = screen(&["one two thre", "  e four", "    b"], &[0]);
+        assert_eq!(Selection { anchor: (1, 0), head: (2, 11), unit: Unit::Char }.text_without_indent(&s), "  e four\nb");
     }
 
     #[test]

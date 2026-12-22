@@ -156,8 +156,16 @@ impl Pane {
         shared.changed();
     }
 
-    /// Asks the daemon for the lines the scroller has come to.
+    /// Asks the daemon for the lines the scroller has come to. With no daemon to ask, the view
+    /// stays on the lines there are.
     pub(super) fn follow_scroll(&mut self, shared: &Shared, place: &Place) {
+        if !self.conn.is_open() {
+            let shown = self.screen.as_ref().map_or(0, |s| s.offset);
+            self.history.motion.reset();
+            self.history.motion.px = shown as f64 * shared.fonts.cell_height as f64;
+            self.history.follow(self.max_scroll(shared), shared.fonts.cell_height as f64, std::time::Instant::now());
+            return;
+        }
         if self.scrollbar(shared, place).is_none() {
             // The bar comes up: with the prompts' ticks.
             self.send(Request::Prompts);

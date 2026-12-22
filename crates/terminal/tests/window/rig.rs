@@ -626,7 +626,12 @@ impl Rig {
 
     /// Puts text on the clipboard with wl-copy; false without it.
     pub fn copy_board(&self, text: &str) -> bool {
-        let Ok(mut child) = self.command("wl-copy").stdin(Stdio::piped()).spawn() else { return false };
+        self.copy_board_as("text/plain", text)
+    }
+
+    /// As `copy_board`, of the type `mime`.
+    pub fn copy_board_as(&self, mime: &str, text: &str) -> bool {
+        let Ok(mut child) = self.command("wl-copy").args(["-t", mime]).stdin(Stdio::piped()).spawn() else { return false };
         child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
         child.wait().is_ok_and(|s| s.success())
     }
@@ -668,9 +673,18 @@ impl Rig {
 
 impl Drop for Rig {
     fn drop(&mut self) {
-        for pid in self.inside() {
-            // Safety: kill takes a pid and a signal; the pids are those that run inside this rig.
-            unsafe { libc_kill(pid, 9) };
+        // Until none is left: a window may start a daemon again while the others are ended.
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let inside = self.inside();
+            if inside.is_empty() || std::time::Instant::now() >= until {
+                break;
+            }
+            for pid in inside {
+                // Safety: kill takes a pid and a signal; the pids are those that run inside this rig.
+                unsafe { libc_kill(pid, 9) };
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
         if let Some(subline) = &mut self.subline {
             let _ = subline.kill();
@@ -785,6 +799,7 @@ pub mod key {
     pub const MINUS: u32 = 12;
     pub const EQUAL: u32 = 13;
     pub const ZERO: u32 = 11;
+    pub const SPACE: u32 = 57;
     pub const HOME: u32 = 102;
     pub const UP: u32 = 103;
     pub const LEFT: u32 = 105;

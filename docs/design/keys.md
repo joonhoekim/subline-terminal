@@ -64,7 +64,7 @@ The help page and the Keys group of the settings page show the keys divided into
 | Session list | The keys of the list of sessions (`list-…`) |
 | Panes | `split`, `split-right`, `split-left`, `split-down`, `split-up`, `focus-…`, `next-pane`, `previous-pane`, `promote-pane`, `move-pane-…`, `resize-panes` and the keys inside it (`resize-…`), `equalize-panes`, `retile-panes`, `arrange-panes`, `transpose-panes`, `zoom-pane`, `close-pane`, `pane-to-window` |
 | Screen and scrolling | `scroll-…`, `toggle-wrap`, `clear-history`, `find` and the keys of find (`find-older`, `find-newer`), `hints`, `open-scrollback` |
-| Selection and copy | `copy`, `paste`, `select-all`, `select-mode` |
+| Selection and copy | `copy`, `copy-without-indent`, `paste`, `select-all`, `select-mode` |
 | Command history | `history`, `previous-command`, `next-command`, `copy-output`, `open-output`, the keys of the command history (`history-…`) |
 | Line editing | Those that send the shell a key that edits the line (`line-start`, `line-end`, `word-back`, `word-forward`, `delete-…`) |
 | Window | `new-window`, `close-window`, `font-bigger`, `font-smaller`, `font-reset`, `palette`, `remote`, `open-config`, `help` |
@@ -78,7 +78,7 @@ The help page and the Keys group of the settings page show the keys divided into
 
 - The keys that move through a list and edit a line have no name in `[keys]`: ↑↓, ←→ (changing a value in the settings, folding a group in the list of sessions; the arrows of choosing a colour are changed by the names above), PageUp·PageDown, Home·End, Enter, Esc, Backspace, Tab, Space on the help page. They are the same keys on every screen, so they were given no name.
 - In a list (the list of sessions, the settings page, the lists of themes and fonts, the command palette, the command history) ↑↓ go round from one end to the other. PageUp·PageDown and Home·End stop at the ends.
-- The keys that work while one action has the keys have no name either: Enter at the paste question, the label characters of hints, the keys of selecting text with the keyboard ([Input](input.md)), Esc that gives up dragging a pane or a session in the sidebar.
+- The keys that work while one action has the keys have no name either: Enter at the paste question, the label characters of hints, the keys of selecting text with the keyboard ([Input](input.md)), Esc that gives up dragging a pane or a session in the sidebar, Esc that cancels copying files to another machine, Enter that connects again to a machine whose connection is lost ([Sessions on another machine](remote.md)).
 - P (the preview) when no words are looked for in the list of themes, and A (all fonts) when no words are looked for in the list of fonts, are hardcoded too. They are characters, so they follow the keyboard layout and the input method. The characters at the same places on the two-set Hangul keyboard layout (ㅔ, ㅁ) are taken too.
 
 ## The order keys are taken in
