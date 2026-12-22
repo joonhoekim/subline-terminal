@@ -70,7 +70,7 @@ Sessions
                                               nothing until unmuted; the list still marks them
   unmute NAME                                 takes that back
   names [COUNT]                               COUNT names that no session has, 1 when not given
-  send NAME (TEXT | --file PATH) [--enter [--now | --no-wait] | --paste] [--mark]
+  send NAME (TEXT | --file PATH) [--enter [--now | --no-wait] | --paste [--no-wait]] [--mark]
       [--wait [500ms]] [--timeout 1m]
                                               types TEXT, or the file's text (- for stdin), into a
                                               session; --enter types Enter after it and tells on

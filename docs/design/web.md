@@ -21,7 +21,7 @@ It does not speak the daemon's protocol: it runs `subline-terminal`'s commands a
 | The screen and the scrollback | `capture '#ID' --json -n ROWS --watch` |
 | Text and Enter | `send '#ID' --file - --enter --no-wait` |
 | Keys | `send '#ID' --key KEY` |
-| The path of a file from the device | `send '#ID' --file - --paste` |
+| The path of a file from the device | `send '#ID' --file - --paste --no-wait` |
 | The largest file | `config get remote.upload_limit` |
 | What agents ask permission for | `permissions --watch` |
 | The answer to it | `permissions --json`, then `answer ID …` |
@@ -50,7 +50,8 @@ It uses the stream of a `fetch`, not a WebSocket or `EventSource`, because the r
 
 When an agent's request is [held](permissions.md) in a session, a card with it stands between the session's screen and the input. The list marks the sessions that ask.
 
-- **All of it is shown before it can be allowed.** The tool, every part of its input, the "always" choices and the questions are in the part of the card that scrolls, and nothing is cut. "Allow" works once the end was in sight. Denying needs no reading.
+- **All of it is shown before it can be allowed.** The tool, every part of its input, the "always" choices and the questions are in the part of the card that scrolls, and nothing of them is cut. "Allow" works once the end was in sight. Denying needs no reading.
+- **The folder the tool is to run in** is under the tool's name, as `rm -rf build` says little without it. The home folder is `~`, and of a path longer than 120 characters the end is shown after a `…`.
 - **What cannot be seen is written out**, as `U+202E`: control characters, those that turn the direction of the text, those that show nothing, and spaces that are not the common one. A gap of 40 blank characters or more is written as its length, as it could push a command's end out of sight. So it is in the names of sessions too. An input of more than 300 parts is shown as its JSON.
 - The text of the agent is in the part that scrolls only. The title and the buttons have words of the page alone, in a font that a terminal's screen here does not have.
 - "Allow" is the lowest button. The ones between it and the part that scrolls (deny, always) only open a step, so a thumb that scrolls and slips allows nothing. On a phone on its side the buttons share one row, and "Allow" stands apart at its end.
@@ -60,11 +61,11 @@ When an agent's request is [held](permissions.md) in a session, a card with it s
 - When several requests wait in a session, the oldest is shown first and stays until it is over.
 - The card can be put away to see the screen. While a reason or an answer to a question is written, the reply field gives it its place.
 
-What is answered is what was shown. A request is sent to the page with a hash of its session, agent, tool, input, choices and questions, and the hash comes back with the answer. The server reads the request again just before it answers. If it is over or has another hash, the server answers nothing and the page says so. Answers are taken one after another, and the daemon takes one for a request ([Permission requests](permissions.md#while-a-request-is-held)). Whoever comes second, another phone or the desk, is told how it ended.
+What is answered is what was shown. A request is sent to the page with a hash of its session, agent, tool, folder, input, choices and questions, and the hash comes back with the answer. The server reads the request again just before it answers. If it is over or has another hash, the server answers nothing and the page says so. Answers are taken one after another, and the daemon takes one for a request ([Permission requests](permissions.md#while-a-request-is-held)). Whoever comes second, another phone or the desk, is told how it ended.
 
 ### Files from the device
 
-A picture or another file goes to the server as the body of one request. The server keeps it and answers with its path. The page then types that path into the session as a paste, without Enter. It stands after what is in the input already, and nothing reaches an agent until the user sends it.
+A picture or another file goes to the server as the body of one request. The server keeps it and answers with its path. The page then types that path into the session as a paste, without Enter. Text at the desk that was not sent is asked about first. The words written next on the page go with the path and are not asked about, until they are sent or the page leaves the session. When the session was used at the desk since, there may be other text by then, and the page asks. Nothing reaches an agent until the user sends it.
 
 - It is kept as a window's upload to another machine is ([A window on another machine](remote.md)), by the same code (`remote/upload.rs` in `crates/proto`): a folder of its own under the temporary folder (0700), the file 0600, removed after 7 days. Of its name only the last part is used. Control characters and those that show nothing or turn the direction of the text become `_`, and the path is quoted for a shell.
 - The place a picture was taken is removed before anything is written to the disk (`photo.rs` in `crates/proto`). JPEG, PNG and WebP are written anew with only what the picture is drawn from, its colour profile and, in a JPEG, which way up it is. In HEIC, AVIF, TIFF, MP4 and MOV the place is overwritten where it stands, as writing those anew needs all of their format. In a TIFF the words of IPTC go too, as they can name the place. A picture of these kinds that cannot be read is refused, as a place could be left in it. A JPEG cut off among its pixels is kept as far as it goes, as nothing but pixels follows there.

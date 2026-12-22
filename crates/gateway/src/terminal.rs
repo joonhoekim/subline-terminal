@@ -163,6 +163,12 @@ impl Terminal {
         self.watch(["capture", &format!("#{id}"), "--json", "--watch", "-n", &rows.to_string()].map(str::to_owned).into(), || |line| line)
     }
 
+    /// When session `id` was last used at a window, as `ls --json` tells it; None when it is not known.
+    pub async fn used(&self, id: u64) -> Option<u64> {
+        let list: Vec<Value> = serde_json::from_str(&self.run(&["ls", "--json"], "").await.ok()?.out).ok()?;
+        list.iter().find(|s| s["id"] == id)?["used_ms"].as_u64()
+    }
+
     /// Whether the settings let agents' requests be held for an answer; so when it is not known.
     pub async fn holds_requests(&self) -> bool {
         self.run(&["config", "get", "agents.hold_permissions"], "").await.map_or(true, |ended| ended.out.trim() != "false")

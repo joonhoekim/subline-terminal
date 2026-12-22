@@ -152,6 +152,29 @@ fn a_hold_is_not_taken_over_the_users_draft_when_it_is_asked_not_to() {
     assert_eq!(hold(&mut one, true), (true, false), "it was sent");
 }
 
+#[test]
+fn text_a_program_pasted_is_a_draft_until_it_is_sent() {
+    let daemon = start("draft-pasted");
+    let mut user = attached(&daemon, "s");
+    let (mut one, mut two) = (daemon.client(), daemon.client());
+    let act = |c: &mut Client, act| {
+        c.send(Request::named("s", act));
+        c.sessions();
+    };
+    let clear = Act::Send { bytes: b"\x15".to_vec(), from: None };
+    for pasted in [Act::Send { bytes: b"\x1b[200~echo a\x1b[201~".to_vec(), from: None }, Act::Paste { bytes: b"echo a".to_vec(), from: None }] {
+        act(&mut one, pasted.clone());
+        assert_eq!(hold(&mut two, true), (false, true), "{pasted:?}");
+        act(&mut one, clear.clone());
+        assert_eq!(hold(&mut two, true), (true, false));
+        act(&mut two, Act::Release);
+    }
+    act(&mut one, Act::Paste { bytes: b"echo pas".to_vec(), from: None });
+    user.send(Request::Input(b"ted\r".to_vec()));
+    user.until_line("pasted");
+    assert_eq!(hold(&mut two, true), (true, false), "the user sent it");
+}
+
 #[cfg(unix)]
 #[test]
 fn keys_that_answer_a_question_or_drive_a_full_screen_program_are_no_draft() {

@@ -8,7 +8,7 @@ It is off by default. It takes the setting `agents.hold_permissions = true`, and
 
 ## While a request is held
 
-- `permissions [--json]` shows the requests held: the number, the session, the agent, the tool, all of the tool's input, the "always" choices the agent gives, the questions and their options. In the output for people, control characters, those that turn the direction of the text and those that cannot be seen are written as `\u{…}`, so that what is shown does not differ from what runs.
+- `permissions [--json]` shows the requests held: the number, the session, the agent, the tool, the folder it is to run in, all of the tool's input, the "always" choices the agent gives, the questions and their options. In the output for people, control characters, those that turn the direction of the text and those that cannot be seen are written as `\u{…}`, so that what is shown does not differ from what runs.
 - `answer ID …` answers by the number.
 
   | Answer | Meaning |
@@ -60,6 +60,7 @@ The workbench and remote screens go on watching the requests.
 | `id` | The request's number, not used again while the sessions live |
 | `session`, `session_name` | The session that asks |
 | `agent`, `tool` | The agent's command name and the tool's name |
+| `cwd` | The folder the tool is to run in, as the agent told its hook; `null` when it told none. The output for people and the cards write the home folder as `~` |
 | `input` | The tool's input (JSON) |
 | `always` | An array of the "always" choices in words. The N of `answer ID always N` counts from 1 |
 | `questions` | `question`, `header`, `options` (`label`, `description`), `several` (more than one may be chosen), `other` (words that are none of the options are taken too) |

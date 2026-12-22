@@ -21,7 +21,8 @@ impl View {
             self.shared.out.push(Effect::DiscardComposing);
             return;
         }
-        if matches!(self.keys_to(), KeysTo::Resize | KeysTo::Select) && (!preedit.is_empty() || commit.is_some()) {
+        // The rest of an answer nobody waits for would show in the pane as it is composed.
+        if (matches!(self.keys_to(), KeysTo::Resize | KeysTo::Select) || self.asked_takes_nothing()) && (!preedit.is_empty() || commit.is_some()) {
             self.ime.preedit.clear();
             self.shared.out.push(Effect::DiscardComposing);
             self.keys_away();

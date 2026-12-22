@@ -9,6 +9,8 @@ use std::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use subline_terminal_proto::paths::{ending, homely};
+
 use crate::{changes::covered, secret};
 
 /// How many requests that are over are remembered, for the pages that still show them.
@@ -17,6 +19,8 @@ const MOST_OVER: usize = 64;
 /// take long to lay out more.
 const MOST_FIELDS: usize = 300;
 const LARGEST_FIELDS: usize = 1 << 20;
+/// The most characters of a folder's path that are shown: a few rows of a phone.
+const LONGEST_FOLDER: usize = 120;
 /// The most text an answer has, in bytes.
 pub const LONGEST_ANSWER: usize = 16 * 1024;
 
@@ -36,14 +40,18 @@ impl Ask {
         let (id, session) = (entry["id"].as_u64()?, entry["session"].as_u64()?);
         // Not the session's name nor the times: one renamed, or held on through a hot restart,
         // asks the same.
-        let digest = secret::hash(&json!(["session", "agent", "tool", "input", "always", "questions"].map(|key| &entry[key])).to_string());
-        let mut hidden = false;
+        let digest = secret::hash(&json!(["session", "agent", "tool", "cwd", "input", "always", "questions"].map(|key| &entry[key])).to_string());
+        // Covered while it is whole: cut, a link in it would not be known for one.
+        let folder = entry["cwd"].as_str().map(|cwd| (cwd, covered(cwd)));
+        let mut hidden = folder.as_ref().is_some_and(|(cwd, shown)| cwd != shown);
+        let cwd = folder.map(|(_, shown)| ending(&homely(&shown, std::env::home_dir().as_deref()), LONGEST_FOLDER));
         let shown = cover(
             json!({
                 "id": id,
                 "digest": digest,
                 "agent": entry["agent"],
                 "tool": entry["tool"],
+                "cwd": cwd,
                 "fields": fields(&entry["input"]),
                 "always": entry["always"],
                 "questions": entry["questions"],
@@ -273,7 +281,9 @@ mod tests {
         let mut same = first.clone();
         (same["session_name"], same["until_ms"]) = (json!("renamed"), json!(9));
         assert_eq!(digest(&first), digest(&same));
-        for (key, value) in [("session", json!(4)), ("tool", json!("Read")), ("input", json!({})), ("always", json!([])), ("questions", json!([1]))] {
+        for (key, value) in
+            [("session", json!(4)), ("tool", json!("Read")), ("cwd", json!("/other")), ("input", json!({})), ("always", json!([])), ("questions", json!([1]))]
+        {
             let mut other = first.clone();
             other[key] = value;
             assert_ne!(digest(&first), digest(&other), "{key}");
@@ -281,10 +291,29 @@ mod tests {
     }
 
     #[test]
+    fn the_folder_is_told_short_with_its_end_and_not_when_there_is_none() {
+        let told = |cwd: Value| {
+            let mut asks = entry(1, 1, json!({}));
+            asks["cwd"] = cwd;
+            Ask::read(&asks).unwrap().1.shown["cwd"].clone()
+        };
+        let home = std::env::home_dir().unwrap();
+        assert_eq!(told(json!(home.join("a").to_str().unwrap())), json!(format!("~{}a", std::path::MAIN_SEPARATOR)));
+        let long = told(json!(format!("/{}/build", "deep/".repeat(100))));
+        assert!(long.as_str().unwrap().starts_with('…') && long.as_str().unwrap().ends_with("/build"));
+        assert_eq!(long.as_str().unwrap().chars().count(), LONGEST_FOLDER);
+        assert_eq!((told(json!(null)), Ask::read(&entry(1, 1, json!({}))).unwrap().1.shown["cwd"].clone()), (json!(null), json!(null)));
+    }
+
+    #[test]
     fn a_link_that_lets_a_device_in_is_covered_and_said_to_be() {
         let (_, ask) = Ask::read(&entry(1, 1, json!({ "command": "open http://x/#pair=AbCdEf now" }))).unwrap();
         assert!(ask.covered && ask.shown["covered"] == true && !ask.shown.to_string().contains("AbCdEf"));
         assert!(!Ask::read(&entry(1, 1, json!({ "command": "make" }))).unwrap().1.covered);
+        let mut there = entry(1, 1, json!({}));
+        there["cwd"] = json!(format!("/http://x/#pair=AbCdEf{}", "/d".repeat(LONGEST_FOLDER / 2 - 2)));
+        let (_, ask) = Ask::read(&there).unwrap();
+        assert!(ask.covered && !ask.shown.to_string().contains("bCdEf"), "{}", ask.shown);
     }
 
     #[test]

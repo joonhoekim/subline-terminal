@@ -7,6 +7,7 @@ use subline_terminal_proto::{self as proto, Act, MessageKind, Notice, Size, Targ
 
 use super::super::{Daemon, Feed};
 use crate::{
+    draft::Typed,
     ids::{ClientId, SessionId},
     program::named,
     screen,
@@ -74,10 +75,11 @@ impl Daemon {
         };
         let running = self.session(id).is_some_and(|s| s.program.running());
         match act {
-            Act::Send { .. } | Act::Hold { .. } | Act::SetStatus(_) | Act::Say(_) if !running => {
+            Act::Send { .. } | Act::Paste { .. } | Act::Hold { .. } | Act::SetStatus(_) | Act::Say(_) if !running => {
                 self.reply(client, Notice::Error(format!("session {target} has ended")))
             }
-            Act::Send { bytes, from } => self.send_to(client, id, bytes, from),
+            Act::Send { bytes, from } => self.send_to(client, id, bytes, Typed::Keys, from),
+            Act::Paste { bytes, from } => self.send_to(client, id, bytes, Typed::Text, from),
             Act::Read { by } => self.passed(id, by, MessageKind::Read),
             Act::SetStatus(status) => self.set_status(client, id, status),
             Act::Say(lines) => self.say(id, lines),
@@ -112,9 +114,9 @@ impl Daemon {
 
     /// Bytes for session `id`'s program to read, as if typed; typed from session `from`, the
     /// windows showing `id` are told.
-    fn send_to(&mut self, client: ClientId, id: SessionId, bytes: Vec<u8>, from: Option<SessionId>) {
+    fn send_to(&mut self, client: ClientId, id: SessionId, bytes: Vec<u8>, how: Typed, from: Option<SessionId>) {
         if let Some(s) = self.session_mut(id) {
-            s.typed(client, bytes, false);
+            s.typed(client, bytes, how);
         }
         if let Some(from) = from {
             self.passed(from, id, MessageKind::Typed);

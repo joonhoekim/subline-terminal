@@ -530,8 +530,14 @@ $("newest").addEventListener("click", () => {
 
 let turn = Promise.resolve();
 
-/** Sends one thing typed, after those before it; whether it went in. */
-function type(what) {
+/** The session open has a file's path in its input that this page put there: what is written next
+ * goes with it. When the session was last used at the desk then, as the server tells whether text
+ * was typed there since; null when there is no path. */
+let attached = null;
+
+/** Sends one thing typed, after those before it; whether it went in. `again` types it over text
+ * that is there. */
+function type(what, again) {
   const session = open;
   trouble(null);
   const send = async () => {
@@ -543,11 +549,16 @@ function type(what) {
     } catch {
       return trouble(words.unsure);
     }
-    if (response.ok) return true;
+    if (response.ok) {
+      const { used } = await response.json().catch(() => ({}));
+      const over = what.enter || what.key === "enter" || what.key === "ctrl-c";
+      if (open === session) attached = what.paste ? (used ?? null) : over ? null : attached;
+      return true;
+    }
     if (response.status === 401) return out();
     const why = await response.json().catch(() => ({}));
     if (response.status === 500) return trouble(words.unsure);
-    if (why.refused === "draft") return trouble(words.draft, () => submit(true));
+    if (why.refused === "draft") return trouble(words.draft, again);
     const wrong = { text: words.oneLine, control: words.control }[why.refused];
     trouble(wrong ?? (why.said ? `${words.refused} ${why.said}` : words.refused));
   };
@@ -594,7 +605,7 @@ async function submit(anyway) {
   screen.toEnd();
   sending = true;
   $("reply").setAttribute("aria-busy", "true");
-  const went = await type({ text, enter: withEnter(), anyway: anyway === true });
+  const went = await type({ text, enter: withEnter(), anyway: anyway === true, after: attached }, () => submit(true));
   sending = false;
   $("reply").removeAttribute("aria-busy");
   if (!went) return;
@@ -690,8 +701,12 @@ async function attach(files) {
     if (open !== session) return;
     onItsWay(null);
     // As one paste, which agents read as files; the space keeps what is written next apart.
-    if (!(await type({ text: told.map((t) => t.word).join(" "), paste: true }))) return;
-    if (await type({ text: " " })) onItsWay(saidOf(files, told));
+    const put = async (anyway) => {
+      const text = told.map((t) => t.word).join(" ");
+      if (!(await type({ text, paste: true, anyway, after: attached }, () => put(true)))) return;
+      if (await type({ text: " " })) onItsWay(saidOf(files, told));
+    };
+    await put(false);
   } catch (e) {
     if (e.status === 401) return void out();
     if (open !== session) return;
@@ -760,6 +775,7 @@ function route() {
   if (open !== null) box.value ? drafts.set(open, box.value) : drafts.delete(open);
   if (next !== open) {
     open = next;
+    attached = null;
     rows = FIRST_ROWS;
     screen.clear();
     noAsks();

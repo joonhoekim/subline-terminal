@@ -144,6 +144,8 @@ h1, h2 { font-weight: 650; letter-spacing: -.01em; }
 .ask-who, .ask-name, .ask-question legend, .ask-option { overflow-wrap: anywhere; }
 .ask-who { color: var(--quiet); }
 .ask-who b { color: var(--fg); font-family: var(--mono); font-size: 14px; }
+.ask-in { word-break: break-all; margin-top: 4px; color: var(--quiet); font-size: 13px; overflow-wrap: anywhere; }
+.ask-in span { color: var(--fg); font-family: var(--mono); direction: ltr; unicode-bidi: isolate; }
 .ask-field { margin-top: 10px; }
 .ask-name { color: var(--quiet); font: 12px/1.5 var(--mono); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
 .ask-size { font-family: system-ui, sans-serif; }

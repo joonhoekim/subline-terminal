@@ -1,7 +1,10 @@
 //! The context lines: a pane's along its bottom, the window's along the terminal area's, what
 //! each is up for and what it says.
 
-use super::*;
+use super::{
+    asking::{MOST_ROWS, shortened, wrapped},
+    *,
+};
 
 /// What a context line is up for: a pane's (what has its keys for a moment) along its bottom, or the window's along the terminal area's. Where the window's lies
 /// over a pane's, the one first here shows.
@@ -176,7 +179,6 @@ impl View {
     /// What the line along the focused pane's bottom says, its own or the window's: what has
     /// the keys for a moment (finding, the list's refusals, questions and a name being typed),
     /// else the session looked at from the list, or the list's keys.
-    #[cfg(test)]
     pub(super) fn context(&self) -> Option<Context> {
         self.focused_line().map(|(line, _)| self.context_of(line, self.panes.focus))
     }
@@ -299,21 +301,94 @@ impl View {
         }
     }
 
+    /// Rows for what `line` in `rect` says when it is an alarm that does not fit: why something
+    /// failed ends in what to do about it, which a row cut short leaves out. The last row is the
+    /// line itself, empty when the keys at its right leave the words no room; but for the
+    /// palette, whose line takes what is typed.
+    fn alarm_rows(&self, line: Line, context: &Context, rect: Rect) -> Vec<String> {
+        let cols = ((rect.w / self.shared.fonts.cell_width) as usize).saturating_sub(2).max(1);
+        let width = |s: &str| unicode_width::UnicodeWidthStr::width(s);
+        let beside = if context.right.is_empty() { cols } else { cols.saturating_sub(width(&context.right) + 2) };
+        let (words, room) = match line {
+            Line::Told | Line::Lost if context.tone == Tone::Alarm => (context.words.clone(), beside),
+            // Beside the machine's name there is less than half of the row.
+            Line::Palette => {
+                let found = self.palette.as_ref().map(|c| c.found()).unwrap_or_default();
+                let Some((item, _)) = found.into_iter().find(|(item, _)| item.alarm) else { return Vec::new() };
+                (item.side, (cols * 2 / 5).max(1))
+            }
+            _ => return Vec::new(),
+        };
+        if width(&words) <= room {
+            return Vec::new();
+        }
+        let fit = ((rect.y - self.area().y - self.pad()) / self.alarm_row_height()).floor().max(0.0) as usize;
+        // The palette keeps two rows for what is found.
+        let most = if line == Line::Palette { fit.saturating_sub(2) } else { fit + 1 };
+        if most == 0 {
+            return Vec::new();
+        }
+        let mut rows = shortened(wrapped(&words, cols), most.min(MOST_ROWS), false);
+        if line != Line::Palette && rows.len() < most && rows.last().is_some_and(|last| width(last.trim_end()) > beside) {
+            rows.push(String::new());
+        }
+        rows
+    }
+
+    fn alarm_row_height(&self) -> f32 {
+        (self.shared.fonts.cell_height * 1.3).round()
+    }
+
+    /// How high the rows between the palette's line and what it found are.
+    pub(super) fn palette_alarm_height(&self) -> f32 {
+        let context = self.context_of(Line::Palette, self.panes.focus);
+        self.alarm_rows(Line::Palette, &context, self.window_line_rect()).len() as f32 * self.alarm_row_height()
+    }
+
+    /// `line` in `rect`, with the rows above it that it takes ([`Self::alarm_rows`]).
+    fn whole_line(&self, line: Line, context: &Context, rect: Rect) -> Vec<Label> {
+        let mut rows = self.alarm_rows(line, context, rect);
+        let mut labels = match rows.pop_if(|_| line != Line::Palette) {
+            Some(last) => {
+                // With no row left for them, the keys go and not the words.
+                let last = last.trim_end().to_owned();
+                let width = |s: &str| unicode_width::UnicodeWidthStr::width(s) as f32 * self.shared.fonts.cell_width;
+                let fits = width(&last) + width(&context.right) + 4.0 * self.shared.fonts.cell_width <= rect.w;
+                let right = if fits { context.right.clone() } else { String::new() };
+                let end = Context { words: last, right, tone: context.tone, caret: None };
+                self.line_labels(&end, rect)
+            }
+            None => self.line_labels(context, rect),
+        };
+        let (p, h, n) = (&self.shared.palette, self.alarm_row_height(), rows.len());
+        let (bg, fg, cw) = (p.rgb(proto::Color::Indexed(1)), p.background, self.shared.fonts.cell_width);
+        labels.extend(rows.into_iter().enumerate().flat_map(|(i, text)| {
+            let rect = Rect::new(rect.x, rect.y - h * (n - i) as f32, rect.w, h);
+            let text = text.trim_end().to_owned();
+            // As wide as the words, which are drawn in the middle of their place.
+            let w = (unicode_width::UnicodeWidthStr::width(text.as_str()) as f32 + 2.0) * cw;
+            let words = Rect::new(rect.x, rect.y, w.min(rect.w), h);
+            let label = |text, rect, alpha| Label { lettering: Lettering::Cell, text, rect, bg, fg, bold: true, alpha };
+            [label(String::new(), rect, 0.95), label(text, words, 0.0)]
+        }));
+        labels
+    }
+
     /// The line along the focused pane's bottom, its own or the window's.
     pub(super) fn context_line(&self) -> Option<Vec<Label>> {
         let (line, rect) = self.focused_line()?;
-        Some(self.line_labels(&self.context_of(line, self.panes.focus), rect))
+        Some(self.whole_line(line, &self.context_of(line, self.panes.focus), rect))
     }
 
     /// Every line shown: the panes' and the window's.
     pub(super) fn context_lines(&self, a: &Arrangement) -> Vec<ShownLine> {
         let Lines { window, panes } = &a.lines;
-        let panes = panes.iter().map(|&(id, line, rect)| (Some(id), self.context_of(line, id), rect));
-        let window = window.map(|(line, rect)| (None, self.context_of(line, self.panes.focus), rect));
+        let panes = panes.iter().map(|&(id, line, rect)| (Some(id), line, self.context_of(line, id), rect));
+        let window = window.map(|(line, rect)| (None, line, self.context_of(line, self.panes.focus), rect));
         panes
             .chain(window)
-            .map(|(pane, context, rect)| {
-                let labels = self.line_labels(&context, rect);
+            .map(|(pane, line, context, rect)| {
+                let labels = self.whole_line(line, &context, rect);
                 ShownLine { pane, context, labels }
             })
             .collect()

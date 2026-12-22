@@ -616,6 +616,7 @@ impl View {
         let commands = self.palette.as_ref()?;
         self.window_line()?;
         let line = self.window_line_rect();
+        let line = Rect { y: line.y - self.palette_alarm_height(), ..line };
         let found = commands.found();
         let ui = self.ui();
         let (cw, ch) = ui.unit((self.shared.fonts.cell_width, self.shared.fonts.cell_height));

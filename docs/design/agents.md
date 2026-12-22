@@ -26,7 +26,8 @@ When an agent that another agent started (a member) stops at a permission or a q
 
 `send --enter` leaves alone the text the user has typed into the session and not sent (the draft). Text typed after a draft would be submitted with it as one message.
 
-- The daemon guesses from the keys that come from windows whether there is a draft. It counts the characters, starts from 0 at Enter, Ctrl+C and Ctrl+U, and takes one off at Backspace. A newline within a paste is no Enter. It forgets them when another program comes in front.
+- Text pasted into the session is a draft as typed text is, also when a program pasted it (a note from the workbench, a selection sent to a session): what comes in the brackets of a paste, and what is put in the input with `Act::Paste`. Text a program types without them (`send` without `--enter`) is none, as it may type a line in pieces.
+- The daemon guesses from the keys whether there is a draft. It counts the characters, starts from 0 at Enter, Ctrl+C and Ctrl+U, and takes one off at Backspace. A newline within a paste is no Enter. It forgets them when another program comes in front.
 - Characters typed while the session is `waiting`, and those typed into a full-screen program, are not counted (Claude Code's are, on a full screen too). They answer a question or move the screen, and are no text to send.
 - It does not know of a draft the keys do not show, such as one recalled from the history. A hot restart hands over what it knows, but not a key sequence cut in two. In a program answered by one key without Enter it may take that key for a draft.
 - When there is a draft:

@@ -76,7 +76,8 @@ impl Permissions {
 fn size(asked: &Permission) -> usize {
     let choices = |q: &subline_terminal_proto::Question| q.options.iter().map(|o| o.label.len() + o.description.len() + 48).sum::<usize>();
     let questions: usize = asked.questions.iter().map(|q| q.text.len() + q.header.len() + 72 + choices(q)).sum();
-    asked.agent.len() + asked.tool.len() + asked.input.len() + asked.always.iter().map(|a| a.len() + 24).sum::<usize>() + questions
+    let cwd = asked.cwd.as_ref().map_or(0, String::len);
+    asked.agent.len() + asked.tool.len() + asked.input.len() + cwd + asked.always.iter().map(|a| a.len() + 24).sum::<usize>() + questions
 }
 
 /// Whether `decision` answers `asked`; else why not.
@@ -117,6 +118,7 @@ mod tests {
             input: "x".repeat(input),
             always: Vec::new(),
             questions: Vec::new(),
+            cwd: None,
         }
     }
 
@@ -129,6 +131,8 @@ mod tests {
         let mut table = Permissions::default();
         assert!(table.room(ClientId(1), &asked(1, LARGEST)).is_err(), "one with its names is over the largest");
         assert!(table.room(ClientId(1), &asked(1, LARGEST - 10)).is_ok());
+        let deep = Permission { cwd: Some("/x".repeat(10)), ..asked(1, LARGEST - 10) };
+        assert!(table.room(ClientId(1), &deep).is_err(), "its folder counts too");
         (0..EACH as u64).for_each(|n| table.hold(held(n, 1, 1)));
         assert!(table.room(ClientId(100), &asked(1, 1)).is_err(), "a session's share");
         assert!(table.room(ClientId(100), &asked(2, 1)).is_ok());

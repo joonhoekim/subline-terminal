@@ -120,7 +120,7 @@ impl View {
 
     /// Whether a context line is shown at a surface point.
     pub(super) fn on_context_line(&self, at: (f64, f64)) -> bool {
-        self.context_lines(&self.arrangement()).iter().any(|l| self.inside(at, l.labels[0].rect))
+        self.context_lines(&self.arrangement()).iter().any(|l| l.labels.iter().any(|label| self.inside(at, label.rect)))
     }
 
     /// What a press at a surface point would land on, as the presses find it.

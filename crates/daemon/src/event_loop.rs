@@ -108,7 +108,10 @@ where
                             break;
                         }
                     }
-                    _ => return Err(err),
+                    // What came before it is not lost: it is told at the next read.
+                    _ if unprocessed == 0 && processed > 0 => break,
+                    _ if unprocessed == 0 => return Err(err),
+                    _ => {}
                 },
             }
 
@@ -555,6 +558,8 @@ mod tests {
     struct Reads {
         count: Arc<AtomicUsize>,
         keys: Arc<OnceLock<EventLoopSender>>,
+        /// It writes one line instead and is gone, which each read after that one tells here.
+        gone: Option<Sender<()>>,
     }
 
     struct Written {
@@ -568,7 +573,16 @@ mod tests {
 
     impl Read for Reads {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            if self.count.fetch_add(1, Ordering::Relaxed) + 1 == Endless::TYPED_AT {
+            let read = self.count.fetch_add(1, Ordering::Relaxed) + 1;
+            if let Some(gone) = &self.gone {
+                if read == 1 {
+                    buf[..4].copy_from_slice(b"gone");
+                    return Ok(4);
+                }
+                let _ = gone.send(());
+                return Err(io::Error::from_raw_os_error(libc::EIO));
+            }
+            if read == Endless::TYPED_AT {
                 self.keys.get().unwrap().send(Msg::Input(Cow::Borrowed(b"\x03")))?;
             }
             // As much as Linux gives of a PTY at a time.
@@ -634,11 +648,33 @@ mod tests {
     }
 
     #[test]
+    fn what_a_program_wrote_last_is_kept_when_it_is_gone_before_the_terminal_is_free() {
+        let (readable, other) = UnixStream::pair().unwrap();
+        let (count, (tell, _told), (gone, went)) = (Arc::new(AtomicUsize::new(0)), mpsc::channel(), mpsc::channel());
+        let reads = Reads { count: count.clone(), keys: Arc::default(), gone: Some(gone) };
+        let program = Endless { reads, written: Written { reads: count, tell }, readable, _other: other };
+        let term = Arc::new(FairMutex::new(Term::new(Config::default(), &TermSize::new(80, 24), VoidListener)));
+        let mut looping = EventLoop::new(term.clone(), VoidListener, program, Box::new(|_, _| {}), Box::new(|_, _, _| {})).unwrap();
+        // A screen is being drawn of it.
+        let drawn = term.lock_unfair();
+        let reader = std::thread::spawn(move || {
+            let (mut state, mut buf) = (State::default(), vec![0; READ_BUFFER_SIZE]);
+            [(); 2].map(|()| looping.pty_read(&mut state, &mut buf).map_err(|e| e.raw_os_error()))
+        });
+        went.recv_timeout(Duration::from_secs(10)).expect("read on while the terminal is locked");
+        drop(drawn);
+        assert_eq!(reader.join().unwrap(), [Ok(4), Err(Some(libc::EIO))]);
+        let term = term.lock();
+        assert_eq!(term.grid()[alacritty_terminal::index::Line(0)][alacritty_terminal::index::Column(0)].c, 'g');
+    }
+
+    #[test]
     fn what_is_typed_is_written_before_more_of_a_flood_is_read() {
         let (readable, mut other) = UnixStream::pair().unwrap();
         other.write_all(b"y").unwrap();
         let (count, keys, (tell, told)) = (Arc::new(AtomicUsize::new(0)), Arc::new(OnceLock::new()), mpsc::channel());
-        let program = Endless { reads: Reads { count: count.clone(), keys: keys.clone() }, written: Written { reads: count, tell }, readable, _other: other };
+        let program =
+            Endless { reads: Reads { count: count.clone(), keys: keys.clone(), gone: None }, written: Written { reads: count, tell }, readable, _other: other };
         let term = Term::new(Config::default(), &TermSize::new(80, 24), VoidListener);
         let looping = EventLoop::new(Arc::new(FairMutex::new(term)), VoidListener, program, Box::new(|_, _| {}), Box::new(|_, _, _| {})).unwrap();
         let sender = looping.channel();

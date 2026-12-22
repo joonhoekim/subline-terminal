@@ -248,7 +248,7 @@ pub fn run(agent: Agent) {
         let _ = super::connect().map(|mut daemon| super::acted(&mut daemon, &Request::PermissionsOver { session: own, only }));
     }
     if let Some(asks) = agent.asks(&input).filter(|_| Config::load().0.holds_permissions())
-        && let Some(decision) = hold(agent, own, asks)
+        && let Some(decision) = hold(agent, own, asks, folder(&input))
     {
         println!("{}", agent.decided(&input, &decision));
     }
@@ -256,9 +256,14 @@ pub fn run(agent: Agent) {
 
 /// What was decided on `asks` of session `session` from elsewhere; none when nothing was, and
 /// the agent asks as it would without a hook.
-fn hold(agent: Agent, session: SessionId, asks: Asks) -> Option<Decision> {
+fn hold(agent: Agent, session: SessionId, asks: Asks, cwd: Option<String>) -> Option<Decision> {
     let Asks { tool, input, always, questions } = asks;
-    super::permissions::hold(&Permission { session, agent: agent.name().into(), tool, input, always, questions })
+    super::permissions::hold(&Permission { session, agent: agent.name().into(), tool, input, always, questions, cwd })
+}
+
+/// The folder a tool of the event `input` is to run in. One that is not whole says nothing.
+fn folder(input: &Value) -> Option<String> {
+    text(input, "cwd").filter(|dir| Path::new(dir).is_absolute())
 }
 
 #[cfg(test)]
@@ -271,6 +276,15 @@ mod tests {
         let resume = |agent: Agent| agent.beside(&input).resume.unwrap();
         assert_eq!(Agent::ALL.map(resume), ["claude --resume 7", "codex resume 7", "gemini --resume 7", "opencode --session 7"]);
         assert_eq!(Agent::Codex.beside(&input).transcript, None);
+    }
+
+    #[test]
+    fn the_folder_of_a_request_is_a_whole_path_or_none() {
+        let here = std::env::temp_dir().to_string_lossy().into_owned();
+        assert_eq!(folder(&json!({ "cwd": here })), Some(here));
+        for none in [json!({}), json!({ "cwd": "" }), json!({ "cwd": "~/a" }), json!({ "cwd": 1 })] {
+            assert_eq!(folder(&none), None, "{none}");
+        }
     }
 
     #[test]

@@ -155,6 +155,7 @@ fn to_json(p: &Pending) -> Value {
         "session_name": p.name,
         "agent": p.asked.agent,
         "tool": p.asked.tool,
+        "cwd": p.asked.cwd,
         "input": serde_json::from_str(&p.asked.input).unwrap_or_else(|_| json!(p.asked.input)),
         "always": p.asked.always,
         "questions": p.asked.questions.iter().map(question).collect::<Vec<_>>(),
@@ -170,6 +171,9 @@ fn shown(p: &Pending, now: u64) -> String {
         Err(_) => p.asked.input.clone(),
     };
     let mut out = format!("{}  {}  {} asks for {} ({} ago)\n", p.id, visible(&p.name), visible(&p.asked.agent), visible(&p.asked.tool), ago(p.since_ms, now));
+    if let Some(cwd) = &p.asked.cwd {
+        out += &format!("  in {}\n", visible(&proto::paths::homely(cwd, std::env::home_dir().as_deref())));
+    }
     out.extend(input.lines().map(|line| format!("    {}\n", visible(line))));
     out.extend(p.asked.always.iter().enumerate().map(|(n, words)| format!("  always {}: {}\n", n + 1, visible(words))));
     for (n, q) in p.asked.questions.iter().enumerate() {
@@ -247,6 +251,7 @@ mod tests {
             input: input.into(),
             always: vec!["always allow make".into()],
             questions: Vec::new(),
+            cwd: None,
         };
         Pending { id, asked, name: "worker".into(), since_ms: 1000, until_ms: 9000 }
     }
@@ -258,6 +263,10 @@ mod tests {
         assert!(out.contains(r"make \u001b[2K\u{9b}1m\u{202e} x"), "{out}");
         assert!(out.ends_with("  always 1: always allow make\n"));
         assert_eq!(visible("a\u{61c}\u{ad}\u{3164}\u{e0041} 한글 é"), r"a\u{61c}\u{ad}\u{3164}\u{e0041} 한글 é");
+        let mut there = pending(7, "{}");
+        there.asked.cwd = Some("/r/a\n\u{202e}b".into());
+        assert!(shown(&there, 5000).contains(&format!("\n  in {}\n", r"/r/a\u{a}\u{202e}b")), "{}", shown(&there, 5000));
+        assert!(!out.contains("  in "), "none is told of a hook that told none");
         let question = Question {
             text: "Which?".into(),
             header: String::new(),

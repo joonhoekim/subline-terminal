@@ -25,6 +25,8 @@ pub struct Permission {
     pub always: Vec<String>,
     /// What it asks the user, for a tool that asks: answered with [`Decision::Choose`].
     pub questions: Vec<Question>,
+    /// The folder it is to run in, as the agent's hook was told; none when it was told none.
+    pub cwd: Option<String>,
 }
 
 /// A question of an agent, answered with one of its options, or with other words where it takes them.

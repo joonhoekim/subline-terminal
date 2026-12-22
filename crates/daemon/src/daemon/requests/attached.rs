@@ -3,7 +3,7 @@
 use subline_terminal_proto::{self as proto, Notice, Size};
 
 use super::super::Daemon;
-use crate::{answers, find, ids::ClientId, session::now_ms, sync::locked, text};
+use crate::{answers, draft::Typed, find, ids::ClientId, session::now_ms, sync::locked, text};
 
 impl Daemon {
     /// What was typed: the client used its session, whose program reads it.
@@ -15,7 +15,7 @@ impl Daemon {
         self.own(client, id);
         let mut read = false;
         if let Some(s) = self.session_mut(id) {
-            s.typed(client, bytes, true);
+            s.typed(client, bytes, Typed::Text);
             read = s.returning.read();
         }
         if read {
