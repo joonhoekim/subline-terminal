@@ -71,7 +71,7 @@ fn output_while_looking_back_leaves_the_view_still() {
     let up = win.until("looking back", |s| s["offset"].as_u64() > Some(10) && s["offset"] == s["shown_offset"]);
     let history = up["history"].as_u64().unwrap();
     rig.cli(&["send", "still", "seq 1000 1050\r"]);
-    let after = win.until("more history", |s| s["history"].as_u64() >= Some(history + 50));
+    let after = win.until("more history", |s| s["history"].as_u64() >= Some(history + 50) && s["offset"] == s["shown_offset"]);
     assert_eq!(Win::lines(&after), Win::lines(&up), "the view moved");
     rig.wheel(1e6);
     win.until("the new output at the bottom", |s| Win::has_line(s, "1050") && Win::at_prompt(s));
