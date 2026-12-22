@@ -10,6 +10,7 @@ mod secret;
 mod server;
 mod store;
 mod terminal;
+mod unread;
 
 use std::{
     io::{self, IsTerminal},

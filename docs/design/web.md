@@ -87,7 +87,7 @@ Every request is checked, before who sent it is looked at. The stream is no exce
 | A request's body | 64 KiB, 10 seconds |
 | Text sent | 32 KiB |
 | Rows of a screen | 3000 |
-| A device that does not read | cut after 30 seconds |
+| Whoever does not read an answer or the stream | cut after 30 seconds |
 | One command | 20 seconds |
 | Devices, links | 32, 8 |
 

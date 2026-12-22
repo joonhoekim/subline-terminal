@@ -41,6 +41,7 @@ use crate::{
     page,
     store::{Admitted, DEVICE_LASTS, Device, Store, now_ms},
     terminal::{Terminal, Watched},
+    unread::Unread,
 };
 
 /// Connections at once: one more is closed as it comes.
@@ -59,7 +60,7 @@ const BODY_WITHIN: Duration = Duration::from_secs(10);
 const TEXT: usize = 32 * 1024;
 /// The most rows of a session shown.
 const ROWS: usize = 3000;
-/// How long a page may take to read what it was sent.
+/// How long whoever asked may take to read what it was sent.
 const READ_WITHIN: Duration = Duration::from_secs(30);
 /// How soon a device revoked is cut off, and how often one with nothing to be sent is sent a
 /// word: a page that hears nothing for longer connects again.
@@ -144,7 +145,7 @@ impl Server {
             .timer(TokioTimer::new())
             .header_read_timeout(HEADERS_WITHIN)
             .max_buf_size(HEADERS)
-            .serve_connection(TokioIo::new(stream), service);
+            .serve_connection(TokioIo::new(Unread::new(stream, READ_WITHIN)), service);
         tokio::select! {
             _ = served => {}
             () = cut.notified() => {}
