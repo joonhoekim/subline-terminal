@@ -20,14 +20,22 @@ fn lines<T>(term: &Term<T>) -> usize {
 }
 
 /// The characters of `n` rows from `start` as one line, and the column each starts at in it
-/// (as `screen::unwrapped` lays the cells: a wide character's leading spacer has no cell).
-pub(crate) fn text<T>(term: &Term<T>, (start, n): (Line, usize)) -> (Vec<char>, Vec<u16>) {
-    let (mut chars, mut cols) = (Vec::new(), Vec::new());
-    let mut at = 0u16;
-    for k in 0..n {
-        let r = &term.grid()[start + k as i32];
-        for c in 0..term.grid().columns() {
-            let cell = &r[Column(c)];
+/// (as `screen::unwrapped` lays the cells: a wide character's leading spacer has no cell), and
+/// after them the column the text ends at. The blank cells after the last character are left
+/// out unless `blanks` are wanted.
+pub(crate) fn written<T>(term: &Term<T>, (start, n): (Line, usize), blanks: bool) -> (Vec<char>, Vec<u16>) {
+    let columns = term.grid().columns();
+    let ends_at = |k: usize| {
+        let row = &term.grid()[start + k as i32][Column(0)..Column(columns)];
+        let last = row.iter().rposition(|cell| !cell.c.is_whitespace())?;
+        Some(if row[last].flags.contains(Flags::WIDE_CHAR) { (last + 2).min(columns) } else { last + 1 })
+    };
+    let end = if blanks { Some((n - 1, columns)) } else { (0..n).rev().find_map(|k| Some((k, ends_at(k)?))) };
+    let (mut chars, mut cols, mut at) = (Vec::new(), Vec::new(), 0u16);
+    let Some((last, end)) = end else { return (chars, vec![0]) };
+    for k in 0..=last {
+        let to = if k == last { end } else { columns };
+        for cell in &term.grid()[start + k as i32][Column(0)..Column(to)] {
             if cell.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) {
                 continue;
             }
@@ -38,6 +46,7 @@ pub(crate) fn text<T>(term: &Term<T>, (start, n): (Line, usize)) -> (Vec<char>, 
             at = at.saturating_add(1);
         }
     }
+    cols.push(at);
     (chars, cols)
 }
 

@@ -4,30 +4,31 @@
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::Term;
-use regex_automata::{
-    hybrid::{dfa, regex::Regex},
-    nfa::thompson,
-    util::syntax,
-};
+use regex_automata::{meta::Regex, util::syntax};
 use subline_terminal_proto::{FindBy, Found, Match, Unfound};
 
 use crate::text::{self, Lines};
 
 /// At most this many matches are told.
 const MOST: usize = 10_000;
-/// How long a pattern has for all the lines. The automaton reads each character once, so this
-/// is met only by a large history or by a pattern of very many states.
+/// How long all the lines may take: the daemon serves nobody else meanwhile.
 const TIME: Duration = Duration::from_millis(250);
-/// The bytes a pattern's automaton takes at most: what `\w{200}` needs fits, `(\w{100}){100}`
-/// is refused.
+/// The bytes a pattern's automaton takes at most: `[0-9a-f]{64}` and `\w{20}` fit, `\w{200}` does not.
 const SIZE: usize = 2 << 20;
 /// The characters of one line a pattern looks at: rows joined back may be far longer.
 const LINE: usize = 20_000;
+/// Bytes of the automaton times characters, at most, in one line: the time is looked at between
+/// two lines, and at worst each character is held against every state.
+const WORK: usize = 400 << 20;
 
 /// What `query` is looked for as.
 enum Search {
-    Words { query: Vec<char>, fold: bool },
-    Pattern(Box<Regex>),
+    Words {
+        query: Vec<char>,
+        fold: bool,
+    },
+    /// With the characters of one line it looks at.
+    Pattern(Regex, usize),
 }
 
 fn folded(c: char, fold: bool) -> char {
@@ -42,11 +43,11 @@ impl Search {
         }
         let regex = Regex::builder()
             .syntax(syntax::Config::new().case_insensitive(fold).nest_limit(50))
-            .thompson(thompson::Config::new().nfa_size_limit(Some(SIZE)))
-            .dfa(dfa::Config::new().cache_capacity(SIZE).skip_cache_capacity_check(true))
+            .configure(Regex::config().nfa_size_limit(Some(SIZE)).hybrid_cache_capacity(SIZE))
             .build(query)
-            .map_err(|err| said(&err))?;
-        Ok(Self::Pattern(Box::new(regex)))
+            .map_err(|err| if err.size_limit().is_some() { "the pattern is too large".to_owned() } else { said(&err) })?;
+        let longest = LINE.min(WORK / regex.memory_usage().max(1));
+        Ok(Self::Pattern(regex, longest))
     }
 }
 
@@ -86,28 +87,27 @@ fn find_within<T>(term: &Term<T>, query: &str, by: FindBy, lines: Lines, time: D
         Ok(search) => search,
         Err(why) => return Found { matches: Vec::new(), why: Some(Unfound::Pattern(why)) },
     };
-    let mut cache = match &search {
-        Search::Pattern(regex) => Some(regex.create_cache()),
-        Search::Words { .. } => None,
-    };
     let until = Instant::now() + time;
     let mut matches: Vec<Match> = Vec::new();
+    let mut whole = true;
     let units = text::units(term, lines);
     for (i, &unit) in units.iter().enumerate().rev() {
+        if Instant::now() >= until {
+            return Found { matches, why: Some(Unfound::TooLong) };
+        }
         let line = units.len() - 1 - i;
-        let (mut chars, cols) = text::text(term, unit);
+        // The blank cells after the text are not the line's, and most cells of a history are
+        // such: `$` is where the text ends. Words that end in a space may still mean them.
+        let blanks = matches!(&search, Search::Words { query, .. } if query.last().is_some_and(|c| c.is_whitespace()));
+        let (mut chars, cols) = text::written(term, unit, blanks);
         let mut push = |from: usize, to: usize| {
-            let end = cols.get(to).copied().unwrap_or(cols[to - 1] + 1);
-            matches.push(Match { line, col: cols[from], len: end - cols[from] });
+            matches.push(Match { line, col: cols[from], len: cols[to] - cols[from] });
             matches.len() < MOST
         };
-        match (&search, &mut cache) {
-            (Search::Pattern(regex), Some(cache)) => {
-                if Instant::now() >= until {
-                    return Found { matches, why: Some(Unfound::TooLong) };
-                }
-                // The blank cells after the text are not the line's: `$` is where it ends.
-                chars.truncate(chars.iter().rposition(|c| !c.is_whitespace()).map_or(0, |last| last + 1).min(LINE));
+        match &search {
+            Search::Pattern(regex, longest) => {
+                whole &= chars.len() <= *longest;
+                chars.truncate(*longest);
                 let text: String = chars.iter().collect();
                 let (mut at, mut byte) = (0, 0);
                 let mut chars_to = |to: usize| {
@@ -115,14 +115,14 @@ fn find_within<T>(term: &Term<T>, query: &str, by: FindBy, lines: Lines, time: D
                     byte = to;
                     at
                 };
-                for found in regex.find_iter(cache, &text).filter(|m| !m.is_empty()) {
+                for found in regex.find_iter(&text).filter(|m| !m.is_empty()) {
                     let (from, to) = (chars_to(found.start()), chars_to(found.end()));
                     if !push(from, to) {
                         return Found { matches, why: None };
                     }
                 }
             }
-            (Search::Words { query, fold }, _) => {
+            Search::Words { query, fold } => {
                 chars.iter_mut().for_each(|c| *c = folded(*c, *fold));
                 let mut at = 0;
                 while at + query.len() <= chars.len() {
@@ -136,10 +136,9 @@ fn find_within<T>(term: &Term<T>, query: &str, by: FindBy, lines: Lines, time: D
                     at += query.len();
                 }
             }
-            (Search::Pattern(_), None) => {}
         }
     }
-    Found { matches, why: None }
+    Found { matches, why: (!whole).then_some(Unfound::TooLong) }
 }
 
 #[cfg(test)]
@@ -177,6 +176,20 @@ mod tests {
     }
 
     #[test]
+    fn a_pattern_may_ask_for_the_bounds_of_words_in_any_script() {
+        let t = term(30, 4, "error errors\r\n\u{d55c}\u{ae00} error\r\n\u{d55c}\u{ae00}error");
+        for lines in [Lines::Rows, Lines::Joined] {
+            assert_eq!(at(&find(&t, r"\berror\b", REGEX, lines)), [(2, 5, 5), (3, 0, 5)]);
+        }
+        assert_eq!(at(&find(&t, r"\S+$", REGEX, Lines::Rows))[0], (1, 0, 9));
+        let t = term(30, 2, "a \u{d55c}\u{ae00}");
+        for by in [WORDS, REGEX] {
+            assert_eq!(at(&find(&t, "\u{d55c}\u{ae00}", by, Lines::Rows)), [(1, 2, 4)], "a wide character that ends the line is whole");
+        }
+        assert_eq!(at(&find(&t, "\u{ae00} ", WORDS, Lines::Rows)), [(1, 4, 3)], "a blank typed after a word is one on the screen");
+    }
+
+    #[test]
     fn small_letters_match_either_case_unless_the_case_is_asked_for() {
         let t = term(20, 3, "Error error");
         for regex in [false, true] {
@@ -197,7 +210,10 @@ mod tests {
         };
         assert_eq!(why("(a"), "unclosed group");
         assert_eq!(why("[z-a]"), "invalid character class range, the start must be <= the end");
-        assert!(!why(r"((\w{100}){100}){100}").contains('\n'));
+        assert_eq!(why(r"((\w{100}){100}){100}"), "the pattern is too large");
+        for fits in [r"[0-9a-f]{64}", r"\w{20}"] {
+            assert_eq!(find(&t, fits, REGEX, Lines::Rows), Found::default());
+        }
         assert_eq!(find(&t, "(a", WORDS, Lines::Rows), Found::default(), "words are never bad");
     }
 
@@ -205,13 +221,16 @@ mod tests {
     #[test]
     fn a_pattern_made_to_be_slow_ends_in_its_time() {
         let t = term(200, 24, &"a".repeat(200 * 500));
-        for query in ["(a*)*b", "(a|a)*b", "(a|aa)+$b", r"(\w*a){50}b", ".*.*.*.*=.*"] {
+        for query in ["(a*)*b", "(a|a)*b", "(a|aa)+$b", r"(\w*a){12}b", r"(a{0,40}a){40}\bb", r"[^x]*a[^x]{400}b", ".*.*.*.*=.*"] {
             let started = Instant::now();
             for lines in [Lines::Rows, Lines::Joined] {
                 find(&t, query, REGEX, lines);
             }
             assert!(started.elapsed() < Duration::from_secs(8), "{query}: {:?}", started.elapsed());
         }
-        assert_eq!(find_within(&t, "b", REGEX, Lines::Rows, Duration::ZERO).why, Some(Unfound::TooLong), "said when not all was looked at");
+        for by in [WORDS, REGEX] {
+            assert_eq!(find_within(&t, "b", by, Lines::Rows, Duration::ZERO).why, Some(Unfound::TooLong), "said when not all was looked at");
+        }
+        assert_eq!(find(&t, "b", REGEX, Lines::Joined).why, Some(Unfound::TooLong), "a line longer than is looked at");
     }
 }
