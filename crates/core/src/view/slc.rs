@@ -123,6 +123,16 @@ impl Slc {
     }
 }
 
+/// The prefix slc reserves for the sessions of its workbenches. A launcher such as env can remain
+/// the reported program after exec.
+const WORKBENCH: &str = "slc-view-";
+
+/// Whether a workbench runs in session `s`.
+pub(super) fn is_workbench(s: &proto::SessionInfo) -> bool {
+    let program = s.program.as_deref().and_then(|p| p.rsplit(['/', '\\']).next());
+    s.name.starts_with(WORKBENCH) || matches!(program, Some("slc" | "subline-code" | "slc.exe" | "subline-code.exe"))
+}
+
 impl View {
     pub(super) fn offers_slc(&self) -> bool {
         !self.embedded && self.machine.is_none() && (self.slc.program.is_some() || self.slc.host.is_some())
@@ -134,12 +144,7 @@ impl View {
 
     /// A workbench opened with the button or run as a program in a shell.
     pub(super) fn slc_pane(&self, id: PaneId) -> bool {
-        let program = self.info_of(id).and_then(|s| s.program.as_deref());
-        // A launcher such as env can remain the reported program after exec.
-        // Use the same reserved session prefix that slc uses to identify workbenches.
-        self.showing_slc()
-            || self.panes.all[&id].name.starts_with("slc-view-")
-            || matches!(program.and_then(|p| p.rsplit(['/', '\\']).next()), Some("slc" | "subline-code" | "slc.exe" | "subline-code.exe"))
+        self.showing_slc() || self.panes.all[&id].name.starts_with(WORKBENCH) || self.info_of(id).is_some_and(is_workbench)
     }
 
     /// The workbench owns the whole window, including while its attachment is pending.

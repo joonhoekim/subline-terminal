@@ -5,7 +5,7 @@
 
 use std::{
     ffi::{OsStr, OsString},
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -590,12 +590,11 @@ pub fn main(args: &[String]) -> i32 {
     let command = match parse(args) {
         Ok(command) => command,
         Err(why) => {
-            // Logged, to learn what a newer Claude Code calls.
-            let line = format!("subline-terminal as tmux: {why}: tmux {}", quoted(args));
-            eprintln!("{line}");
-            if let Ok(mut log) = subline_terminal_core::window::terminal_log() {
-                let _ = writeln!(log, "{line}");
-            }
+            eprintln!("subline-terminal as tmux: {why}: tmux {}", quoted(args));
+            // Logged, to learn what a newer Claude Code calls: not its words, which may be a
+            // prompt.
+            proto::log::start(proto::paths::window_log());
+            proto::log::note(&format!("not known as tmux: tmux {}", outline(args)));
             return 1;
         }
     };
@@ -606,6 +605,22 @@ pub fn main(args: &[String]) -> i32 {
             1
         }
     }
+}
+
+/// The command and its options, with `…` for every other word.
+fn outline(args: &[String]) -> String {
+    let mut command = false;
+    let word = |w: &String| match w.strip_prefix('-') {
+        Some(long) if long.starts_with('-') => w.split('=').next().unwrap_or_default().to_owned(),
+        // A value may be joined to its letter.
+        Some(short) => format!("-{}", short.chars().next().unwrap_or_default()),
+        None if !command && w.chars().all(|c| c.is_ascii_lowercase() || c == '-') => {
+            command = true;
+            w.clone()
+        }
+        None => "…".into(),
+    };
+    args.iter().map(word).collect::<Vec<_>>().join(" ")
 }
 
 fn quoted(args: &[String]) -> String {

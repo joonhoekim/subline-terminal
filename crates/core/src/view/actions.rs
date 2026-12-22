@@ -22,6 +22,7 @@ impl View {
                 let (pane, shared) = self.parts();
                 pane.copy_without_indent(shared);
             }
+            Action::SendSelection => self.send_selection(),
             Action::Paste => self.paste_clipboard(),
             Action::SelectAll => self.select_all(),
             Action::SelectMode => self.toggle_select(),

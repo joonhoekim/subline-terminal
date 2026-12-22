@@ -271,6 +271,7 @@ impl View {
     /// at goes.
     pub(super) fn side_unfocus(&mut self) {
         (self.sidebar.focused, self.sidebar.drawer, self.sidebar.browse) = (false, false, None);
+        self.sending.give_up();
         self.sidebar.list.choose_current();
         self.changed();
     }
@@ -278,6 +279,9 @@ impl View {
     /// What was chosen on the list: as on the list over the window, but the list stays.
     pub(super) fn side_choose(&mut self, choice: picker::Choice) {
         use picker::Choice;
+        if self.send_choice(&choice) {
+            return self.follow_browse();
+        }
         match choice {
             Choice::Close => self.side_unfocus(),
             Choice::Attach(name) if name == self.pane().name => self.side_unfocus(),

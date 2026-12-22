@@ -90,6 +90,16 @@ pub fn local_socket_dir() -> io::Result<PathBuf> {
     made(&local_socket_path())
 }
 
+/// Where this machine's daemon writes its errors ([`crate::log`]).
+pub fn daemon_log() -> PathBuf {
+    local_socket_path().with_file_name("daemon.log")
+}
+
+/// Where a window writes its errors, beside the socket it attaches to.
+pub fn window_log() -> PathBuf {
+    socket_path().with_file_name("terminal.log")
+}
+
 /// The folder of the socket at `path`, made if missing, readable by its owner only.
 pub(crate) fn made(path: &std::path::Path) -> io::Result<PathBuf> {
     let dir = path.parent().ok_or_else(|| io::Error::other("socket path has no folder"))?.to_owned();

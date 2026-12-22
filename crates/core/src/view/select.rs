@@ -29,6 +29,8 @@ pub(super) struct Cut {
     unindented: bool,
     /// The row above was asked for too: whether its line goes on in the first row.
     above: bool,
+    /// For a session instead of the clipboard.
+    sent: bool,
 }
 
 fn is_word(c: char) -> bool {
@@ -226,7 +228,7 @@ impl Pane {
                     std::mem::swap(anchor, &mut select.cursor);
                 }
             }
-            (Keysym::Return | Keysym::KP_Enter, _) | (_, "y" | "Y") => {
+            (Keysym::Return | Keysym::KP_Enter, _) | (_, "y" | "Y" | "s") => {
                 let (anchor, span) = select.anchor.unwrap_or((select.cursor, Span::Chars));
                 let (first, last) = if (std::cmp::Reverse(anchor.0), anchor.1) <= (std::cmp::Reverse(select.cursor.0), select.cursor.1) {
                     (anchor, select.cursor)
@@ -235,7 +237,7 @@ impl Pane {
                 };
                 let unindented = typed == "Y";
                 let above = unindented && first.0 < top;
-                self.select_cut = Some(Cut { columns: (span == Span::Chars).then_some((first.1, last.1)), unindented, above });
+                self.select_cut = Some(Cut { columns: (span == Span::Chars).then_some((first.1, last.1)), unindented, above, sent: typed == "s" });
                 self.send(Request::TextRows { top: first.0 + usize::from(above), bottom: last.0 });
                 ends = true;
             }
@@ -252,7 +254,11 @@ impl Pane {
     /// The rows asked for when the selection was copied came.
     pub(super) fn select_rows_came(&mut self, shared: &mut Shared, rows: Vec<(String, bool)>) {
         if let Some(cut) = self.select_cut.take() {
-            shared.set_clipboard(selected_text(&rows, cut));
+            let text = selected_text(&rows, cut);
+            match cut.sent {
+                true => self.to_send = Some(text),
+                false => shared.set_clipboard(text),
+            }
         }
     }
 }
@@ -262,13 +268,13 @@ mod tests {
     use super::*;
 
     fn cut(columns: Option<(usize, usize)>) -> Cut {
-        Cut { columns, unindented: false, above: false }
+        Cut { columns, unindented: false, above: false, sent: false }
     }
 
     #[test]
     fn without_the_indentation_the_rows_lines_share() {
         let rows = |rows: &[(&str, bool)]| rows.iter().map(|(text, on)| (text.to_string(), *on)).collect::<Vec<_>>();
-        let unindented = |columns, above| Cut { columns, unindented: true, above };
+        let unindented = |columns, above| Cut { columns, unindented: true, above, sent: false };
         let block = rows(&[("$ cat a   ", false), ("  if a    ", false), ("    b     ", false)]);
         assert_eq!(selected_text(&block, unindented(None, true)), "if a\n  b\n", "the row above is not copied");
         assert_eq!(selected_text(&block, unindented(Some((3, 9)), true)), "f a\nb", "begun after words");

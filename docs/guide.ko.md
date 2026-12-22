@@ -25,7 +25,7 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 - Cmd+Q나 마지막 창 닫기는 앱을 끝내고, 세션은 산다. 로그아웃과 재부팅에서 세션이 끝난다.
 - Finder에서 셸 스크립트(`.command`, `.sh` 등)를 subline-terminal로 열면 그 스크립트의 폴더에서 돌리는 창이 뜬다(파일 정보의 "다음으로 열기"에서 고른다). 끝난 뒤에도 창은 남는다.
 - Mission Control의 Ctrl+숫자가 켜져 있으면 Ctrl+1\~9는 창까지 오지 않는다(Cmd+1\~9를 쓴다).
-- Finder·Dock에서 띄운 앱의 stderr(panic의 backtrace 포함)는 `~/.local/state/subline-terminal/terminal.log`에 남는다. 1MB를 넘으면 `terminal.log.old`로 넘긴다.
+- Finder·Dock에서 띄운 앱의 stderr(panic의 자리와 backtrace 포함)는 `terminal.log`에 남는다(아래 "오류 로그"). 파일의 크기는 앱이 시작할 때만 본다.
 - macOS의 기본 셸 zsh에는 셸 연동이 없어서(아래 "셸 연동") 연동이 필요한 기능이 돌지 않는다. 그 기능을 쓰려면 `shell = "bash"`로 쓴다.
 
 ### Windows에서 알아 둘 것
@@ -38,6 +38,13 @@ subline-terminal을 쓰는 법. 설치는 [설치](install.ko.md), 왜 이렇게
 - Ctrl+클릭한 링크는 `http`·`https`·`mailto` 주소만 브라우저·메일 프로그램이 연다. 파일 링크와 설정 파일은 메모장에, 폴더는 탐색기에 열고, 프로그램은 실행하지 않는다.
 - 없는 것: 핫 리스타트, 알림 배너(작업 표시줄 단추가 깜박인다), 창의 투명도, `attach --here`, `subline-terminal claude`.
 - 실행 파일 옆이나 `PATH`에 `conpty.dll`과 `OpenConsole.exe`(Windows Terminal의 것)가 있으면 시스템의 conhost 대신 그것을 쓴다.
+
+### 오류 로그
+
+- 데몬과 창은 오류를 데몬 소켓이 있는 폴더의 파일에 쓴다(기본 `~/.local/state/subline-terminal`, Windows는 `%LOCALAPPDATA%\subline-terminal`). 데몬은 `daemon.log`, 창은 `terminal.log`다. 1MB를 넘으면 `.old`를 붙인 파일로 넘기고, 그 전의 것은 버린다.
+- `subline-terminal logs [-n LINES]`: 두 파일의 경로와 마지막 LINES 행(기본 20)을 찍는다. 시각은 UTC다.
+- 무엇이 잘못됐는지와 panic이 난 자리만 쓴다. 터미널에 보이는 글, 입력한 글, 프롬프트는 쓰지 않는다. 실행 중에 만든 panic 메시지는 다루던 글을 인용할 수 있어서 파일에는 자리만 남기고, 메시지는 stderr에만 찍는다.
+- 디스크가 가득 찼거나 폴더에 쓸 수 없으면 로그만 남지 않고 프로그램은 계속 돈다.
 
 ## 활용
 
@@ -207,7 +214,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 - teammate는 각각 세션이고, 리더 세션 옆에 띄운 세션이다. 사이드바에서 리더 아래에 보인다(`ls --json`의 `parent`). 이름은 Claude Code가 정한 teammate 이름이다(겹치면 `-1`). 키는 리더에 남는다.
 - 리더를 보이는 창이 없거나 자리가 모자라 pane으로 보이지 못해도 teammate는 돈다. 사이드바에서 열 수 있다.
 - 리더는 그림(kitty 그래픽)을 그리지 않는다: Claude Code가 tmux 안이라고 여겨 passthrough를 묻고, 없다는 답을 받는다. 복사는 된다.
-- 이 `tmux`는 Claude Code가 부르는 명령만 안다. 모르는 명령은 1로 끝나고, 그 명령 줄이 상태 폴더의 `terminal.log`에 남는다. Claude Code를 새 버전으로 올린 뒤 teammate가 뜨지 않으면 거기를 본다.
+- 이 `tmux`는 Claude Code가 부르는 명령만 안다. 모르는 명령은 1로 끝나고, 그 명령과 옵션의 이름이 상태 폴더의 `terminal.log`에 남는다(나머지 낱말은 프롬프트일 수 있어 `…`로 쓴다). Claude Code를 새 버전으로 올린 뒤 teammate가 뜨지 않으면 거기를 본다.
 - Windows에는 없다. teammate는 in-process로 돈다.
 
 ### 사이드바
@@ -307,7 +314,7 @@ macOS와 Linux에서, 세션 안에서 `claude` 대신 `subline-terminal claude 
 
 복사 Ctrl+Shift+C, 붙여넣기 Ctrl+Shift+V, 찾기 Ctrl+Shift+F, command palette Ctrl+Shift+P, 명령 기록 Ctrl+Shift+H, 이전·다음 프롬프트 Ctrl+Shift+Z·X, 마지막 명령의 출력 복사 Ctrl+Shift+Y, 그 출력을 편집기로 열기 Ctrl+Shift+O(명령 기록에서는 고른 명령의 출력. 스크롤백 전체는 command palette의 `open-scrollback`. 파일은 캐시 폴더의 `subline-terminal/output/`에 쓰고 `open.file`의 프로그램이 연다. 하루가 지난 파일은 다음에 쓸 때 지운다), 긴 줄 접기·펴기 Ctrl+Shift+G, 글자 크기 Ctrl+=/-/0. macOS는 관례가 있는 것에 Cmd 조합을 함께 건다. macOS의 Cmd+←/→는 줄의 처음·끝으로(프로그램에 Home·End를 보낸다) 간다. Cmd+Backspace는 줄 처음부터 커서까지(Ctrl+U), Cmd+Fn+Delete는 커서부터 줄 끝까지(Ctrl+K) 지운다. 기본 키에는 Alt(Option)를 쓰지 않는다(창 관리자가 쓴다). 한 단어 앞·뒤와 다음 단어 지우기는 `[keys]`의 `word-back`·`word-forward`·`delete-word-forward`에 키를 주면 된다. Ctrl+Shift+K(macOS Cmd+K도)는 스크롤백을 지우고 프롬프트를 화면 맨 위에 남긴다. 모든 키와 설명은 `subline-terminal config schema`에 있다.
 
-키보드로 선택하기(Ctrl+Shift+Space): 화면에 선택 커서가 생기고 vi처럼 움직인다. `h j k l`·방향키, `w b e`(낱말), `0 ^ $`(행의 처음·첫 글자·끝), `g G`(스크롤백의 맨 위·맨 아래), `H M L`(화면의 위·가운데·아래), Ctrl+U·Ctrl+D(반 화면), PageUp·PageDown. `v`로 글자 단위, `V`로 행 단위 선택을 시작하고 `o`로 반대쪽 끝으로 간다. `y`나 Enter가 복사하고 끝낸다. `Y`는 행들의 공통 들여쓰기를 빼고 복사한다. Esc는 선택을 풀고, 한 번 더 누르면 끝낸다. 스크롤백으로 넘어가는 긴 선택도 된다. 긴 줄을 접지 않고 보는 중(Ctrl+Shift+G)에는 쓰지 못한다.
+키보드로 선택하기(Ctrl+Shift+Space): 화면에 선택 커서가 생기고 vi처럼 움직인다. `h j k l`·방향키, `w b e`(낱말), `0 ^ $`(행의 처음·첫 글자·끝), `g G`(스크롤백의 맨 위·맨 아래), `H M L`(화면의 위·가운데·아래), Ctrl+U·Ctrl+D(반 화면), PageUp·PageDown. `v`로 글자 단위, `V`로 행 단위 선택을 시작하고 `o`로 반대쪽 끝으로 간다. `y`나 Enter가 복사하고 끝낸다. `Y`는 행들의 공통 들여쓰기를 빼고 복사하고, `s`는 고른 글을 세션에 보낸다. Esc는 선택을 풀고, 한 번 더 누르면 끝낸다. 스크롤백으로 넘어가는 긴 선택도 된다. 긴 줄을 접지 않고 보는 중(Ctrl+Shift+G)에는 쓰지 못한다.
 
 끝난 명령 알림: 셸의 명령이 `notify.command_after`초(기본 30, 0이면 끔)보다 오래 걸려 끝나면, 창에 포커스가 없거나 그 세션이 포커스된 pane의 것이 아닐 때 알림을 띄운다(세션 이름, 명령, 종료 코드, 걸린 시간). 셸 연동이 있는 세션에서만 된다.
 
@@ -363,7 +370,9 @@ bracketed paste를 켠 셸이나 대화 프로그램의 입력란에서 Shift+En
 
 스크롤은 픽셀 단위이고 관성이 있다. 두 손가락으로 핀치하면 글자 크기가 아니라 보기만 확대한다(핀치 확대. 열 × 행은 그대로).
 
-선택: 마우스로 끌면 글자, 두 번 누르면 낱말, 세 번 누르면 행 단위다. 손가락은 길게 눌러 끈다. 고른 글은 주 선택(primary)이 되고 가운데 클릭이 그것을 붙인다. Ctrl+Insert·Shift+Insert도 복사·붙여넣기이고, Ctrl+Shift+A는 화면 전체를 고른다. 오른쪽 버튼(손가락은 길게 눌렀다 놓기)은 그 자리에 [링크 열기](링크 위일 때)·[복사](고른 것이 있을 때)·[들여쓰기 없이 복사](고른 행들에 공통 들여쓰기가 있을 때. command palette의 `copy-without-indent`도 같다)·[붙여넣기]·[새 창]·[새 pane]·[오른쪽에 나누기]·[아래에 나누기]가 든 메뉴를 띄운다. pane이 둘 이상이면 [master로](auto와 master stack에서)·[한 pane만 보기](또는 [모든 pane 보기])·[pane 닫기]도 든다. 다른 곳을 누르거나 키를 치거나 휠을 굴리면 닫힌다.
+선택: 마우스로 끌면 글자, 두 번 누르면 낱말, 세 번 누르면 행 단위다. 손가락은 길게 눌러 끈다. 고른 글은 주 선택(primary)이 되고 가운데 클릭이 그것을 붙인다. Ctrl+Insert·Shift+Insert도 복사·붙여넣기이고, Ctrl+Shift+A는 화면 전체를 고른다. 오른쪽 버튼(손가락은 길게 눌렀다 놓기)은 그 자리에 [링크 열기](링크 위일 때)·[복사](고른 것이 있을 때)·[들여쓰기 없이 복사](고른 행들에 공통 들여쓰기가 있을 때. command palette의 `copy-without-indent`도 같다)·[세션에 보내기…](고른 것이 있을 때)·[붙여넣기]·[새 창]·[새 pane]·[오른쪽에 나누기]·[아래에 나누기]가 든 메뉴를 띄운다. pane이 둘 이상이면 [master로](auto와 master stack에서)·[한 pane만 보기](또는 [모든 pane 보기])·[pane 닫기]도 든다. 다른 곳을 누르거나 키를 치거나 휠을 굴리면 닫힌다.
+
+고른 글을 세션에 보내기: 오른쪽 버튼 메뉴의 [세션에 보내기…], command palette의 `send-selection`(기본 키는 없다), 키보드로 선택하는 중의 `s`는 세션을 고르도록 사이드바에 키를 준다. 방향키나 검색으로 찾고 Enter나 누르기로 보낸다. Esc는 그만둔다. 글은 어느 세션의 것인지와 함께 인용으로 붙고 Enter는 치지 않는다. 이어서 창이 그 세션을 보여 주므로 무엇을 할지 덧붙이면 된다. 답을 기다리는 세션, bracketed paste를 켜지 않은 세션, slc가 도는 세션에는 붙이지 않고 까닭을 문맥 줄에 알린다. slc 안에서는 slc의 `H`가 이 일을 한다.
 
 slc의 맨 윗줄에서 Shift를 누른 채 왼쪽 버튼을 클릭하면 slc에 Shift가 전달되어 탭 구간을 선택할 수 있다. 다른 줄에서는 평소처럼 터미널의 텍스트를 선택한다.
 
