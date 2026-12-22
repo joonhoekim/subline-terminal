@@ -234,6 +234,9 @@ fn a_session_made_for_nobody_to_show_stays_when_its_program_ends_at_once() {
 fn a_client_starts_the_daemon_which_stays() {
     let dir = scratch("subline-terminal-start");
     let sock = dir.join("sock");
+    // The daemon is in a session of its own: it ends with this test also when that fails.
+    #[cfg(target_os = "linux")]
+    let _fence = subline_terminal_testkit::fence::Fence::around("SUBLINE_TERMINAL_SOCKET", &sock);
     // Safety: this test alone reads these, before any thread of its own starts.
     unsafe {
         std::env::set_var("SUBLINE_TERMINAL_SOCKET", &sock);

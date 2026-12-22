@@ -23,6 +23,8 @@ use std::{
 };
 
 use serde_json::{Value, json};
+#[cfg(target_os = "linux")]
+use subline_terminal_testkit::fence::{Fence, adopt_orphans};
 pub use subline_terminal_testkit::wait;
 use subline_terminal_testkit::{WITHIN, bash, output, poll, processes_with};
 
@@ -49,6 +51,9 @@ pub struct Rig {
     /// The touch trace's clock, microseconds, going on from one replay to the next.
     touch_us: u64,
     windows: usize,
+    /// What runs inside the rig ends with the test, however that ends.
+    #[cfg(target_os = "linux")]
+    fence: Option<Fence>,
     /// The display, logical pixels.
     pub display: (f64, f64),
     /// Where the latest window lies on the display, logical pixels, once it was asked.
@@ -213,7 +218,14 @@ impl Rig {
         std::fs::create_dir_all(dir.join("cfg/subline-terminal")).unwrap();
         std::fs::write(dir.join("cfg/subline-terminal/config.toml"), format!("{SESSION_ALONE}{NO_TOPBAR}language = \"ko\"\n[prompt]\ntheme = \"shell\"\n"))
             .unwrap();
+        #[cfg(target_os = "linux")]
+        let fence = {
+            adopt_orphans();
+            Some(Fence::around("XDG_RUNTIME_DIR", &dir))
+        };
         Rig {
+            #[cfg(target_os = "linux")]
+            fence,
             dir,
             subline: None,
             ipc: PathBuf::new(),
@@ -671,13 +683,15 @@ impl Rig {
     }
 }
 
-impl Drop for Rig {
-    fn drop(&mut self) {
-        // Until none is left: a window may start a daemon again while the others are ended.
-        let until = std::time::Instant::now() + Duration::from_secs(10);
+#[cfg(not(target_os = "linux"))]
+impl Rig {
+    /// Ends what runs inside, until none is left: a window may start a daemon again while the
+    /// others are ended.
+    fn end_inside(&self) {
+        let until = Instant::now() + WITHIN;
         loop {
             let inside = self.inside();
-            if inside.is_empty() || std::time::Instant::now() >= until {
+            if inside.is_empty() || Instant::now() >= until {
                 break;
             }
             for pid in inside {
@@ -686,6 +700,15 @@ impl Drop for Rig {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        drop(self.fence.take());
+        #[cfg(not(target_os = "linux"))]
+        self.end_inside();
         if let Some(subline) = &mut self.subline {
             let _ = subline.kill();
             let _ = subline.wait();
@@ -698,6 +721,7 @@ impl Drop for Rig {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 unsafe extern "C" {
     #[link_name = "kill"]
     fn libc_kill(pid: i32, sig: i32) -> i32;
