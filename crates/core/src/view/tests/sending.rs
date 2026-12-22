@@ -97,6 +97,8 @@ fn what_is_in_the_way_is_told_and_nothing_typed() {
     let t = lang::t();
     let cases = [
         (vec![info("s")], true, bracketed(), t.send_gone),
+        // Its number given again by a daemon that started anew.
+        (vec![proto::SessionInfo { pid: Some(99), ..other.clone() }], true, bracketed(), t.send_gone),
         (vec![proto::SessionInfo { status: Some(waiting), ..other.clone() }], true, bracketed(), t.send_waiting),
         (vec![proto::SessionInfo { program: Some("/bin/slc".into()), ..other.clone() }], true, bracketed(), t.send_workbench),
         (vec![other.clone()], false, bracketed(), t.send_held),

@@ -257,7 +257,7 @@ The right-click menu's [Send to session…], the action `send-selection` and `s`
 
 - The session is chosen in the sidebar's list, which already searches, shows what each session does and shows the one chosen beside it. While a selection waits, the list makes no new session and opens no window. Giving the keys back to the terminal gives the selection up.
 - The text goes as one bracketed paste: a row with the name of the session it is from, then the lines with `> ` before them. Enter is not typed, since what to do with it is still to be written. The window shows the session afterwards.
-- The daemon holds the session meanwhile, so nothing typed by others gets in between. Nothing is pasted into a session that waits for an answer, that another program types into, that has not turned bracketed paste on (each line would be run) or that runs slc. The line says why.
+- The daemon holds the session meanwhile, so nothing typed by others gets in between. Nothing is pasted into a session that waits for an answer, that another program types into, that has not turned bracketed paste on (each line would be run), that runs slc or that ended after it was chosen (a daemon that starts anew gives numbers again, so the process is compared too). The line says why.
 - At most 128 KiB is sent. An agent reads a longer text itself with `capture`.
 - It has no default key, and one can be given in `[keys]`. In a window on slc it is off, as slc sends its own selections.
 

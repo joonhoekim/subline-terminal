@@ -75,6 +75,9 @@ impl From<io::Error> for Why {
     }
 }
 
+/// A session of the list and its process.
+type Chosen = (SessionId, Option<u32>);
+
 /// The daemon's answer to `request` that `wanted` takes.
 fn ask<T>(daemon: &mut proto::Stream, request: &Request, wanted: impl Fn(Notice) -> Option<T>) -> Result<T, Why> {
     let until = Instant::now() + WITHIN;
@@ -93,10 +96,11 @@ fn ask<T>(daemon: &mut proto::Stream, request: &Request, wanted: impl Fn(Notice)
     Err(io::Error::from(io::ErrorKind::TimedOut).into())
 }
 
-/// Whether session `id` may get text: it runs, and asks nothing the text would answer.
-fn look(daemon: &mut proto::Stream, id: SessionId) -> Result<(), Why> {
+/// Whether session `id` may get text: it runs with the process it was chosen with, as numbers
+/// start over with the daemon, and asks nothing the text would answer.
+fn look(daemon: &mut proto::Stream, (id, pid): Chosen) -> Result<(), Why> {
     let sessions = ask(daemon, &Request::List, |n| if let Notice::Sessions(all) = n { Some(all) } else { None })?;
-    let session = sessions.iter().find(|s| s.id == id && s.ended.is_none()).ok_or(Why::Gone)?;
+    let session = sessions.iter().find(|s| s.id == id && s.pid == pid && s.ended.is_none()).ok_or(Why::Gone)?;
     if slc::is_workbench(session) {
         return Err(Why::Workbench);
     }
@@ -107,17 +111,18 @@ fn look(daemon: &mut proto::Stream, id: SessionId) -> Result<(), Why> {
 }
 
 /// `text` pasted into session `id` with nothing typed by others in between.
-fn paste(daemon: &mut proto::Stream, id: SessionId, text: &str, from: Option<SessionId>) -> Result<(), Why> {
+fn paste(daemon: &mut proto::Stream, chosen: Chosen, text: &str, from: Option<SessionId>) -> Result<(), Why> {
+    let (id, _) = chosen;
     daemon.set_read_timeout(Some(WITHIN))?;
     daemon.set_write_timeout(Some(WITHIN))?;
-    look(daemon, id)?;
+    look(daemon, chosen)?;
     let held = ask(daemon, &Request::numbered(id, Act::Hold { unless_draft: false }), |n| if let Notice::Held { taken, .. } = n { Some(taken) } else { None })?;
     if !held {
         return Err(Why::Held);
     }
     let pasted = (|| {
         // It may have asked something before the hold.
-        look(daemon, id)?;
+        look(daemon, chosen)?;
         let peek = Request::numbered(id, Act::Peek { offset: 0, rows: 1 });
         let screen = ask(daemon, &peek, |n| if let Notice::Peek { screen, .. } = n { Some(screen) } else { None })?.ok_or(Why::Gone)?;
         // Without it every line would be run or sent by itself.
@@ -179,14 +184,14 @@ impl View {
     }
 
     fn send_to(&mut self, name: &str) {
-        let Some(id) = self.sidebar.list.by_name(name).map(|s| s.id) else { return };
+        let Some((id, pid)) = self.sidebar.list.by_name(name).map(|s| (s.id, s.pid)) else { return };
         let Some(quote) = self.sending.chosen.take() else { return };
         self.side_unfocus();
         if self.away() {
             return self.untyped();
         }
         let env = self.session_env();
-        let work = self.conns.with_daemon(&env, move |daemon| paste(daemon, id, &quote.message(), quote.id), &mut self.shared.out);
+        let work = self.conns.with_daemon(&env, move |daemon| paste(daemon, (id, pid), &quote.message(), quote.id), &mut self.shared.out);
         match work {
             Ok(work) => self.sending.going.push(Going { work, id, name: name.to_owned() }),
             Err(err) => self.failed((lang::t().send_failed)(name, &err.to_string())),
