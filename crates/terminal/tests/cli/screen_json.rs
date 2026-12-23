@@ -67,10 +67,12 @@ fn listed(daemon: &Daemon, name: &str) -> Value {
     list.as_array().unwrap().iter().find(|s| s["name"] == name).unwrap().clone()
 }
 
-/// Session `keys`, which writes the bytes it reads as octal numbers, after `asked`.
-fn reads_keys(daemon: &Daemon, asked: &str) {
+/// Session `keys`, which writes the first `count` bytes it reads as octal numbers, after `asked`.
+/// `dd` ends the input there: an `od` may gather a whole block before it writes (uutils does),
+/// and the one of macOS has no `-w`.
+fn reads_keys(daemon: &Daemon, asked: &str, count: usize) {
     let path = daemon.dir.join("keys");
-    program(&path, &format!("#!/bin/sh\nstty raw -echo\nprintf '{asked}ready\\r\\n'\nexec od -An -v -to1 -w1\n"));
+    program(&path, &format!("#!/bin/sh\nstty raw -echo\nprintf '{asked}ready\\r\\n'\ndd bs=1 count={count} 2>/dev/null | od -An -v -to1\nsleep 60\n"));
     daemon.run(&["run", "-d", "--name", "keys", "--", path.to_str().unwrap()]).unwrap();
 }
 
@@ -151,12 +153,12 @@ fn no_session_is_an_error() {
 #[test]
 fn keys_are_sent_as_the_program_asked_for_them() {
     let daemon = start("keys");
-    reads_keys(&daemon, "\\033[?1h");
+    let wanted = "033 117 101 015 033 011 033 133 132 003";
+    reads_keys(&daemon, "\\033[?1h", wanted.split(' ').count());
     wait("the program", || daemon.run(&["capture", "keys"]).unwrap().contains("ready").then_some(()));
     for key in ["up", "enter", "esc", "tab", "shift-tab", "ctrl-c"] {
         daemon.run(&["send", "keys", "--key", key]).unwrap();
     }
-    let wanted = "033 117 101 015 033 011 033 133 132 003";
     wait("the keys", || {
         let read = daemon.run(&["capture", "keys"]).unwrap();
         read.split_whitespace().collect::<Vec<_>>().join(" ").ends_with(wanted).then_some(())

@@ -50,6 +50,7 @@ fn a_window_that_cannot_open_says_why_in_its_log() {
     window.env("XDG_RUNTIME_DIR", &*dir).env("WAYLAND_DISPLAY", "none-here").env_remove("WAYLAND_SOCKET").env("SUBLINE_TERMINALD", "/no/such/daemon");
     let said = said(&mut window).unwrap_err();
     let log = std::fs::read_to_string(dir.join("terminal.log")).unwrap();
-    let why = said.trim().strip_prefix("subline-terminal: ").unwrap();
+    // The last line: without a session bus, one before it says that the desktop's mode is not known.
+    let why = said.trim().lines().last().unwrap().strip_prefix("subline-terminal: ").unwrap();
     assert!(log.trim_end().ends_with(why), "{said}\n{log}");
 }
